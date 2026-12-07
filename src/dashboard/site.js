@@ -516,6 +516,7 @@ function navItems(view, { role, isAdminViewer }) {
   const admin = owner || isAdminViewer;
   const items = [
     ['dashboard', 'Dashboard', true],
+    ['wrapped', 'Wrapped', true],
     // Huddles is manager-only on the server, so showing the link to everyone
     // meant a member's own nav sent them straight into a 403.
     ['huddles', 'Huddles', manager],
@@ -566,6 +567,18 @@ const APP_STYLES = `
   .nav{order:3;flex-basis:100%;border-top:1px solid var(--line);margin-top:4px}
   .navlink{height:42px}
 }
+.wrapped-callout{display:flex;align-items:center;gap:16px;margin:18px 0 0;padding:16px 20px;
+  border:1px solid rgba(203,166,247,.28);border-radius:14px;
+  background:linear-gradient(115deg,rgba(203,166,247,.14),rgba(250,179,135,.07))}
+.wrapped-callout:hover{text-decoration:none;border-color:rgba(203,166,247,.5)}
+.wrapped-callout .mark{width:34px;height:34px;flex:none;color:var(--accent)}
+.wrapped-callout h2{margin:0 0 2px;font-size:14.5px;letter-spacing:-.01em}
+.wrapped-callout p{margin:0;font-size:12.5px;color:var(--muted)}
+.wrapped-callout .btn{margin-left:auto;flex:none}
+@media (max-width:560px){
+  .wrapped-callout{flex-wrap:wrap}
+  .wrapped-callout .btn{margin-left:0;width:100%;justify-content:center}
+}
 `;
 
 const VIEWS = {
@@ -589,6 +602,15 @@ const VIEWS = {
     <div class="kpi"><div class="k">Points</div><div class="v" id="k-points"><span class="skel" style="width:46px"></span></div><div class="h">awarded</div></div>
     <div class="kpi"><div class="k">Channels</div><div class="v" id="k-channels"><span class="skel" style="width:30px"></span></div><div class="h">bot is in</div></div>
   </section>
+
+  <a class="wrapped-callout" href="/wrapped">
+    <span class="mark">${ORBIT_MARK_SVG}</span>
+    <div>
+      <h2>Your ${new Date().getFullYear()} Wrapped is ready</h2>
+      <p>Every huddle, hour and person, as a story. Sound on.</p>
+    </div>
+    <span class="btn">Open Wrapped</span>
+  </a>
 
   <div class="grid-2">
     <section class="section">
