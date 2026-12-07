@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,10 +17,14 @@ import { isLegacyHost, renderRebrandPage } from './rebrand.js';
 import { channelSlug, parseRecapLink, renderRecapPage } from './recap.js';
 import { LANDING_NOTICES, renderApp, renderErrorPage, renderLanding } from './site.js';
 import { buildDashboardStats } from './stats.js';
+import { renderWrappedPage } from './wrapped.js';
+import { buildWrappedReport } from './wrapped-data.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const SESSION_COOKIE = 'asteria_session';
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
+const WRAPPED_FONT_PATH = path.join(repoRoot, 'assets/fonts/archivo-latin.woff2');
+let wrappedFontCache = null;
 const PAGES = {
   '/dashboard': 'dashboard',
   '/j-log': 'j-log',
@@ -262,7 +267,7 @@ export function createDashboardServer({
       'x-frame-options': 'DENY',
       'referrer-policy': 'same-origin',
       'content-security-policy':
-        "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src https: data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+        "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' https: data:; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
     });
     res.end(html);
   }
@@ -1101,6 +1106,29 @@ export function createDashboardServer({
       return;
     }
 
+    // The Wrapped display face. Bundled rather than fetched from a font CDN so
+    // the page has no third-party request in it and works with the strict CSP.
+    if (route === '/assets/archivo.woff2' && method === 'GET') {
+      if (!wrappedFontCache) {
+        try {
+          wrappedFontCache = fs.readFileSync(WRAPPED_FONT_PATH);
+        } catch (error) {
+          logger.warn?.(`[wrapped] font missing: ${error.message}`);
+          sendJson(res, 404, { error: 'No such asset' });
+          return;
+        }
+      }
+      res.writeHead(200, {
+        'content-type': 'font/woff2',
+        'content-length': wrappedFontCache.length,
+        'cache-control': 'public, max-age=31536000, immutable',
+        'x-content-type-options': 'nosniff',
+        'access-control-allow-origin': '*',
+      });
+      res.end(wrappedFontCache);
+      return;
+    }
+
     // A huddle's own page, at /<call id>, and the live feed behind it.
     //
     // These are not linked from anywhere public. The rule is Jacob or somebody
@@ -1273,6 +1301,82 @@ export function createDashboardServer({
           viewer: auth_.permissions,
           submissions,
           error: allowed ? '' : `You can submit once you have joined a huddle in #${channel.name} at least once.`,
+        }),
+      );
+      return;
+    }
+
+    // Orbit Wrapped: your own year, never anybody else's.
+    //
+    // It is a story rather than a tab, so it lives outside PAGES, but the same
+    // rule applies as to every other number in Orbit: you have to be signed in,
+    // and the only data you can ask for is your own.
+    if (route === '/wrapped' && method === 'GET') {
+      if (!auth_) {
+        redirect(res, `/login?next=${encodeURIComponent(route)}`);
+        return;
+      }
+      const userId = auth_.session.slack_user_id;
+      const data = store.getWrappedData(userId);
+
+      // A channel Orbit never stored a name for would otherwise appear in the
+      // story as raw id, which is the one detail that reads as unfinished.
+      const unnamed = [...new Set(data.huddles.filter((huddle) => huddle.channel_name === huddle.channel_id))];
+      if (unnamed.length && typeof botChannels.names === 'function') {
+        const names = await botChannels.names(unnamed.map((huddle) => huddle.channel_id)).catch(() => ({}));
+        for (const huddle of data.huddles) {
+          if (names[huddle.channel_id]) {
+            huddle.channel_name = names[huddle.channel_id];
+          }
+        }
+      }
+
+      const report = buildWrappedReport({
+        userId,
+        huddles: data.huddles,
+        members: data.members,
+        attendance: data.attendance,
+        awards: data.awards,
+        recaps: data.recaps,
+        timezone: store.getSettings().timezone || 'UTC',
+        year: new Date().getUTCFullYear(),
+        rank: data.optedIn ? data.rank : null,
+      });
+
+      // Names and faces come from Cachet, and bots are dropped: "HuddleFM
+      // [bot]" is not somebody you spent the year with, and it would otherwise
+      // top every list it appears in.
+      const profiles =
+        cachet && report.buddies.length
+          ? await cachet.list(report.buddies.map((buddy) => buddy.userId)).catch(() => ({}))
+          : {};
+      const people = report.buddies
+        .map((buddy) => {
+          const profile = profiles[buddy.userId] || {};
+          const name = profile.displayName || profile.realName || buddy.userId;
+          return {
+            ...buddy,
+            name,
+            initial: (name.match(/[a-z0-9]/i) || ['?'])[0].toUpperCase(),
+            avatarUrl: profile.imageUrl || '',
+            isBot: /\[bot\]$/i.test(name),
+          };
+        })
+        .filter((buddy) => !buddy.isBot);
+      report.buddies = people.slice(0, 12);
+      // The headline count is people, not rows, and a bot is not a person.
+      report.totals.people = people.length;
+
+      const viewerProfile = cachet ? await cachet.fetchProfile(userId).catch(() => null) : null;
+      const viewerName =
+        viewerProfile?.displayName || viewerProfile?.realName || auth_.session.display_name || 'Orbit member';
+
+      sendHtml(
+        res,
+        200,
+        renderWrappedPage({
+          report,
+          viewer: { name: viewerName, avatarUrl: viewerProfile?.imageUrl || '' },
         }),
       );
       return;

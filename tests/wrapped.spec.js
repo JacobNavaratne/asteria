@@ -1,0 +1,369 @@
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { resolvePermissions } from '../src/dashboard/permissions.js';
+import { createDashboardServer } from '../src/dashboard/server.js';
+import { buildWrappedReport, longestDailyStreak, mergeSpans, provenSpansFor } from '../src/dashboard/wrapped-data.js';
+import { createStore } from '../src/database/store.js';
+
+const OWNER = 'U0AEYDUCLKF';
+const FRIEND = 'U0FRIEND001';
+const SECOND = 'U0FRIEND002';
+const BOT = 'U0BPZ4HM78S';
+const QUIET = 'U0NOHUDDLES1';
+const CHANNEL = 'C0WRAPPED01';
+// Huddles here, but no row in huddle_channels: the name can only come from Slack.
+const UNSTORED = 'C0WRAPPED02';
+
+const base = Math.floor(Date.parse('2026-03-10T20:00:00Z') / 1000);
+const DAY = 86400;
+
+function fixture() {
+  const huddles = [
+    {
+      call_id: 'R1',
+      channel_id: CHANNEL,
+      channel_name: 'pub',
+      created_by: OWNER,
+      started_at: base,
+      ended_at: base + 3600,
+    },
+    {
+      call_id: 'R2',
+      channel_id: CHANNEL,
+      channel_name: 'pub',
+      created_by: OWNER,
+      started_at: base + DAY,
+      ended_at: base + DAY + 1800,
+    },
+    {
+      call_id: 'R3',
+      channel_id: CHANNEL,
+      channel_name: 'pub',
+      created_by: FRIEND,
+      started_at: base + 2 * DAY,
+      ended_at: base + 2 * DAY + 43200,
+    },
+  ];
+  const members = [
+    { call_id: 'R1', user_id: OWNER, first_seen_at: base + 300, last_seen_at: base + 2100 },
+    { call_id: 'R1', user_id: FRIEND, first_seen_at: base + 600, last_seen_at: base + 2400 },
+    { call_id: 'R1', user_id: BOT, first_seen_at: base + 600, last_seen_at: base + 2400 },
+    { call_id: 'R2', user_id: OWNER, first_seen_at: base + DAY, last_seen_at: base + DAY + 1800 },
+    { call_id: 'R3', user_id: OWNER, first_seen_at: base + 2 * DAY, last_seen_at: base + 2 * DAY + 1200 },
+    { call_id: 'R3', user_id: SECOND, first_seen_at: base + 2 * DAY, last_seen_at: base + 2 * DAY + 1200 },
+  ];
+  const attendance = [
+    { call_id: 'R1', user_id: OWNER, joined_at: base + 300, left_at: base + 2100, inferred: 0 },
+    { call_id: 'R1', user_id: FRIEND, joined_at: base + 600, left_at: base + 2400, inferred: 0 },
+    { call_id: 'R1', user_id: BOT, joined_at: base + 600, left_at: base + 2400, inferred: 0 },
+    { call_id: 'R2', user_id: OWNER, joined_at: base + DAY, left_at: base + DAY + 1800, inferred: 0 },
+    { call_id: 'R3', user_id: OWNER, joined_at: base + 2 * DAY, left_at: base + 2 * DAY + 1200, inferred: 0 },
+    { call_id: 'R3', user_id: SECOND, joined_at: base + 2 * DAY, left_at: base + 2 * DAY + 1200, inferred: 0 },
+    // A ceiling, not a measurement. Counting it would add ten minutes of fiction.
+    { call_id: 'R1', user_id: OWNER, joined_at: base + 3000, left_at: base + 3600, inferred: 1 },
+  ];
+  const awards = [
+    {
+      call_id: 'R1',
+      user_id: OWNER,
+      points: 35,
+      reasons: [
+        { kind: 'minutes', label: '25m in the call', points: 25 },
+        { kind: 'starter', label: 'started the huddle', points: 5 },
+        { kind: 'rank', label: 'rank 1', points: 5 },
+      ],
+    },
+  ];
+  const recaps = [
+    {
+      body: '  The shortbread incident.  ',
+      channel_id: CHANNEL,
+      channel_name: 'pub',
+      created_at: '2026-03-11 21:00:00',
+    },
+  ];
+  return { huddles, members, attendance, awards, recaps };
+}
+
+describe('wrapped data', () => {
+  it('merges touching and overlapping spans', () => {
+    assert.deepEqual(
+      mergeSpans([
+        { from: 10, to: 20 },
+        { from: 20, to: 30 },
+        { from: 5, to: 12 },
+      ]),
+      [{ from: 5, to: 30 }],
+    );
+  });
+
+  it('counts proven attendance only, clipped to the huddle', () => {
+    const huddle = { started_at: 1000, ended_at: 2000 };
+    const attendance = [
+      { user_id: OWNER, joined_at: 900, left_at: 1600, inferred: 0 },
+      { user_id: OWNER, joined_at: 2400, left_at: 2600, inferred: 0 },
+      { user_id: OWNER, joined_at: 1200, left_at: 1900, inferred: 1 },
+    ];
+    assert.deepEqual(provenSpansFor({ huddle, attendanceRows: attendance, userId: OWNER }), [{ from: 1000, to: 1600 }]);
+  });
+
+  it('falls back to first and last seen when there is no attendance row', () => {
+    const huddle = { started_at: 1000, ended_at: 2000 };
+    const member = { first_seen_at: 1100, last_seen_at: 1900 };
+    assert.deepEqual(provenSpansFor({ huddle, attendanceRows: [], member, userId: OWNER }), [{ from: 1100, to: 1900 }]);
+  });
+
+  it('builds the story from rows', () => {
+    const report = buildWrappedReport({
+      userId: OWNER,
+      ...fixture(),
+      timezone: 'UTC',
+      year: 2026,
+      rank: { rank: 4, ranked: 10, points: 99 },
+    });
+    assert.equal(report.empty, false);
+    assert.equal(report.totals.huddles, 3);
+    assert.equal(report.totals.started, 2);
+    assert.equal(report.totals.channels, 1);
+    // 30 minutes + 30 minutes + 20 minutes. The inferred row is ignored.
+    assert.equal(report.totals.seconds, 4800);
+    assert.equal(report.clock.peakHour, 20);
+    assert.equal(report.clock.peakWeekday, 1, 'the 10th of March 2026 is a Tuesday');
+    assert.equal(report.clock.activeHours, 1);
+    assert.equal(report.clock.busiestDay.date, '2026-03-10');
+    assert.deepEqual(report.clock.streak, { length: 3, from: '2026-03-10', to: '2026-03-12' });
+    // The 12 hour placeholder is not a record, so the 30 minute call wins.
+    assert.equal(report.longest.seconds, 1800);
+    assert.equal(report.longest.channelName, 'pub');
+    assert.equal(report.totals.people, 3, 'bots are removed at the page, not here');
+    const closestBuddy = report.buddies.find((buddy) => buddy.userId === FRIEND);
+    assert.equal(closestBuddy.seconds, 1500, 'shared time is measured by overlap');
+    const secondBuddy = report.buddies.find((buddy) => buddy.userId === SECOND);
+    assert.equal(secondBuddy.seconds, 1200);
+    assert.equal(report.recaps[0].body, 'The shortbread incident.');
+    assert.equal(report.recaps[0].channelName, 'pub');
+    assert.equal(report.recaps[0].date, '11 Mar');
+    assert.equal(report.points.total, 35);
+    assert.deepEqual(report.points.breakdown.map((group) => group.kind).sort(), ['minutes', 'rank', 'starter']);
+    assert.equal(report.rank.rank, 4);
+  });
+
+  it('handles a year with nothing in it', () => {
+    const report = buildWrappedReport({
+      userId: QUIET,
+      huddles: [],
+      members: [],
+      attendance: [],
+      awards: [],
+      recaps: [],
+      timezone: 'UTC',
+      year: 2026,
+    });
+    assert.equal(report.empty, true);
+    assert.equal(report.totals.huddles, 0);
+    assert.equal(report.longest, null);
+    assert.equal(report.rank, null);
+    assert.deepEqual(report.clock.streak, { length: 0, from: '', to: '' });
+  });
+
+  it('measures a streak across a month boundary', () => {
+    const days = new Map([
+      ['2026-01-30', 1],
+      ['2026-01-31', 1],
+      ['2026-02-01', 1],
+      ['2026-02-03', 1],
+    ]);
+    assert.deepEqual(longestDailyStreak(days), { length: 3, from: '2026-01-30', to: '2026-02-01' });
+  });
+});
+
+describe('wrapped page', () => {
+  let store;
+  let server;
+  let baseUrl;
+  const cookies = {};
+  let paths = [];
+
+  const profiles = {
+    [OWNER]: {
+      slackUserId: OWNER,
+      displayName: 'Jacob Macaroni',
+      realName: 'Jacob Navaratne',
+      imageUrl: 'https://ch/users/jacob.png',
+    },
+    [FRIEND]: {
+      slackUserId: FRIEND,
+      displayName: 'Freddie',
+      realName: 'Freddie Moore',
+      imageUrl: 'https://ch/users/freddie.png',
+    },
+    [SECOND]: {
+      slackUserId: SECOND,
+      displayName: 'Eloise',
+      realName: 'Eloise D',
+      imageUrl: 'https://ch/users/eloise.png',
+    },
+    [BOT]: { slackUserId: BOT, displayName: 'HuddleFM [bot]', realName: '', imageUrl: 'https://ch/users/bot.png' },
+  };
+  const cachet = {
+    fetchProfile: async (id) => profiles[id] || null,
+    list: async (ids) => Object.fromEntries(ids.filter((id) => profiles[id]).map((id) => [id, profiles[id]])),
+    avatarUrl: (id) => `https://ch/users/${id}/r`,
+    profileUrl: (id) => `https://ch/users/${id}`,
+    clear() {},
+  };
+
+  before(async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-wrapped-'));
+    paths = [path.join(dir, 'asteria.sqlite')];
+    store = await createStore(paths[0]);
+    store.updateSettings({ personal_channel_owner_id: OWNER, timezone: 'UTC' });
+    store.upsertHuddleChannel({ channelId: CHANNEL, name: 'pub', isPrivate: false });
+
+    const seed = [
+      ['R1', base, base + 3600, OWNER, CHANNEL],
+      ['R2', base + DAY, base + DAY + 1800, OWNER, CHANNEL],
+      ['R3', base + 2 * DAY, base + 2 * DAY + 43200, FRIEND, CHANNEL],
+      ['R4', base + 3 * DAY, base + 3 * DAY + 600, OWNER, UNSTORED],
+    ];
+    for (const [callId, startedAt, endedAt, createdBy, channelId] of seed) {
+      store.upsertHuddle({
+        callId,
+        channelId,
+        createdBy,
+        startedAt,
+        endedAt,
+        threadRootTs: '1.1',
+        status: 'ended',
+      });
+    }
+    for (const [callId, userId, from, to] of [
+      ['R1', OWNER, base + 300, base + 2100],
+      ['R1', FRIEND, base + 600, base + 2400],
+      ['R1', BOT, base + 600, base + 2400],
+      ['R2', OWNER, base + DAY, base + DAY + 1800],
+      ['R3', OWNER, base + 2 * DAY, base + 2 * DAY + 1200],
+      ['R3', SECOND, base + 2 * DAY, base + 2 * DAY + 1200],
+      ['R4', OWNER, base + 3 * DAY, base + 3 * DAY + 600],
+    ]) {
+      store.openHuddleAttendance(callId, userId, from);
+      store.closeHuddleAttendance(callId, userId, to);
+      store.upsertHuddleMember({ callId, userId, firstSeenAt: from, lastSeenAt: to, isIn: false });
+    }
+    store.saveHuddleAwards(
+      'R1',
+      CHANNEL,
+      new Map([
+        [
+          OWNER,
+          {
+            points: 35,
+            reasons: [
+              { kind: 'minutes', label: '25m in the call', points: 25 },
+              { kind: 'starter', label: 'started the huddle', points: 5 },
+              { kind: 'rank', label: 'rank 1', points: 5 },
+            ],
+          },
+        ],
+      ]),
+    );
+    store.addHuddleRecap({ channelId: CHANNEL, userId: OWNER, body: 'The shortbread incident.' });
+    // The board is how rank is decided; without a row the rank is 1 of 1.
+    store.setLeaderboardTotals(OWNER, 35, CHANNEL);
+    store.setLeaderboardTotals(FRIEND, 20, CHANNEL);
+    store.setLeaderboardTotals(SECOND, 10, CHANNEL);
+
+    server = createDashboardServer({
+      store,
+      client: {},
+      botChannels: {
+        list: async () => [CHANNEL, UNSTORED],
+        names: async () => ({ [CHANNEL]: 'pub', [UNSTORED]: 'secret-lounge' }),
+      },
+      cachet,
+      logger: { info() {}, warn() {}, error() {} },
+    });
+    await server.listen(0, '127.0.0.1');
+    baseUrl = `http://127.0.0.1:${server.server.address().port}`;
+    for (const id of [OWNER, FRIEND, QUIET]) {
+      cookies[id] = `asteria_session=${server.auth.completeLogin({
+        slackUserId: id,
+        displayName: id,
+        permissions: resolvePermissions({ store, slackUserId: id }),
+      })}`;
+    }
+  });
+
+  after(async () => {
+    server?.close();
+    for (const file of paths) fs.rmSync(file, { force: true });
+  });
+
+  const get = (route, cookie) => fetch(baseUrl + route, { headers: cookie ? { cookie } : {}, redirect: 'manual' });
+
+  it('sends a signed out visitor to sign in, remembering where they were going', async () => {
+    const res = await get('/wrapped');
+    assert.equal(res.status, 302);
+    assert.match(res.headers.get('location'), /^\/login\?next=%2Fwrapped$/);
+  });
+
+  it('renders only the signed in person, with names instead of ids', async () => {
+    const res = await get('/wrapped', cookies[OWNER]);
+    assert.equal(res.status, 200);
+    const html = await res.text();
+    assert(html.includes('Jacob Macaroni'), 'the viewer is named from Cachet');
+    assert(html.includes('Freddie'), 'a huddle buddy is named');
+    assert(html.includes('Eloise'), 'and the other one');
+    assert(!html.includes('HuddleFM'), 'bots are not people you spent the year with');
+    assert(html.includes('2 people crossed paths'), 'the count is humans, not rows');
+    assert(html.includes('class="start anim"'), 'the cover waits for a tap');
+    assert(html.includes('Save image'), 'the share slide offers a card');
+    assert(html.includes('name="robots" content="noindex'), 'the story is not indexed');
+    assert(html.includes('secret-lounge'), 'a channel with no stored name is asked for, not printed as an id');
+    assert(!html.includes(UNSTORED), 'and the raw id never reaches the page');
+
+    const member = await (await get('/wrapped', cookies[FRIEND])).text();
+    assert(member.includes('<title>Freddie · Orbit Wrapped'), "the story is the viewer's own");
+    assert(!member.includes('<title>Jacob Macaroni · Orbit Wrapped'), "one member cannot read another's story");
+  });
+
+  it('degrades to an empty state for somebody with no huddles', async () => {
+    const res = await get('/wrapped', cookies[QUIET]);
+    assert.equal(res.status, 200);
+    const html = await res.text();
+    assert(html.includes('Nothing to'));
+    assert(!html.includes('class="start anim"'));
+  });
+
+  it('hides the rank of somebody who opted out of the board', async () => {
+    store.setDashboardLeaderboardOptIn(OWNER, false);
+    try {
+      const html = await (await get('/wrapped', cookies[OWNER])).text();
+      assert(html.includes('keep your leaderboard position private'));
+      assert(!html.includes('of 3 on the leaderboard'));
+    } finally {
+      store.setDashboardLeaderboardOptIn(OWNER, true);
+    }
+  });
+
+  it('serves the bundled display face with the strict CSP that allows it', async () => {
+    const res = await get('/assets/archivo.woff2');
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('content-type'), 'font/woff2');
+    assert((await res.arrayBuffer()).byteLength > 80000);
+
+    const page = await get('/wrapped', cookies[OWNER]);
+    const csp = page.headers.get('content-security-policy');
+    assert(csp.includes("font-src 'self'"), 'the font is same origin');
+    assert(csp.includes("img-src 'self' https: data:"), 'Cachet avatars are https');
+  });
+
+  it('links Wrapped from the app shell and the dashboard', async () => {
+    const html = await (await get('/dashboard', cookies[OWNER])).text();
+    assert(html.includes('href="/wrapped"'), 'the nav has an entry');
+    assert(html.includes('Open Wrapped'), 'and the dashboard has a callout');
+  });
+});

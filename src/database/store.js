@@ -2673,6 +2673,106 @@ export async function createStore(databasePath, options = {}) {
       });
     },
 
+    /**
+     * Everything the Wrapped story needs for one person, in six reads.
+     *
+     * One method rather than six calls at the page: the pieces are only useful
+     * together, and a caller that could fetch half of them would be able to
+     * render a story with buddies but no attendance, which is exactly the kind
+     * of number that looks true and is not.
+     *
+     * Huddles are limited to ended ones that have a channel: an unverified
+     * huddle has no channel and no review, and including it would put a call
+     * nobody could open into somebody's year.
+     */
+    getWrappedData(userId) {
+      const id = String(userId || '');
+      const huddles = bindAndFetchAll(
+        database,
+        `
+        SELECT h.*,
+          CASE WHEN h.channel_name <> '' THEN h.channel_name
+            ELSE COALESCE(NULLIF(c.name, ''), h.channel_id) END AS channel_name
+        FROM huddles h
+        LEFT JOIN huddle_channels c ON c.channel_id = h.channel_id
+        WHERE h.status = 'ended'
+          AND h.channel_id <> ''
+          AND (
+            h.created_by = $user_id
+            OR EXISTS (SELECT 1 FROM huddle_members m WHERE m.call_id = h.call_id AND m.user_id = $user_id)
+            OR EXISTS (SELECT 1 FROM huddle_attendance a WHERE a.call_id = h.call_id AND a.user_id = $user_id)
+          )
+        ORDER BY h.started_at ASC
+      `,
+        { $user_id: id },
+      );
+
+      const callIds = huddles.map((row) => row.call_id);
+      const params = Object.fromEntries(callIds.map((callId, index) => [`$c${index}`, callId]));
+      const placeholders = callIds.map((_, index) => `$c${index}`).join(',');
+      const empty = callIds.length === 0;
+
+      const members = empty
+        ? []
+        : bindAndFetchAll(database, `SELECT * FROM huddle_members WHERE call_id IN (${placeholders})`, params);
+      const attendance = empty
+        ? []
+        : bindAndFetchAll(database, `SELECT * FROM huddle_attendance WHERE call_id IN (${placeholders})`, params);
+      const awards = bindAndFetchAll(database, 'SELECT * FROM huddle_awards WHERE user_id = $user_id', {
+        $user_id: id,
+      });
+      const recaps = bindAndFetchAll(
+        database,
+        `
+        SELECT r.*, COALESCE(c.name, '') AS channel_name
+        FROM huddle_recaps r
+        LEFT JOIN huddle_channels c ON c.channel_id = r.channel_id
+        WHERE r.user_id = $user_id
+        ORDER BY r.id DESC
+      `,
+        { $user_id: id },
+      );
+
+      // Rank and the opt-out flag come from the same place the leaderboard does,
+      // so a person who hid themselves does not get a rank out of Wrapped that
+      // the board itself refuses to show.
+      const optRow = bindAndFetchOne(
+        database,
+        'SELECT leaderboard_opt_in FROM dashboard_users WHERE slack_user_id = $user_id',
+        { $user_id: id },
+      );
+      const rankRow = bindAndFetchOne(
+        database,
+        `
+        SELECT
+          (SELECT COUNT(1) FROM huddle_leaderboard
+            WHERE points > COALESCE((SELECT points FROM huddle_leaderboard WHERE user_id = $user_id), 0)
+              AND user_id NOT IN (SELECT slack_user_id FROM dashboard_users WHERE leaderboard_opt_in = 0)
+          ) + 1 AS rank,
+          (SELECT COUNT(1) FROM huddle_leaderboard
+            WHERE points > 0
+              AND user_id NOT IN (SELECT slack_user_id FROM dashboard_users WHERE leaderboard_opt_in = 0)
+          ) AS ranked,
+          COALESCE((SELECT points FROM huddle_leaderboard WHERE user_id = $user_id), 0) AS points
+      `,
+        { $user_id: id },
+      );
+
+      return {
+        huddles,
+        members,
+        attendance,
+        awards,
+        recaps,
+        optedIn: !optRow || Number(optRow.leaderboard_opt_in) !== 0,
+        rank: {
+          rank: Number(rankRow?.rank) || 0,
+          ranked: Number(rankRow?.ranked) || 0,
+          points: Number(rankRow?.points) || 0,
+        },
+      };
+    },
+
     /** The per-person points breakdown for one huddle, biggest first. */
     listHuddleAwards(callId) {
       return bindAndFetchAll(

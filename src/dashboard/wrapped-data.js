@@ -1,0 +1,428 @@
+/**
+ * Orbit Wrapped, the numbers half.
+ *
+ * This module is deliberately a pure function of rows: no database, no network,
+ * no clock of its own. That makes the story testable from a fixture, and it
+ * means the page can be rendered for a year other than "now" without the maths
+ * quietly reaching for today.
+ *
+ * The one thing it does need from outside is time. Wall clock statistics are
+ * binned in a named zone, because "you huddle at 10pm" is only true somewhere,
+ * and a server has no idea where a person is sitting. The zone the bot schedules
+ * its own jobs in is the only honest answer Orbit has, and the page says so.
+ */
+
+import { DateTime } from 'luxon';
+import { awardItems } from '../huddles/points.js';
+
+/** Old huddles were given a flat 12 hour duration when the end was never seen. */
+const PLACEHOLDER_DURATION_SECONDS = 43200;
+
+/** Five minute buckets: fine enough to place a span in the right local hour. */
+const BUCKET_SECONDS = 300;
+
+/**
+ * Merge overlapping and touching spans.
+ *
+ * Same rule as the attendance module, reimplemented here so this file stays
+ * independent of the tracking layer. Slack delivers duplicate and overlapping
+ * stretches, and adding them together double counts the shared part.
+ */
+export function mergeSpans(spans) {
+  const sorted = (spans || [])
+    .map((span) => ({ from: Number(span.from) || 0, to: Number(span.to) || 0 }))
+    .filter((span) => span.to > span.from)
+    .sort((a, b) => a.from - b.from || a.to - b.to);
+  if (sorted.length === 0) {
+    return [];
+  }
+  const merged = [{ ...sorted[0] }];
+  for (const span of sorted.slice(1)) {
+    const last = merged[merged.length - 1];
+    if (span.from <= last.to) {
+      last.to = Math.max(last.to, span.to);
+    } else {
+      merged.push({ ...span });
+    }
+  }
+  return merged;
+}
+
+export function totalSpanSeconds(spans) {
+  return (spans || []).reduce((sum, span) => sum + Math.max(0, span.to - span.from), 0);
+}
+
+/** Seconds where two sets of spans are both present. */
+export function overlapSeconds(a, b) {
+  let total = 0;
+  for (const left of a || []) {
+    for (const right of b || []) {
+      const from = Math.max(left.from, right.from);
+      const to = Math.min(left.to, right.to);
+      if (to > from) {
+        total += to - from;
+      }
+    }
+  }
+  return total;
+}
+
+/**
+ * The stretches of a huddle this person can be proven to have been inside.
+ *
+ * Attendance intervals are the source of truth. `inferred` rows are a ceiling,
+ * not a measurement, so they are dropped. A member row with first/last seen is
+ * the fallback for huddles that predate attendance, and only when there is no
+ * attendance row at all: using it alongside real intervals would count time the
+ * intervals already account for.
+ */
+export function provenSpansFor({ huddle, attendanceRows = [], member = null, userId = '' }) {
+  const huddleStart = Number(huddle?.started_at) || 0;
+  const huddleEnd = Number(huddle?.ended_at) || huddleStart;
+  const mine = attendanceRows.filter(
+    (row) => row.user_id === userId && Number(row.inferred) !== 1 && row.left_at != null,
+  );
+  const spans = mine
+    .map((row) => ({
+      from: Math.max(Number(row.joined_at) || 0, huddleStart),
+      to: Math.min(Number(row.left_at) || 0, huddleEnd || Number(row.left_at) || 0),
+    }))
+    .filter((span) => span.to > span.from);
+  if (spans.length > 0) {
+    return mergeSpans(spans);
+  }
+  const first = Number(member?.first_seen_at) || 0;
+  const last = Number(member?.last_seen_at) || 0;
+  if (first && last) {
+    const from = Math.max(first, huddleStart);
+    const to = Math.min(last, huddleEnd || last);
+    if (to > from) {
+      return [{ from, to }];
+    }
+  }
+  return [];
+}
+
+/** "27h 40m", "8m", "45s". Deliberately never prints a bare 0. */
+export function formatWrappedLength(seconds) {
+  const total = Math.max(0, Math.round(Number(seconds) || 0));
+  if (total <= 0) {
+    return '0m';
+  }
+  if (total < 60) {
+    return `${total}s`;
+  }
+  let hours = Math.floor(total / 3600);
+  let minutes = Math.round((total % 3600) / 60);
+  if (minutes === 60) {
+    hours += 1;
+    minutes = 0;
+  }
+  if (hours === 0) {
+    return `${Math.max(1, minutes)}m`;
+  }
+  if (minutes === 0) {
+    return `${hours}h`;
+  }
+  return `${hours}h ${minutes}m`;
+}
+
+/** "22:00", in the report's zone. */
+export function formatHour(hour) {
+  const value = Math.max(0, Math.min(23, Number(hour) || 0));
+  return `${String(value).padStart(2, '0')}:00`;
+}
+
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+/**
+ * Bucket a set of spans into local hours, weekdays and dates.
+ *
+ * Walks in fixed five minute pieces and reads the local clock at the midpoint,
+ * which is exact enough for a "when are you around" chart in every zone,
+ * including the half hour ones where a UTC hour boundary is not a local one.
+ */
+export function binSpans(spans, zone) {
+  const hours = new Array(24).fill(0);
+  const weekdays = new Array(7).fill(0);
+  const days = new Map();
+  for (const span of spans || []) {
+    for (let cursor = span.from; cursor < span.to; cursor += BUCKET_SECONDS) {
+      const end = Math.min(span.to, cursor + BUCKET_SECONDS);
+      const seconds = end - cursor;
+      const at = DateTime.fromSeconds(cursor + seconds / 2, { zone });
+      if (!at.isValid) {
+        continue;
+      }
+      hours[at.hour] += seconds;
+      weekdays[at.weekday - 1] += seconds;
+      const key = at.toISODate();
+      days.set(key, (days.get(key) || 0) + seconds);
+    }
+  }
+  return { hours, weekdays, days };
+}
+
+/** The longest run of consecutive local dates that appear in the map. */
+export function longestDailyStreak(days) {
+  const dates = [...(days || new Map()).entries()]
+    .filter(([, seconds]) => seconds > 0)
+    .map(([date]) => date)
+    .sort();
+  if (dates.length === 0) {
+    return { length: 0, from: '', to: '' };
+  }
+  let best = { length: 1, from: dates[0], to: dates[0] };
+  let run = { length: 1, from: dates[0], to: dates[0] };
+  for (let index = 1; index < dates.length; index += 1) {
+    const previous = DateTime.fromISO(dates[index - 1], { zone: 'utc' });
+    const current = DateTime.fromISO(dates[index], { zone: 'utc' });
+    if (previous.plus({ days: 1 }).toISODate() === current.toISODate()) {
+      run = { length: run.length + 1, from: run.from, to: dates[index] };
+    } else {
+      run = { length: 1, from: dates[index], to: dates[index] };
+    }
+    if (run.length > best.length) {
+      best = run;
+    }
+  }
+  return best;
+}
+
+const POINT_GROUPS = {
+  minutes: { label: 'Time in huddles', note: 'a minute per minute' },
+  rank: { label: 'Top of the huddle', note: '1st, 2nd or 3rd by time' },
+  starter: { label: 'Starting them', note: 'for opening the call' },
+  message: { label: 'Best messages', note: 'longest and shortest' },
+};
+
+/**
+ * Build the whole story from rows.
+ *
+ * @param {object} input
+ * @param {string} input.userId
+ * @param {Array}  input.huddles     ended huddles this person touched, with a channel id
+ * @param {Array}  input.members     every member row for those huddles
+ * @param {Array}  input.attendance  every attendance row for those huddles
+ * @param {Array}  input.awards      this person's award rows
+ * @param {Array}  input.recaps      this person's recaps
+ * @param {string} input.timezone    IANA zone the wall clock bins use
+ * @param {number} input.year
+ * @param {object} input.rank        { rank, ranked, points } or null when unknown
+ */
+export function buildWrappedReport({
+  userId,
+  huddles = [],
+  members = [],
+  attendance = [],
+  awards = [],
+  recaps = [],
+  timezone = 'UTC',
+  year = new Date().getUTCFullYear(),
+  rank = null,
+} = {}) {
+  const zone = timezone || 'UTC';
+  const membersByCall = new Map();
+  for (const row of members) {
+    const list = membersByCall.get(row.call_id) || [];
+    list.push(row);
+    membersByCall.set(row.call_id, list);
+  }
+  const attendanceByCall = new Map();
+  for (const row of attendance) {
+    const list = attendanceByCall.get(row.call_id) || [];
+    list.push(row);
+    attendanceByCall.set(row.call_id, list);
+  }
+
+  // Channel rows are inconsistent about where the name lives: some huddles
+  // stored it, some only the channel table has it, and older ones have neither.
+  // Build one map from everything we were given so every slide says the same
+  // name for the same channel.
+  const channelNames = new Map();
+  for (const huddle of huddles) {
+    if (huddle.channel_name && huddle.channel_name !== huddle.channel_id) {
+      channelNames.set(huddle.channel_id, huddle.channel_name);
+    }
+  }
+  const nameFor = (huddle) =>
+    channelNames.get(huddle.channel_id) || huddle.channel_name || huddle.channel_id || 'a channel';
+
+  const attended = [];
+  for (const huddle of huddles) {
+    const callMembers = membersByCall.get(huddle.call_id) || [];
+    const callAttendance = attendanceByCall.get(huddle.call_id) || [];
+    const myMemberRow = callMembers.find((row) => row.user_id === userId) || null;
+    const spans = provenSpansFor({
+      huddle,
+      attendanceRows: callAttendance,
+      member: myMemberRow,
+      userId,
+    });
+    // "Started" counts even when Slack never recorded a join event for the
+    // starter, which happens when they opened the call from outside the channel.
+    if (spans.length === 0 && huddle.created_by !== userId && !myMemberRow) {
+      continue;
+    }
+    const duration =
+      Number(huddle.ended_at) && Number(huddle.ended_at) > Number(huddle.started_at)
+        ? Number(huddle.ended_at) - Number(huddle.started_at)
+        : 0;
+    attended.push({
+      huddle,
+      spans,
+      seconds: totalSpanSeconds(spans),
+      duration,
+      placeholder: duration === PLACEHOLDER_DURATION_SECONDS,
+      members: callMembers,
+      attendance: callAttendance,
+    });
+  }
+
+  attended.sort((a, b) => a.huddle.started_at - b.huddle.started_at);
+
+  const allSpans = attended.flatMap((entry) => entry.spans);
+  const totalSeconds = totalSpanSeconds(mergeSpans(allSpans));
+  const { hours, weekdays, days } = binSpans(allSpans, zone);
+
+  const peakHour = hours.reduce((best, value, index) => (value > hours[best] ? index : best), 0);
+  const peakWeekday = weekdays.reduce((best, value, index) => (value > weekdays[best] ? index : best), 0);
+  const activeHours = hours.filter((value) => value > 0).length;
+
+  const busiestDayEntry = [...days.entries()].sort((a, b) => b[1] - a[1])[0] || null;
+  const busiestDay = busiestDayEntry
+    ? {
+        date: busiestDayEntry[0],
+        seconds: busiestDayEntry[1],
+        label: DateTime.fromISO(busiestDayEntry[0], { zone }).toFormat('d LLL'),
+      }
+    : null;
+
+  const realHuddles = attended.filter((entry) => !entry.placeholder && entry.seconds > 0);
+  const longest = realHuddles.reduce((best, entry) => (entry.seconds > (best?.seconds || 0) ? entry : best), null);
+
+  const channels = new Map();
+  for (const entry of attended) {
+    const id = entry.huddle.channel_id;
+    const name = nameFor(entry.huddle);
+    const current = channels.get(id) || { id, name, huddles: 0, seconds: 0 };
+    current.huddles += 1;
+    current.seconds += entry.seconds;
+    channels.set(id, current);
+  }
+
+  // People, and how much time we actually shared rather than merely coexisted.
+  const buddies = new Map();
+  for (const entry of attended) {
+    const seenInCall = new Set();
+    for (const row of entry.members) {
+      if (row.user_id === userId) {
+        continue;
+      }
+      const current = buddies.get(row.user_id) || { userId: row.user_id, huddles: 0, seconds: 0 };
+      if (!seenInCall.has(row.user_id)) {
+        current.huddles += 1;
+        seenInCall.add(row.user_id);
+      }
+      const theirSpans = provenSpansFor({
+        huddle: entry.huddle,
+        attendanceRows: entry.attendance,
+        member: row,
+        userId: row.user_id,
+      });
+      current.seconds += overlapSeconds(entry.spans, theirSpans);
+      buddies.set(row.user_id, current);
+    }
+  }
+  const buddyList = [...buddies.values()].sort(
+    (a, b) => b.huddles - a.huddles || b.seconds - a.seconds || a.userId.localeCompare(b.userId),
+  );
+
+  const startedEntries = attended.filter((entry) => entry.huddle.created_by === userId);
+  const startedSeconds = totalSpanSeconds(mergeSpans(startedEntries.flatMap((entry) => entry.spans)));
+
+  const pointGroups = new Map();
+  let pointTotal = 0;
+  for (const row of awards) {
+    pointTotal += Number(row.points) || 0;
+    for (const item of awardItems(row.reasons)) {
+      const group = pointGroups.get(item.kind) || { kind: item.kind, points: 0, count: 0 };
+      group.points += item.points || 0;
+      group.count += 1;
+      pointGroups.set(item.kind, group);
+    }
+  }
+  const breakdown = [...pointGroups.values()]
+    .filter((group) => POINT_GROUPS[group.kind] && (group.points > 0 || group.count > 0))
+    .sort((a, b) => b.points - a.points)
+    .map((group) => ({ ...group, ...POINT_GROUPS[group.kind] }));
+
+  const recapList = recaps
+    .map((row) => {
+      const created = DateTime.fromSQL(String(row.created_at || ''), { zone: 'utc' });
+      return {
+        body: String(row.body || '').trim(),
+        channelName: String(row.channel_name || row.channel_id || ''),
+        date: created.isValid ? created.setZone(zone).toFormat('d LLL') : '',
+      };
+    })
+    .filter((recap) => recap.body)
+    .slice(0, 3);
+
+  const first = attended[0]?.huddle || null;
+  const last = attended.at(-1)?.huddle || null;
+  const streak = longestDailyStreak(days);
+
+  return {
+    userId,
+    year: Number(year) || new Date().getUTCFullYear(),
+    timezone: zone,
+    empty: attended.length === 0,
+    totals: {
+      huddles: attended.length,
+      started: startedEntries.length,
+      people: buddies.size,
+      channels: channels.size,
+      seconds: totalSeconds,
+      startedSeconds,
+      points: pointTotal,
+    },
+    rank: rank && Number(rank.ranked) > 0 ? rank : null,
+    firstHuddle: first ? { at: Number(first.started_at), channelName: nameFor(first) } : null,
+    lastHuddle: last ? { at: Number(last.started_at), channelName: nameFor(last) } : null,
+    clock: {
+      hours,
+      weekdays,
+      peakHour,
+      peakWeekday,
+      activeHours,
+      busiestDay,
+      streak,
+    },
+    longest: longest
+      ? {
+          seconds: longest.seconds,
+          channelName: nameFor(longest.huddle),
+          at: Number(longest.huddle.started_at),
+          people: longest.members.length,
+        }
+      : null,
+    started: startedEntries
+      .slice()
+      .reverse()
+      .slice(0, 3)
+      .map((entry) => ({
+        channelName: nameFor(entry.huddle),
+        at: Number(entry.huddle.started_at),
+        people: entry.members.length,
+        seconds: entry.seconds,
+      })),
+    buddies: buddyList,
+    channels: [...channels.values()].sort((a, b) => b.huddles - a.huddles || b.seconds - a.seconds).slice(0, 5),
+    points: { total: pointTotal, breakdown },
+    recaps: recapList,
+    weekdayNames: WEEKDAYS,
+  };
+}
+
+export { POINT_GROUPS, WEEKDAYS };
