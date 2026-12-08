@@ -189,6 +189,22 @@ export function longestDailyStreak(days) {
   return best;
 }
 
+/** Full names for the year strip, so a slide can say "March" not "Mar". */
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
 const POINT_GROUPS = {
   minutes: { label: 'Time in huddles', note: 'a minute per minute' },
   rank: { label: 'Top of the huddle', note: '1st, 2nd or 3rd by time' },
@@ -373,6 +389,64 @@ export function buildWrappedReport({
   const last = attended.at(-1)?.huddle || null;
   const streak = longestDailyStreak(days);
 
+  // The year strip is built from the same day map as the weekday chart, so the
+  // two can never disagree about how a second was placed.
+  const months = new Array(12).fill(0);
+  for (const [date, seconds] of days.entries()) {
+    const month = Number(date.slice(5, 7)) - 1;
+    if (month >= 0 && month < 12) {
+      months[month] += seconds;
+    }
+  }
+  const peakMonth = months.reduce((best, value, index) => (value > months[best] ? index : best), 0);
+  const activeMonths = months.filter((seconds) => seconds > 0).length;
+
+  // Averages use measured huddles only: the 12 hour placeholder would drag the
+  // mean towards a call that never happened.
+  const measured = attended.filter((entry) => entry.seconds > 0);
+  const averageSeconds = measured.length
+    ? Math.round(measured.reduce((sum, entry) => sum + entry.seconds, 0) / measured.length)
+    : 0;
+  const averagePeople = attended.length
+    ? Math.round(attended.reduce((sum, entry) => sum + entry.members.length, 0) / attended.length)
+    : 0;
+
+  // Late nights are counted by when the huddle started in the report zone, not
+  // when it ended, because "I was up at 1am" is about the decision to join.
+  let lateNight = 0;
+  let earlyBird = 0;
+  for (const entry of attended) {
+    const at = DateTime.fromSeconds(Number(entry.huddle.started_at) || 0, { zone });
+    if (!at.isValid) {
+      continue;
+    }
+    if (at.hour >= 22 || at.hour < 5) {
+      lateNight += 1;
+    } else if (at.hour >= 5 && at.hour < 9) {
+      earlyBird += 1;
+    }
+  }
+
+  // The person who kept turning up to the calls you opened. One start together
+  // is a coincidence, so it only becomes a fact from the second one.
+  const startBuddies = new Map();
+  for (const entry of startedEntries) {
+    for (const row of entry.members) {
+      if (row.user_id === userId) {
+        continue;
+      }
+      const current = startBuddies.get(row.user_id) || { userId: row.user_id, count: 0 };
+      current.count += 1;
+      startBuddies.set(row.user_id, current);
+    }
+  }
+  const sameStartsEntry =
+    [...startBuddies.values()].sort((a, b) => b.count - a.count || a.userId.localeCompare(b.userId))[0] || null;
+  const sameStarts = sameStartsEntry && sameStartsEntry.count >= 2 ? sameStartsEntry : null;
+
+  const messageAwards = pointGroups.get('message')?.count || 0;
+  const recapsWritten = recaps.filter((row) => String(row.body || '').trim()).length;
+
   return {
     userId,
     year: Number(year) || new Date().getUTCFullYear(),
@@ -399,6 +473,21 @@ export function buildWrappedReport({
       busiestDay,
       streak,
     },
+    months: {
+      seconds: months,
+      peakMonth,
+      peakMonthName: MONTH_NAMES[peakMonth] || '',
+      names: MONTH_NAMES,
+      active: activeMonths,
+    },
+    average: {
+      seconds: averageSeconds,
+      people: averagePeople,
+    },
+    lateNight,
+    earlyBird,
+    sameStarts,
+    recapsWritten,
     longest: longest
       ? {
           seconds: longest.seconds,
@@ -419,7 +508,7 @@ export function buildWrappedReport({
       })),
     buddies: buddyList,
     channels: [...channels.values()].sort((a, b) => b.huddles - a.huddles || b.seconds - a.seconds).slice(0, 5),
-    points: { total: pointTotal, breakdown },
+    points: { total: pointTotal, breakdown, messageAwards },
     recaps: recapList,
     weekdayNames: WEEKDAYS,
   };

@@ -24,7 +24,9 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../
 const SESSION_COOKIE = 'asteria_session';
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 const WRAPPED_FONT_PATH = path.join(repoRoot, 'assets/fonts/archivo-latin.woff2');
+const WRAPPED_AUDIO_PATH = path.join(repoRoot, 'assets/audio/wrapped.mp3');
 let wrappedFontCache = null;
+let wrappedAudioCache = null;
 const PAGES = {
   '/dashboard': 'dashboard',
   '/j-log': 'j-log',
@@ -267,7 +269,7 @@ export function createDashboardServer({
       'x-frame-options': 'DENY',
       'referrer-policy': 'same-origin',
       'content-security-policy':
-        "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' https: data:; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+        "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' https: data:; font-src 'self'; media-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
     });
     res.end(html);
   }
@@ -1129,6 +1131,59 @@ export function createDashboardServer({
       return;
     }
 
+    // The Wrapped music bed. One real track, kept out of git and served only to
+    // signed in people so the public page never exposes it. Range support is
+    // here because Safari asks for it before it will play a long file.
+    if (route === '/assets/wrapped.mp3' && method === 'GET') {
+      if (!auth_) {
+        sendJson(res, 401, { error: 'sign in to listen' });
+        return;
+      }
+      if (!wrappedAudioCache) {
+        try {
+          wrappedAudioCache = fs.readFileSync(WRAPPED_AUDIO_PATH);
+        } catch (error) {
+          logger.warn?.(`[wrapped] audio missing: ${error.message}`);
+          sendJson(res, 404, { error: 'No such asset' });
+          return;
+        }
+      }
+      const size = wrappedAudioCache.length;
+      const baseHeaders = {
+        'content-type': 'audio/mpeg',
+        'cache-control': 'private, max-age=3600',
+        'accept-ranges': 'bytes',
+        'x-content-type-options': 'nosniff',
+      };
+      const range = req.headers.range;
+      const match = range ? /^bytes=(\d*)-(\d*)$/.exec(range) : null;
+      if (match) {
+        let start = match[1] === '' ? null : Number(match[1]);
+        let end = match[2] === '' ? null : Number(match[2]);
+        if (start === null) {
+          start = Math.max(0, size - (end || 0));
+          end = size - 1;
+        } else {
+          end = end === null ? size - 1 : Math.min(end, size - 1);
+        }
+        if (start >= 0 && start <= end && start < size) {
+          res.writeHead(206, {
+            ...baseHeaders,
+            'content-range': `bytes ${start}-${end}/${size}`,
+            'content-length': end - start + 1,
+          });
+          res.end(wrappedAudioCache.subarray(start, end + 1));
+          return;
+        }
+        res.writeHead(416, { 'content-range': `bytes */${size}` });
+        res.end();
+        return;
+      }
+      res.writeHead(200, { ...baseHeaders, 'content-length': size });
+      res.end(wrappedAudioCache);
+      return;
+    }
+
     // A huddle's own page, at /<call id>, and the live feed behind it.
     //
     // These are not linked from anywhere public. The rule is Jacob or somebody
@@ -1363,6 +1418,14 @@ export function createDashboardServer({
           };
         })
         .filter((buddy) => !buddy.isBot);
+      if (report.sameStarts) {
+        const named = people.find((person) => person.userId === report.sameStarts.userId);
+        if (named) {
+          report.sameStarts.name = named.name;
+        } else {
+          report.sameStarts = null;
+        }
+      }
       report.buddies = people.slice(0, 12);
       // The headline count is people, not rows, and a bot is not a person.
       report.totals.people = people.length;
