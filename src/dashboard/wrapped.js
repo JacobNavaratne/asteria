@@ -49,6 +49,17 @@ function weekdayName(index, names) {
   return names[index] || ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][index] || '';
 }
 
+/** "10 Mar" from an ISO date, for streak ranges. */
+function shortIsoDate(iso) {
+  const parts = String(iso || '').split('-');
+  const day = Number(parts[2]);
+  const month = Number(parts[1]);
+  if (!day || !month || month > 12) {
+    return '';
+  }
+  return `${day} ${MONTHS[month - 1]}`;
+}
+
 /** A label for prose: "27h 40m", "8m", "45s". */
 function plainDuration(seconds) {
   const total = Math.max(0, Math.round(Number(seconds) || 0));
@@ -240,6 +251,10 @@ function renderSlides({ report, viewer }) {
     </div>`,
       )
       .join('');
+    const sameStarts =
+      report.sameStarts?.name && report.sameStarts.count >= 2
+        ? `<p class="fine anim" style="--i:4">Most often joined by ${escapeHtml(report.sameStarts.name)}, ${escapeHtml(numberLabel(report.sameStarts.count))} of them.</p>`
+        : '';
     slides.push({
       id: 'started',
       ms: 8000,
@@ -248,7 +263,7 @@ function renderSlides({ report, viewer }) {
   ${bigRow(numberLabel(report.totals.started), `${report.totals.started === 1 ? 'huddle' : 'huddles'} started`)}
   <p class="lede anim" style="--i:2">Not just turning up. ${report.totals.started === 1 ? 'One huddle began' : `${numberLabel(report.totals.started)} huddles began`} because you started them.</p>
   <div class="spacer"></div>
-  <div class="rows anim" style="--i:3">${startedRows}</div>`,
+  <div class="rows anim" style="--i:3">${startedRows}</div>${sameStarts}`,
     });
   }
 
@@ -270,7 +285,7 @@ function renderSlides({ report, viewer }) {
     <div class="bars">${hourBars}</div>
     <div class="axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div>
   </div>
-  <p class="lede anim" style="--i:3">You were in huddles at ${escapeHtml(numberLabel(report.clock.activeHours))} different hours of the day. Times are ${escapeHtml(report.timezone.replace('_', ' '))}.</p>`,
+  <p class="lede anim" style="--i:3">You were in huddles at ${escapeHtml(numberLabel(report.clock.activeHours))} different hours of the day.${report.lateNight > 0 ? ` ${escapeHtml(numberLabel(report.lateNight))} of them started after 22:00.` : ''} Times are ${escapeHtml(report.timezone.replace('_', ' '))}.</p>`,
   });
 
   // 6. Week
@@ -297,7 +312,67 @@ function renderSlides({ report, viewer }) {
   }</p>`,
   });
 
-  // 7. Longest
+  // 7. Months
+  const monthSeconds = report.months?.seconds || new Array(12).fill(0);
+  const activeMonths = report.months?.active || 0;
+  if (activeMonths > 0) {
+    const maxMonth = Math.max(1, ...monthSeconds);
+    const monthBars = monthSeconds
+      .map((seconds, index) => {
+        const height = seconds > 0 ? Math.max(5, Math.round((seconds / maxMonth) * 100)) : 2;
+        const name = report.months.names[index] || MONTHS[index];
+        return `<span class="bar-col${index === report.months.peakMonth ? ' peak' : ''}" title="${escapeHtml(name)}"><i style="height:${height}%"></i><b>${escapeHtml(MONTHS[index].slice(0, 1))}</b></span>`;
+      })
+      .join('');
+    slides.push({
+      id: 'months',
+      ms: 9000,
+      html: `
+  <p class="kicker anim" style="--i:0">Across the year</p>
+  <h1 class="headline tight anim" style="--i:1"><span class="plate">${escapeHtml(report.months.peakMonthName)}</span><br>was your month.</h1>
+  <div class="yearbars anim" style="--i:2"><div class="bars">${monthBars}</div></div>
+  <p class="lede anim" style="--i:3">${activeMonths === 1 ? '1 of 12 months had a huddle in it.' : `${escapeHtml(numberLabel(activeMonths))} of 12 months had a huddle in them.`} ${escapeHtml(report.months.peakMonthName)} alone held ${escapeHtml(plainDuration(monthSeconds[report.months.peakMonth]))}.</p>`,
+    });
+  }
+
+  // 8. Streak
+  const streak = report.clock.streak;
+  if (streak.length >= 2) {
+    slides.push({
+      id: 'streak',
+      ms: 8500,
+      html: `
+  <p class="kicker anim" style="--i:0">You kept turning up</p>
+  ${bigRow(numberLabel(streak.length), 'days in a row')}
+  <p class="lede anim" style="--i:2">From ${escapeHtml(shortIsoDate(streak.from))} to ${escapeHtml(shortIsoDate(streak.to))}, there was a huddle every single day. That is your longest run without a gap.</p>
+  <div class="spacer"></div>
+  <div class="fact-row anim" style="--i:3">
+    <div class="fact"><span class="fk">Average huddle</span><span class="fv">${escapeHtml(plainDuration(report.average.seconds))}</span></div>
+    <div class="fact"><span class="fk">Late nights</span><span class="fv">${escapeHtml(numberLabel(report.lateNight))}</span></div>
+  </div>`,
+    });
+  }
+
+  // 9. Averages
+  const averageValue = compactDuration(report.average.seconds);
+  slides.push({
+    id: 'averages',
+    ms: 9500,
+    html: `
+  <p class="kicker anim" style="--i:0">The averages</p>
+  <h1 class="headline tight anim" style="--i:1">A typical<br><span class="plate">huddle.</span></h1>
+  <div class="stats anim" style="--i:2">
+    <div class="stat"><span class="sv">${escapeHtml(averageValue)}</span><span class="sl">Average huddle</span></div>
+    <div class="stat"><span class="sv">${escapeHtml(numberLabel(report.average.people))}</span><span class="sl">People per room</span></div>
+    <div class="stat"><span class="sv">${escapeHtml(numberLabel(report.lateNight))}</span><span class="sl">Late nights</span></div>
+    <div class="stat"><span class="sv">${escapeHtml(numberLabel(report.earlyBird))}</span><span class="sl">Early starts</span></div>
+  </div>
+  <div class="spacer"></div>
+  <p class="lede anim" style="--i:3">The average call lasted ${escapeHtml(plainDuration(report.average.seconds))}, measured the same way as every other number here: only the time Orbit can prove you were in the room.</p>
+  ${report.points.messageAwards || report.recapsWritten ? `<p class="fine anim" style="--i:4">${report.points.messageAwards ? `${escapeHtml(numberLabel(report.points.messageAwards))} best-message awards. ` : ''}${report.recapsWritten ? `${escapeHtml(numberLabel(report.recapsWritten))} recaps written.` : ''}</p>` : ''}`,
+  });
+
+  // 10. Longest
   if (report.longest) {
     const longest = splitDuration(report.longest.seconds);
     slides.push({
@@ -312,7 +387,7 @@ function renderSlides({ report, viewer }) {
     });
   }
 
-  // 8. People
+  // 11. People
   if (report.buddies.length > 0) {
     const top = report.buddies[0];
     const rest = report.buddies.slice(1, 5);
@@ -344,15 +419,16 @@ function renderSlides({ report, viewer }) {
     });
   }
 
-  // 9. Channels
+  // 12. Channels
   const maxChannel = Math.max(1, ...report.channels.map((channel) => channel.huddles));
+  const channelSeconds = report.totals.seconds || 1;
   slides.push({
     id: 'channels',
     ms: 8500,
     html: `
   <p class="kicker anim" style="--i:0">Your rooms</p>
   <h1 class="headline tight anim" style="--i:1">${escapeHtml(channelLabel(report.channels[0]?.name))}</h1>
-  <p class="lede anim" style="--i:2">${escapeHtml(numberLabel(report.channels[0]?.huddles || 0))} huddles, ${escapeHtml(plainDuration(report.channels[0]?.seconds || 0))} of your time. Your home base.</p>
+  <p class="lede anim" style="--i:2">${escapeHtml(numberLabel(report.channels[0]?.huddles || 0))} huddles, ${escapeHtml(plainDuration(report.channels[0]?.seconds || 0))} of your time, ${Math.round(((report.channels[0]?.seconds || 0) / channelSeconds) * 100)}% of the year. Your home base.</p>
   <div class="spacer"></div>
   <div class="channel-list anim" style="--i:3">
     ${report.channels
@@ -360,7 +436,7 @@ function renderSlides({ report, viewer }) {
       .slice(1)
       .map(
         (channel) => `<div class="channel-row">
-      <div class="channel-head"><span class="cn">${escapeHtml(channelLabel(channel.name))}</span><span class="cm">${escapeHtml(numberLabel(channel.huddles))}</span></div>
+      <div class="channel-head"><span class="cn">${escapeHtml(channelLabel(channel.name))}</span><span class="cm">${escapeHtml(numberLabel(channel.huddles))} · ${Math.round((channel.seconds / channelSeconds) * 100)}%</span></div>
       <div class="meter"><i style="width:${Math.max(3, Math.round((channel.huddles / maxChannel) * 100))}%"></i></div>
     </div>`,
       )
@@ -368,7 +444,7 @@ function renderSlides({ report, viewer }) {
   </div>`,
   });
 
-  // 10. Points
+  // 13. Points
   const breakdown = report.points.breakdown.slice(0, 4);
   const breakdownTotal = breakdown.reduce((sum, group) => sum + Math.max(0, group.points), 0) || 1;
   slides.push({
@@ -401,7 +477,7 @@ function renderSlides({ report, viewer }) {
   </div>`,
   });
 
-  // 11. Recaps
+  // 14. Recaps
   if (report.recaps.length > 0) {
     const quote = report.recaps[0];
     slides.push({
@@ -412,16 +488,18 @@ function renderSlides({ report, viewer }) {
   <blockquote class="quote anim" style="--i:1">${escapeHtml(quote.body.slice(0, 260))}${quote.body.length > 260 ? '…' : ''}</blockquote>
   <p class="attrib anim" style="--i:2">${escapeHtml(channelLabel(quote.channelName))}${quote.date ? ` · ${escapeHtml(quote.date)}` : ''}</p>
   <div class="spacer"></div>
-  <p class="fine anim" style="--i:3">From a recap you wrote in Orbit.</p>`,
+  <p class="fine anim" style="--i:3">${report.recapsWritten > 1 ? `One of ${escapeHtml(numberLabel(report.recapsWritten))} recaps you wrote in Orbit.` : 'A recap you wrote in Orbit.'}</p>`,
     });
   }
 
-  // 12. Share
+  // 15. Share
   const cards = [
     report.totals.huddles && { label: 'Huddles', value: numberLabel(report.totals.huddles) },
     { label: 'Time', value: compactDuration(report.totals.seconds) },
     report.totals.people && { label: 'People', value: numberLabel(report.totals.people) },
     report.totals.started && { label: 'Started', value: numberLabel(report.totals.started) },
+    report.average.seconds && { label: 'Average', value: compactDuration(report.average.seconds) },
+    report.clock.streak.length >= 2 && { label: 'Streak', value: `${report.clock.streak.length}d` },
   ].filter(Boolean);
   slides.push({
     id: 'share',
@@ -442,7 +520,8 @@ function renderSlides({ report, viewer }) {
     <button class="cta primary" type="button" data-act="save">Save image</button>
     <button class="cta" type="button" data-act="copy">Copy link</button>
   </div>
-  <button class="replay anim" type="button" data-act="replay" style="--i:4">Play it again</button>`,
+  <button class="replay anim" type="button" data-act="replay" style="--i:4">Play it again</button>
+  <p class="fine credit anim" style="--i:5">Music: Sumner, Good Light.</p>`,
   });
 
   return slides;
@@ -460,9 +539,9 @@ ${THEME_TOKENS}
 }
 :root{
   --paper:#101017;--paper-2:#16161f;
-  --ink:#f4efe9;--ink-dim:rgba(244,239,233,.6);--ink-faint:rgba(244,239,233,.34);
+  --ink:#f4efe9;--ink-dim:rgba(244,239,233,.7);--ink-faint:rgba(244,239,233,.56);
   --plate-1:#cba6f7;--plate-2:#fab387;--plate-3:#f5c2e7;
-  --line:rgba(244,239,233,.14);
+  --line:rgba(244,239,233,.24);--line-strong:rgba(244,239,233,.34);
   --font:Archivo,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
 }
 *{box-sizing:border-box}
@@ -482,21 +561,20 @@ a{color:inherit;text-decoration:none}
 .frame{position:relative;width:min(430px,calc(100dvh * 9 / 16 - 40px));aspect-ratio:9/16;
   container-type:size;overflow:hidden;border-radius:24px;isolation:isolate;
   background:
-    radial-gradient(90% 60% at 50% -10%,rgba(203,166,247,.10),transparent 60%),
+    radial-gradient(90% 60% at 50% -10%,rgba(203,166,247,.12),transparent 60%),
+    radial-gradient(70% 50% at 80% 100%,rgba(250,179,135,.07),transparent 60%),
     var(--paper);
-  box-shadow:inset 0 0 0 1px rgba(244,239,233,.08),0 50px 90px -40px rgba(0,0,0,.9),0 10px 30px -20px rgba(0,0,0,.8);}
-.grain{position:absolute;inset:-20%;z-index:4;pointer-events:none;opacity:.30;mix-blend-mode:overlay;
-  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.55'/%3E%3C/svg%3E");
-  animation:grain 1.1s steps(3) infinite}
-@keyframes grain{0%{transform:translate(0,0)}33%{transform:translate(-2%,1.4%)}66%{transform:translate(1.6%,-1.2%)}100%{transform:translate(0,0)}}
+  box-shadow:inset 0 0 0 1px rgba(244,239,233,.12),0 50px 90px -40px rgba(0,0,0,.9),0 10px 30px -20px rgba(0,0,0,.8);}
+.grain{position:absolute;inset:-10%;z-index:4;pointer-events:none;opacity:.14;mix-blend-mode:soft-light;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='.7'/%3E%3C/svg%3E");}
 .vignette{position:absolute;inset:0;z-index:3;pointer-events:none;
-  background:radial-gradient(120% 90% at 50% 45%,transparent 55%,rgba(0,0,0,.42) 100%)}
+  background:radial-gradient(130% 100% at 50% 40%,transparent 58%,rgba(0,0,0,.28) 100%)}
 
 /* ---------- chrome ---------- */
 .chrome{position:absolute;inset:0 0 auto;z-index:6;padding:4.4cqw 5cqw 0;pointer-events:none}
 .chrome .tools,.chrome .mark,.chrome .y{pointer-events:auto}
 .prog{display:flex;gap:1.1cqw}
-.prog span{flex:1;height:.85cqw;border-radius:99px;background:rgba(244,239,233,.18);overflow:hidden}
+.prog span{flex:1;height:.85cqw;border-radius:99px;background:rgba(244,239,233,.26);overflow:hidden}
 .prog span b{display:block;height:100%;width:0;background:var(--ink);border-radius:99px}
 .prog span.done b{width:100%}
 .bar{display:flex;align-items:center;gap:2.4cqw;margin-top:2.6cqw;font-size:2.7cqw;font-weight:700;
@@ -507,8 +585,8 @@ a{color:inherit;text-decoration:none}
 .bar .y{color:var(--ink);letter-spacing:.14em}
 .bar .tools{margin-left:auto;display:flex;gap:1.6cqw}
 .icon{width:7.4cqw;height:7.4cqw;border-radius:50%;display:grid;place-items:center;
-  box-shadow:inset 0 0 0 1px var(--line);color:var(--ink-dim);background:rgba(16,16,23,.5);
-  backdrop-filter:blur(4px);transition:color .2s,background .2s}
+  box-shadow:inset 0 0 0 1px var(--line);color:var(--ink-dim);background:rgba(16,16,23,.68);
+  transition:color .2s,background .2s}
 .icon:hover{color:var(--ink);background:rgba(244,239,233,.06)}
 .icon svg{width:3.4cqw;height:3.4cqw;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .icon .off{display:none}
@@ -516,9 +594,17 @@ a{color:inherit;text-decoration:none}
 .icon[aria-pressed="true"] .off{display:block}
 
 /* ---------- slides ---------- */
-.slide{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;
-  padding:16.5cqw 7.4cqw 8cqw;opacity:0;visibility:hidden;
+.slide{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;overflow:hidden;
+  padding:16.5cqw 7.4cqw 8cqw;opacity:0;visibility:hidden;isolation:isolate;
   transition:opacity .45s ease,transform .45s ease;transform:scale(.995)}
+.slide::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:
+    radial-gradient(72% 52% at 84% -8%,rgba(var(--accent,203,166,247),.18),transparent 66%),
+    radial-gradient(60% 45% at 8% 106%,rgba(var(--accent,203,166,247),.08),transparent 72%)}
+.slide[data-id="huddles"],.slide[data-id="week"],.slide[data-id="longest"],.slide[data-id="share"]{--accent:250,179,135}
+.slide[data-id="started"],.slide[data-id="people"],.slide[data-id="averages"]{--accent:245,194,231}
+.slide[data-id="months"]{--accent:166,227,161}
+.slide[data-id="streak"],.slide[data-id="points"]{--accent:249,226,175}
 .slide.on{opacity:1;visibility:visible;transform:none;z-index:3}
 .slide.out{transform:scale(1.006)}
 .spacer{flex:1;min-height:2cqw}
@@ -529,13 +615,13 @@ a{color:inherit;text-decoration:none}
 .kicker{margin:0 0 1.8cqw;font-size:2.7cqw;font-weight:800;letter-spacing:.24em;text-transform:uppercase;color:var(--plate-1)}
 .plate{color:var(--plate-2)}
 .cover-name{margin:0;font-weight:900;font-stretch:78%;font-size:clamp(9cqw,calc(160cqw / var(--n,6)),26cqw);line-height:.84;letter-spacing:-.045em;
-  text-wrap:balance;color:var(--ink);text-shadow:.55cqw .55cqw 0 rgba(250,179,135,.85)}
+  text-wrap:balance;color:var(--ink);text-shadow:.45cqw .45cqw 0 rgba(250,179,135,.55)}
 .cover-sub{margin:3cqw 0 0;font-size:4.1cqw;font-weight:600;color:var(--ink-dim);letter-spacing:-.01em}
-.rings{position:absolute;inset:-10% -30% auto;height:78cqw;z-index:-1;opacity:.55;transform:rotate(-14deg) scaleY(.62);
+.rings{position:absolute;inset:-10% -30% auto;height:78cqw;z-index:-1;opacity:.7;transform:rotate(-14deg) scaleY(.62);
   background:
-    radial-gradient(circle at 50% 50%,transparent 44.4%,rgba(203,166,247,.55) 44.8%,transparent 45.3%),
-    radial-gradient(circle at 50% 50%,transparent 57.4%,rgba(250,179,135,.38) 57.8%,transparent 58.3%),
-    radial-gradient(circle at 50% 50%,transparent 71.4%,rgba(245,194,231,.24) 71.8%,transparent 72.3%);
+    radial-gradient(circle at 50% 50%,transparent 44.4%,rgba(203,166,247,.6) 44.8%,transparent 45.3%),
+    radial-gradient(circle at 50% 50%,transparent 57.4%,rgba(250,179,135,.45) 57.8%,transparent 58.3%),
+    radial-gradient(circle at 50% 50%,transparent 71.4%,rgba(245,194,231,.28) 71.8%,transparent 72.3%);
   animation:spin 40s linear infinite}
 @keyframes spin{to{transform:rotate(346deg) scaleY(.62)}}
 
@@ -547,13 +633,13 @@ a{color:inherit;text-decoration:none}
 
 .big-row{display:flex;align-items:flex-end;gap:2.4cqw;flex-wrap:wrap}
 .big{font-weight:900;font-stretch:62%;font-size:min(42cqw,calc(120cqw / var(--n,2)));line-height:.78;letter-spacing:-.05em;
-  color:var(--plate-1);text-shadow:.7cqw .7cqw 0 rgba(250,179,135,.8)}
+  color:var(--plate-1);text-shadow:.45cqw .45cqw 0 rgba(250,179,135,.52)}
 .unit{font-size:7.4cqw;font-weight:800;font-stretch:80%;line-height:1;color:var(--ink);margin-bottom:1.4cqw}
 
 .dots{display:grid;grid-template-columns:repeat(10,1fr);gap:2.1cqw;margin:6.5cqw 0 0;width:78%}
 .dot{aspect-ratio:1;border-radius:50%;background:var(--plate-1);opacity:.9}
-.dot.empty{background:rgba(244,239,233,.12)}
-.dot.partial{background:conic-gradient(var(--plate-1) var(--p),rgba(244,239,233,.12) 0)}
+.dot.empty{background:rgba(244,239,233,.22)}
+.dot.partial{background:conic-gradient(var(--plate-1) var(--p),rgba(244,239,233,.22) 0)}
 
 .fact-row{display:flex;gap:4cqw;border-top:1px solid var(--line);padding-top:3cqw}
 .fact{display:flex;flex-direction:column;gap:.6cqw}
@@ -570,7 +656,7 @@ a{color:inherit;text-decoration:none}
 /* clock + week charts */
 .bars{display:grid;grid-auto-flow:column;gap:1.05cqw;align-items:end;height:30cqw}
 .bars .bar-col{display:flex;flex-direction:column;justify-content:flex-end;height:100%;gap:1.2cqw;min-width:0}
-.bars .bar-col i{display:block;min-height:.5cqw;background:rgba(244,239,233,.22);border-radius:.4cqw}
+.bars .bar-col i{display:block;min-height:.9cqw;background:rgba(244,239,233,.32);border-radius:.4cqw}
 .bars .bar-col.peak i{background:var(--plate-2);box-shadow:0 0 .8cqw rgba(250,179,135,.35)}
 .bars .bar-col b{font-size:2.6cqw;font-weight:700;color:var(--ink-faint);text-align:center;letter-spacing:.06em}
 .bars .bar-col.peak b{color:var(--plate-2)}
@@ -579,6 +665,10 @@ a{color:inherit;text-decoration:none}
 .clockbars{margin-top:2cqw}
 .weekbars{margin-top:3cqw}
 .weekbars .bars{height:34cqw;gap:2.4cqw}
+.yearbars{margin-top:3cqw}
+.yearbars .bars{height:34cqw;gap:1.1cqw}
+.yearbars .bar-col b{font-size:2.2cqw}
+.yearbars .bar-col.peak i{background:linear-gradient(180deg,var(--plate-2),rgba(250,179,135,.55))}
 
 /* people */
 .buddy-top{display:flex;align-items:center;gap:4cqw;padding:3cqw 0 4cqw;border-bottom:1px solid var(--line)}
@@ -591,11 +681,11 @@ a{color:inherit;text-decoration:none}
 .row.person .rm{font-size:2.8cqw}
 
 .duo{position:relative;display:grid;place-items:center;border-radius:50%;overflow:hidden;flex:none;
-  background:var(--paper-2);box-shadow:inset 0 0 0 1px rgba(244,239,233,.12)}
+  background:var(--paper-2);box-shadow:inset 0 0 0 1px rgba(244,239,233,.2)}
 .duo img{width:100%;height:100%;object-fit:cover;display:block;filter:grayscale(1) contrast(1.18) brightness(.92)}
 .duo::after{content:"";position:absolute;inset:0;background:linear-gradient(150deg,var(--plate-1),var(--plate-2));
   mix-blend-mode:color;opacity:.85;pointer-events:none}
-.duo.fallback{background:linear-gradient(150deg,var(--plate-1),var(--plate-3))}
+.duo.fallback{background-color:var(--plate-1);background-image:linear-gradient(150deg,var(--plate-1),var(--plate-3))}
 .duo.fallback::after{display:none}
 .duo.fallback b{color:#1a1a24;font-weight:900;font-stretch:70%}
 .duo.sm{width:8cqw;height:8cqw;font-size:3.4cqw}
@@ -608,14 +698,14 @@ a{color:inherit;text-decoration:none}
 .channel-head{display:flex;align-items:baseline;gap:3cqw}
 .cn{font-size:3.6cqw;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cm{margin-left:auto;font-size:3cqw;color:var(--ink-dim);font-variant-numeric:tabular-nums}
-.meter{height:.9cqw;border-radius:99px;background:rgba(244,239,233,.10);overflow:hidden}
+.meter{height:1.1cqw;border-radius:99px;background:rgba(244,239,233,.18);overflow:hidden}
 .meter i{display:block;height:100%;border-radius:99px;background:var(--plate-1)}
 .channel-row:nth-child(2) .meter i{background:var(--plate-2)}
 .channel-row:nth-child(3) .meter i{background:var(--plate-3)}
 .channel-row:nth-child(n + 4) .meter i{background:rgba(244,239,233,.42)}
 
 /* points */
-.stack{display:flex;height:2.6cqw;border-radius:99px;overflow:hidden;margin-top:2cqw;background:rgba(244,239,233,.08)}
+.stack{display:flex;height:2.6cqw;border-radius:99px;overflow:hidden;margin-top:2cqw;background:rgba(244,239,233,.14)}
 .stack i{display:block;height:100%}
 .stack .p0,.leg .p0{background:var(--plate-1)}
 .stack .p1,.leg .p1{background:var(--plate-2)}
@@ -668,8 +758,8 @@ a{color:inherit;text-decoration:none}
 
 /* desktop hint rail */
 .hints{width:min(430px,calc(100dvh * 9 / 16 - 40px));display:flex;justify-content:space-between;
-  gap:12px;font-size:11px;letter-spacing:.13em;text-transform:uppercase;color:rgba(244,239,233,.34)}
-.hints b{color:rgba(244,239,233,.6);font-weight:700}
+  gap:12px;font-size:11px;letter-spacing:.13em;text-transform:uppercase;color:var(--ink-faint)}
+.hints b{color:var(--ink-dim);font-weight:700}
 .hints .keys{display:flex;gap:14px}
 
 /* edge taps: real buttons so keyboards and screen readers get the same moves */
@@ -750,9 +840,20 @@ const SCRIPT = `
   }
 
   function advance(dir) {
-    if (dir > 0 && index >= slides.length - 1) { atEnd = true; paused = true; syncPause(); return; }
+    if (dir > 0 && index >= slides.length - 1) {
+      atEnd = true;
+      paused = true;
+      music.end();
+      syncPause();
+      return;
+    }
+    if (atEnd) {
+      atEnd = false;
+      music.start();
+    }
     paused = still ? paused : false;
     show(index + dir);
+    if (!paused && !atEnd) music.start();
   }
 
   function tick(now) {
@@ -760,8 +861,13 @@ const SCRIPT = `
       if (!last) last = now;
       elapsed += now - last;
       if (elapsed >= duration(index)) {
-        if (index >= slides.length - 1) { atEnd = true; syncPause(); }
-        else { show(index + 1); }
+        if (index >= slides.length - 1) {
+          atEnd = true;
+          music.end();
+          syncPause();
+        } else {
+          show(index + 1);
+        }
       }
     }
     last = now;
@@ -781,8 +887,17 @@ const SCRIPT = `
   }
 
   function togglePause() {
-    if (atEnd) { atEnd = false; show(0); paused = false; syncPause(); return; }
+    if (atEnd) {
+      atEnd = false;
+      show(0);
+      paused = false;
+      music.start();
+      syncPause();
+      return;
+    }
     paused = !paused;
+    if (paused) music.pause();
+    else music.start();
     last = 0;
     syncPause();
   }
@@ -790,169 +905,85 @@ const SCRIPT = `
   pauseBtn?.addEventListener('click', (event) => { event.stopPropagation(); togglePause(); });
 
   // ---- music -------------------------------------------------------------
-  // Four slow chords, a filtered pad, a sub and vinyl hiss. No files: the
-  // licence question disappears and the bed can run for as long as the story.
+  // One real track, served from this origin behind the same session gate as the
+  // story. The tap on the cover is the gesture browsers need before audio, so
+  // that is when it starts. If the file is missing the story still runs, quiet.
+  const audio = frame.querySelector('#wrapped-audio');
   const music = (() => {
-    let ctx = null;
-    let master = null;
-    let timer = 0;
-    let running = false;
     let isMuted = muted();
-    const level = 0.5;
-    const chords = [
-      [220.0, 261.63, 329.63, 493.88],   // Am9
-      [174.61, 220.0, 261.63, 392.0],    // Fmaj9
-      [130.81, 196.0, 246.94, 329.63],   // Cmaj7
-      [196.0, 246.94, 293.66, 392.0],    // G6
-    ];
+    let started = false;
+    let fade = 0;
+    let stopTimer = 0;
+    const level = 0.42;
 
-    function noiseBuffer(kind) {
-      const seconds = kind === 'crackle' ? 4 : 2;
-      const buffer = ctx.createBuffer(1, ctx.sampleRate * seconds, ctx.sampleRate);
-      const data = buffer.getChannelData(0);
-      if (kind === 'crackle') {
-        for (let i = 0; i < data.length; i += 1) data[i] = 0;
-        const pops = Math.floor(seconds * 14);
-        for (let p = 0; p < pops; p += 1) {
-          const at = Math.floor(Math.random() * data.length);
-          const amp = 0.25 + Math.random() * 0.5;
-          for (let s = 0; s < 30 && at + s < data.length; s += 1) {
-            data[at + s] += amp * Math.exp(-s / 6) * (Math.random() * 2 - 1);
-          }
-        }
-      } else {
-        for (let i = 0; i < data.length; i += 1) data[i] = Math.random() * 2 - 1;
-      }
-      return buffer;
+    function save() {
+      try { localStorage.setItem('orbit-wrapped-muted', isMuted ? '1' : '0'); } catch {}
     }
 
-    function pad(at, freqs, length) {
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.0001, at);
-      gain.gain.exponentialRampToValueAtTime(0.10, at + 1.6);
-      gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(700, at);
-      filter.frequency.linearRampToValueAtTime(1150, at + length * 0.6);
-      filter.Q.value = 0.5;
-      gain.connect(filter);
-      filter.connect(master);
-      freqs.forEach((hz, i) => {
-        const osc = ctx.createOscillator();
-        osc.type = 'triangle';
-        osc.frequency.value = hz;
-        osc.detune.value = i % 2 === 0 ? -5 : 6;
-        osc.connect(gain);
-        osc.start(at);
-        osc.stop(at + length + 0.1);
-      });
-      const sub = ctx.createOscillator();
-      sub.type = 'sine';
-      sub.frequency.value = freqs[0] / 2;
-      const subGain = ctx.createGain();
-      subGain.gain.setValueAtTime(0.0001, at);
-      subGain.gain.exponentialRampToValueAtTime(0.055, at + 1.8);
-      subGain.gain.exponentialRampToValueAtTime(0.0001, at + length);
-      sub.connect(subGain);
-      subGain.connect(master);
-      sub.start(at);
-      sub.stop(at + length + 0.1);
+    function paint() {
+      if (!muteBtn) return;
+      muteBtn.setAttribute('aria-pressed', isMuted ? 'true' : 'false');
+      muteBtn.setAttribute('aria-label', isMuted ? 'Turn sound on' : 'Turn sound off');
     }
 
-    function pluck(at, freq) {
-      const osc = ctx.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.value = freq * 2;
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.0001, at);
-      gain.gain.exponentialRampToValueAtTime(0.045, at + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, at + 1.6);
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.value = 2200;
-      osc.connect(gain);
-      gain.connect(filter);
-      filter.connect(master);
-      osc.start(at);
-      osc.stop(at + 1.7);
-    }
-
-    function schedule() {
-      if (!ctx || !running) return;
-      const now = ctx.currentTime + 0.15;
-      const bar = 4.2;
-      chords.forEach((chord, i) => {
-        const at = now + i * bar;
-        pad(at, chord, bar * 1.05);
-        pluck(at + 0.9, chord[2]);
-        pluck(at + 2.4, chord[1]);
-      });
-      timer = window.setTimeout(schedule, (bar * chords.length - 0.6) * 1000);
-    }
-
-    function hiss() {
-      const source = ctx.createBufferSource();
-      source.buffer = noiseBuffer('hiss');
-      source.loop = true;
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.value = 1400;
-      filter.Q.value = 0.4;
-      const gain = ctx.createGain();
-      gain.gain.value = 0.012;
-      source.connect(filter);
-      filter.connect(gain);
-      gain.connect(master);
-      source.start();
-
-      const crackle = ctx.createBufferSource();
-      crackle.buffer = noiseBuffer('crackle');
-      crackle.loop = true;
-      const crackleGain = ctx.createGain();
-      crackleGain.gain.value = 0.05;
-      crackle.connect(crackleGain);
-      crackleGain.connect(master);
-      crackle.start();
+    function fadeTo(target, ms) {
+      if (!audio) return;
+      cancelAnimationFrame(fade);
+      const from = audio.volume;
+      const at = performance.now();
+      const step = (now) => {
+        const t = Math.min(1, (now - at) / ms);
+        audio.volume = from + (target - from) * t;
+        if (t < 1) fade = requestAnimationFrame(step);
+      };
+      fade = requestAnimationFrame(step);
     }
 
     function start() {
-      if (running) {
-        if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
-        return;
+      if (!audio) return;
+      window.clearTimeout(stopTimer);
+      if (!started) {
+        started = true;
+        audio.volume = 0;
+        try { audio.currentTime = 0; } catch {}
       }
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return;
-      ctx = new Ctx();
-      master = ctx.createGain();
-      master.gain.value = 0;
-      master.connect(ctx.destination);
-      hiss();
-      running = true;
-      schedule();
-      setMuted(isMuted, true);
+      audio.muted = isMuted;
+      const played = audio.play();
+      if (played && typeof played.catch === 'function') played.catch(() => {});
+      if (!isMuted) fadeTo(level, 1800);
+      paint();
     }
 
-    function setMuted(value, immediate) {
-      isMuted = Boolean(value);
-      try { localStorage.setItem('orbit-wrapped-muted', isMuted ? '1' : '0'); } catch {}
-      if (ctx && master) {
-        const now = ctx.currentTime;
-        master.gain.cancelScheduledValues(now);
-        master.gain.setValueAtTime(master.gain.value, now);
-        master.gain.linearRampToValueAtTime(isMuted ? 0 : level, now + (immediate ? 0.05 : 0.6));
-      }
-      if (muteBtn) {
-        muteBtn.setAttribute('aria-pressed', isMuted ? 'true' : 'false');
-        muteBtn.setAttribute('aria-label', isMuted ? 'Turn sound on' : 'Turn sound off');
-      }
+    function pause() {
+      if (!audio) return;
+      cancelAnimationFrame(fade);
+      window.clearTimeout(stopTimer);
+      audio.pause();
     }
 
+    function end() {
+      if (!audio) return;
+      fadeTo(0, 1200);
+      window.clearTimeout(stopTimer);
+      stopTimer = window.setTimeout(() => { if (audio) audio.pause(); }, 1250);
+    }
+
+    function toggle() {
+      isMuted = !isMuted;
+      save();
+      if (audio) audio.muted = isMuted;
+      if (!started) start();
+      paint();
+    }
+
+    paint();
     return {
       start,
-      toggle() { setMuted(!isMuted); if (!running) start(); },
+      pause,
+      end,
+      toggle,
       get muted() { return isMuted; },
-      get running() { return running; },
+      get running() { return Boolean(started && audio && !audio.paused); },
     };
   })();
 
@@ -1015,7 +1046,12 @@ const SCRIPT = `
   }
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { paused = true; }
+    if (document.hidden) {
+      paused = true;
+      music.pause();
+    } else if (!paused && !atEnd) {
+      music.start();
+    }
     last = 0;
     syncPause();
   });
@@ -1217,6 +1253,7 @@ const SCRIPT = `
       atEnd = false;
       paused = false;
       show(0);
+      music.start();
       syncPause();
     });
   });
@@ -1295,6 +1332,7 @@ ${slide.html}
   <main class="frame" aria-roledescription="story">
     <div class="grain" aria-hidden="true"></div>
     <div class="vignette" aria-hidden="true"></div>
+    <audio id="wrapped-audio" src="/assets/wrapped.mp3" loop preload="none" playsinline></audio>
     ${slideChrome({ report, slides })}
 ${body}
     <button class="edge prev" type="button" data-nav="-1"><span>Previous slide</span></button>

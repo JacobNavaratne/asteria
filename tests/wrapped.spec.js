@@ -148,7 +148,56 @@ describe('wrapped data', () => {
     assert.equal(report.recaps[0].date, '11 Mar');
     assert.equal(report.points.total, 35);
     assert.deepEqual(report.points.breakdown.map((group) => group.kind).sort(), ['minutes', 'rank', 'starter']);
+    assert.equal(report.points.messageAwards, 0);
     assert.equal(report.rank.rank, 4);
+    assert.equal(report.months.seconds.length, 12);
+    assert.equal(
+      report.months.seconds.reduce((sum, seconds) => sum + seconds, 0),
+      report.totals.seconds,
+      'the year strip accounts for every proven second',
+    );
+    assert.equal(report.months.peakMonth, 2, 'March');
+    assert.equal(report.months.peakMonthName, 'March');
+    assert.equal(report.months.active, 1);
+    assert.equal(report.average.seconds, 1600, 'the placeholder huddle is excluded');
+    assert.equal(report.average.people, 2);
+    assert.equal(report.lateNight, 0);
+    assert.equal(report.earlyBird, 0);
+    assert.equal(report.sameStarts, null, 'one shared start is a coincidence');
+    assert.equal(report.recapsWritten, 1);
+  });
+
+  it('adds late nights, streaks and a repeat co-starter', () => {
+    const night = Math.floor(Date.parse('2026-05-01T23:10:00Z') / 1000);
+    const huddles = [0, 1, 2].map((day) => ({
+      call_id: `N${day}`,
+      channel_id: CHANNEL,
+      channel_name: 'pub',
+      created_by: OWNER,
+      started_at: night + day * DAY,
+      ended_at: night + day * DAY + 1800,
+    }));
+    const members = huddles.flatMap((huddle) => [
+      { call_id: huddle.call_id, user_id: OWNER, first_seen_at: huddle.started_at, last_seen_at: huddle.ended_at },
+      { call_id: huddle.call_id, user_id: FRIEND, first_seen_at: huddle.started_at, last_seen_at: huddle.ended_at },
+    ]);
+    const attendance = huddles.flatMap((huddle) => [
+      { call_id: huddle.call_id, user_id: OWNER, joined_at: huddle.started_at, left_at: huddle.ended_at, inferred: 0 },
+      { call_id: huddle.call_id, user_id: FRIEND, joined_at: huddle.started_at, left_at: huddle.ended_at, inferred: 0 },
+    ]);
+    const report = buildWrappedReport({
+      userId: OWNER,
+      huddles,
+      members,
+      attendance,
+      timezone: 'UTC',
+      year: 2026,
+    });
+    assert.equal(report.lateNight, 3);
+    assert.equal(report.clock.streak.length, 3);
+    assert.deepEqual(report.sameStarts, { userId: FRIEND, count: 3 });
+    assert.equal(report.average.seconds, 1800);
+    assert.equal(report.months.peakMonthName, 'May');
   });
 
   it('handles a year with nothing in it', () => {
@@ -320,6 +369,11 @@ describe('wrapped page', () => {
     assert(!html.includes('HuddleFM'), 'bots are not people you spent the year with');
     assert(html.includes('2 people crossed paths'), 'the count is humans, not rows');
     assert(html.includes('class="start anim"'), 'the cover waits for a tap');
+    assert(html.includes('id="wrapped-audio"'), 'the music bed is a real audio element');
+    assert(html.includes('src="/assets/wrapped.mp3"'));
+    assert(html.includes('data-id="months"'), 'the year strip is one of the slides');
+    assert(html.includes('data-id="averages"'), 'and so are the averages');
+    assert(html.includes('Music: Sumner'), 'the track is credited');
     assert(html.includes('Save image'), 'the share slide offers a card');
     assert(html.includes('name="robots" content="noindex'), 'the story is not indexed');
     assert(html.includes('secret-lounge'), 'a channel with no stored name is asked for, not printed as an id');
@@ -358,7 +412,27 @@ describe('wrapped page', () => {
     const page = await get('/wrapped', cookies[OWNER]);
     const csp = page.headers.get('content-security-policy');
     assert(csp.includes("font-src 'self'"), 'the font is same origin');
+    assert(csp.includes("media-src 'self'"), 'the music is same origin');
     assert(csp.includes("img-src 'self' https: data:"), 'Cachet avatars are https');
+  });
+
+  it('gates the music behind a session and supports range requests', async () => {
+    const anonymous = await get('/assets/wrapped.mp3');
+    assert.equal(anonymous.status, 401, 'the track is not public');
+
+    const res = await get('/assets/wrapped.mp3', cookies[OWNER]);
+    // The track is deliberately not in the repo, so a clean checkout answers 404.
+    assert([200, 404].includes(res.status));
+    if (res.status === 200) {
+      assert.equal(res.headers.get('content-type'), 'audio/mpeg');
+      assert.equal(res.headers.get('accept-ranges'), 'bytes');
+      const ranged = await fetch(`${baseUrl}/assets/wrapped.mp3`, {
+        headers: { cookie: cookies[OWNER], range: 'bytes=0-1023' },
+      });
+      assert.equal(ranged.status, 206);
+      assert.match(ranged.headers.get('content-range'), /^bytes 0-1023\/\d+$/);
+      assert.equal((await ranged.arrayBuffer()).byteLength, 1024);
+    }
   });
 
   it('links Wrapped from the app shell and the dashboard', async () => {

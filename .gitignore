@@ -6,3 +6,6 @@ node_modules/
 !.env.sample
 data/
 *.sqlite
+
+# The Wrapped music bed is a licensed track, kept out of the repo.
+assets/audio/
