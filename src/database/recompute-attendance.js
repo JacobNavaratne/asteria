@@ -187,7 +187,6 @@ export async function recomputeAttendance({ store, dryRun = false, botChannelIds
       members: [],
       attendance,
       participantHistory: [],
-      messageStats: null,
     });
 
     for (const [userId, entry] of awards) {

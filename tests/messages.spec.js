@@ -62,6 +62,110 @@ describe('Rich text helpers', () => {
     assert(output.includes('const x = 1;'));
   });
 
+  it('indents nested lists and keeps one outline together', () => {
+    const richText = JSON.stringify([
+      { type: 'rich_text_section', elements: [{ type: 'text', text: 'Breakfast foods I enjoy:' }] },
+      {
+        type: 'rich_text_list',
+        style: 'bullet',
+        indent: 0,
+        elements: [
+          { type: 'rich_text_section', elements: [{ type: 'text', text: 'Hashbrowns' }] },
+          { type: 'rich_text_section', elements: [{ type: 'text', text: 'Eggs' }] },
+        ],
+      },
+      {
+        type: 'rich_text_list',
+        style: 'bullet',
+        indent: 1,
+        elements: [
+          { type: 'rich_text_section', elements: [{ type: 'text', text: 'Scrambled' }] },
+          { type: 'rich_text_section', elements: [{ type: 'text', text: 'Over easy' }] },
+        ],
+      },
+      {
+        type: 'rich_text_list',
+        style: 'bullet',
+        indent: 0,
+        elements: [{ type: 'rich_text_section', elements: [{ type: 'text', text: 'Pancakes' }] }],
+      },
+    ]);
+
+    const output = contentToMrkdwn(richText);
+    assert.equal(
+      output,
+      'Breakfast foods I enjoy:\n\n' +
+        '• Hashbrowns\n• Eggs\n' +
+        '\u00A0\u00A0◦ Scrambled\n\u00A0\u00A0◦ Over easy\n' +
+        '• Pancakes',
+    );
+    assert(!output.includes('\n\n◦'), 'sub-list stays attached to the outline, not split by a blank line');
+  });
+
+  it('continues ordered list numbering with offset and indents sub-lists', () => {
+    const richText = JSON.stringify([
+      {
+        type: 'rich_text_list',
+        style: 'ordered',
+        indent: 0,
+        elements: [
+          { type: 'rich_text_section', elements: [{ type: 'text', text: 'Install the app' }] },
+          { type: 'rich_text_section', elements: [{ type: 'text', text: 'Connect your calendar' }] },
+        ],
+      },
+      {
+        type: 'rich_text_list',
+        style: 'ordered',
+        indent: 1,
+        elements: [{ type: 'rich_text_section', elements: [{ type: 'text', text: 'Choose a provider' }] }],
+      },
+      {
+        type: 'rich_text_list',
+        style: 'ordered',
+        indent: 0,
+        offset: 2,
+        elements: [{ type: 'rich_text_section', elements: [{ type: 'text', text: 'Invite your team' }] }],
+      },
+    ]);
+
+    const output = contentToMrkdwn(richText);
+    assert.equal(
+      output,
+      '1. Install the app\n2. Connect your calendar\n\u00A0\u00A01. Choose a provider\n3. Invite your team',
+    );
+  });
+
+  it('hangs continuation lines of a list item under its marker', () => {
+    const richText = JSON.stringify([
+      {
+        type: 'rich_text_list',
+        style: 'bullet',
+        indent: 1,
+        elements: [{ type: 'rich_text_section', elements: [{ type: 'text', text: 'line A\ncont' }] }],
+      },
+    ]);
+
+    assert.equal(contentToMrkdwn(richText), '\u00A0\u00A0◦ line A\n\u00A0\u00A0\u00A0\u00A0cont');
+  });
+
+  it('renders block elements nested inside a section instead of dropping them', () => {
+    const richText = JSON.stringify([
+      {
+        type: 'rich_text_section',
+        elements: [
+          { type: 'text', text: 'Top level' },
+          {
+            type: 'rich_text_list',
+            style: 'bullet',
+            elements: [{ type: 'rich_text_section', elements: [{ type: 'text', text: 'child' }] }],
+          },
+        ],
+      },
+    ]);
+
+    assert.equal(contentToMrkdwn(richText), 'Top level\n• child');
+  });
+
   it('wraps plain text for the rich text editor and passes rich text through', () => {
     const initial = toRichTextInitialValue('hello world');
     assert.equal(initial.type, 'rich_text');

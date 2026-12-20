@@ -86,6 +86,69 @@ export function createScheduler({ store, aiService, client, logger, environment 
     }
   }
 
+  function escapeStatusText(value) {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
+  /**
+   * Watch the owner's Slack status and post to the personal channel when it
+   * changes. The first poll records the current status silently so a restart
+   * does not announce a status that was already set before the bot came up.
+   */
+  async function runStatusWatch(settings) {
+    const ownerId = settings.personal_channel_owner_id;
+    const channelId = settings.personal_channel_id;
+    if (!ownerId || !channelId) {
+      return;
+    }
+    if (typeof client?.users?.profile?.get !== 'function') {
+      return;
+    }
+    let profile;
+    try {
+      const response = await client.users.profile.get({ user: ownerId });
+      profile = response?.profile;
+    } catch (error) {
+      logger.warn?.('Could not read the owner Slack status', error);
+      return;
+    }
+    if (!profile) {
+      return;
+    }
+    const next = {
+      statusText: String(profile.status_text ?? ''),
+      statusEmoji: String(profile.status_emoji ?? ''),
+      statusExpiration: Number(profile.status_expiration) || 0,
+    };
+    const previous = store.getOwnerStatusState?.(ownerId) ?? null;
+    if (!previous) {
+      store.saveOwnerStatusState?.({ ownerId, ...next });
+      return;
+    }
+    const changed =
+      previous.status_text !== next.statusText ||
+      previous.status_emoji !== next.statusEmoji ||
+      Number(previous.status_expiration) !== next.statusExpiration;
+    if (!changed) {
+      return;
+    }
+    const hasStatus = Boolean(next.statusText.trim() || next.statusEmoji.trim());
+    const body = [next.statusEmoji.trim(), escapeStatusText(next.statusText.trim())].filter(Boolean).join(' ');
+    const text = hasStatus
+      ? `:speech_balloon: <@${ownerId}> updated their status: ${body}`
+      : `:speech_balloon: <@${ownerId}> cleared their status.`;
+    try {
+      await client.chat.postMessage({ channel: channelId, text });
+    } catch (error) {
+      logger.error('Failed to post owner status update', error);
+      return;
+    }
+    store.saveOwnerStatusState?.({ ownerId, ...next });
+  }
+
   async function tick() {
     if (isTickRunning) {
       return;
@@ -105,6 +168,8 @@ export function createScheduler({ store, aiService, client, logger, environment 
       if (isDueAtClock(now, settings.timezone, settings.daily_update_reminder_time)) {
         await runDailyReminder(settings, localDate);
       }
+
+      await runStatusWatch(settings);
     } catch (error) {
       logger.error('Scheduler tick failed', error);
     } finally {

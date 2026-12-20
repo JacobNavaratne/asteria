@@ -2135,7 +2135,7 @@ describe('huddle tracker integration', () => {
     assert.deepEqual(store.listHuddleChannelIds(), ['Crandom']);
   });
 
-  it('computes leaderboard points across duration, rank, prizes and starter', () => {
+  it('computes leaderboard points across duration, rank, target and starter', () => {
     // Fully closed intervals, so the ranking is earned on complete data and the
     // totals are exactly what the old clean-data calculation produced.
     const attendance = {
@@ -2155,15 +2155,12 @@ describe('huddle tracker integration', () => {
       ],
       attendance,
       participantHistory: ['U1', 'U2', 'U3'],
-      messageStats: {
-        longest: { userId: 'U2' },
-        shortest: { userId: 'U3' },
-      },
+      target: { winners: ['U2'], label: 'Chattiest' },
     });
 
     assert.equal(awards.get('U1').points, 5 + 5 + 5, '5m + rank 1 + starter');
-    assert.equal(awards.get('U2').points, 4 + 3 + 10, '4m + rank 2 + longest message');
-    assert.equal(awards.get('U3').points, 2 + 1 + 10, '2m + rank 3 + shortest message');
+    assert.equal(awards.get('U2').points, 4 + 3 + 15, '4m + rank 2 + huddle target');
+    assert.equal(awards.get('U3').points, 2 + 1, '2m + rank 3');
     assert(
       awards.get('U1').reasons.some((reason) => reason.kind === 'starter' && reason.label === 'started the huddle'),
       'the starter award says what it was',
@@ -2173,7 +2170,7 @@ describe('huddle tracker integration', () => {
       [
         ['minutes', 4],
         ['rank', 3],
-        ['message', 10],
+        ['target', 15],
       ],
       'every reason carries the points it was worth, in the order they were earned',
     );
@@ -2693,4 +2690,107 @@ it('leaves an unverifiable huddle alone while it is still recent', async () => {
   await tracker.reconcileEndedHuddles();
 
   assert.equal(store.getHuddle('Rfresh').status, 'active', 'ten seconds of silence is not an ending');
+});
+
+describe('huddle subscription notifications', () => {
+  function startMessage(channel = 'Crandom', callId = 'Rsub1') {
+    return {
+      message: {
+        subtype: 'huddle_thread',
+        channel,
+        ts: '172000.000000',
+        room: {
+          id: callId,
+          call_family: 'huddle',
+          created_by: 'UOWNER',
+          date_start: 172000,
+          date_end: 0,
+          thread_root_ts: '172000.000000',
+          channels: [channel],
+          participant_history: ['UOWNER'],
+        },
+      },
+    };
+  }
+
+  it('stores subscriptions with validated mode and trimmed message', async () => {
+    const store = await createTestStore();
+    store.upsertHuddleSubscription({
+      userId: 'U1',
+      channelId: 'Crandom',
+      mode: 'nonsense',
+      message: '  hello  ',
+    });
+    let subs = store.listHuddleSubscriptionsForUser('U1');
+    assert.equal(subs[0].mode, 'thread', 'unknown modes fall back to thread');
+    assert.equal(subs[0].message, 'hello');
+    assert.equal(subs[0].enabled, true);
+
+    store.upsertHuddleSubscription({ userId: 'U1', channelId: 'Crandom', mode: 'both', message: '' });
+    subs = store.listHuddleSubscriptionsForUser('U1');
+    assert.equal(subs.length, 1, 'saving the same channel replaces the old row');
+    assert.equal(subs[0].mode, 'both');
+
+    assert.equal(store.listHuddleSubscriptionsForChannel('Crandom').length, 1);
+    assert.equal(store.deleteHuddleSubscription('U1', 'Crandom'), true);
+    assert.equal(store.deleteHuddleSubscription('U1', 'Crandom'), false);
+    assert.equal(store.listHuddleSubscriptionsForUser('U1').length, 0);
+    store.close();
+  });
+
+  it('pings thread subscribers, DMs dm subscribers, and uses each custom message', async () => {
+    const store = await createTestStore();
+    const client = createBasicClient();
+    const { handlers } = createTrackerHarness({ store, client, ownerId: 'UOWNER' });
+
+    store.upsertHuddleSubscription({
+      userId: 'UTHREAD',
+      channelId: 'Crandom',
+      mode: 'thread',
+      message: 'jump in!',
+    });
+    store.upsertHuddleSubscription({
+      userId: 'UDM',
+      channelId: 'Crandom',
+      mode: 'both',
+      message: '',
+    });
+    store.upsertHuddleSubscription({
+      userId: 'UOTHER',
+      channelId: 'Celsewhere',
+      mode: 'dm',
+      message: 'wrong channel',
+    });
+
+    await handlers.message(startMessage('Crandom'));
+    await flush();
+
+    const posts = client.chat.postMessage.mock.calls.map((call) => call.arguments[0]);
+    const threadPing = posts.find(
+      (post) => post.thread_ts === '172000.000000' && String(post.text || '').includes('<@UTHREAD>'),
+    );
+    assert(threadPing, 'thread subscriber is mentioned in the huddle thread');
+    assert(threadPing.text.includes('jump in!'), 'and gets their custom message');
+    assert.equal(threadPing.channel, 'Crandom');
+
+    const bothThread = posts.find(
+      (post) => post.thread_ts === '172000.000000' && String(post.text || '').includes('<@UDM>'),
+    );
+    assert(bothThread, 'both-mode subscriber is also mentioned in the thread');
+    assert(bothThread.text.includes('A huddle just started in <#Crandom>!'), 'default message when none is set');
+
+    const dm = posts.find(
+      (post) => post.channel === 'Dquiet' && String(post.text || '').includes('A huddle just started'),
+    );
+    assert(dm, 'both-mode subscriber gets a DM too');
+    assert(client.conversations.open.mock.calls.some((call) => call.arguments[0].users === 'UDM'));
+
+    assert(
+      !posts.some(
+        (post) => String(post.text || '').includes('UOTHER') || String(post.text || '').includes('wrong channel'),
+      ),
+      'someone subscribed to another channel is not notified',
+    );
+    store.close();
+  });
 });

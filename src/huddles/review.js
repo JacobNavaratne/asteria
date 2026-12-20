@@ -284,6 +284,7 @@ export async function resolveHuddleThreadMessageStats({
       text,
       length: text.length,
       ts: message.ts,
+      reactions: (message.reactions ?? []).reduce((sum, reaction) => sum + (Number(reaction?.count) || 0), 0),
     };
   });
 
@@ -309,5 +310,31 @@ export async function resolveHuddleThreadMessageStats({
     }),
   );
 
-  return { longest, shortest };
+  // Per person aggregates for the huddle's target. Counts, lengths and
+  // timestamps only: the text stays in this function and is never stored.
+  const byUser = {};
+  for (const stat of measured) {
+    const entry = byUser[stat.userId] ?? {
+      messages: 0,
+      characters: 0,
+      reactions: 0,
+      longestMessage: 0,
+      shortestMessage: 0,
+      firstAt: Number.parseFloat(stat.ts) || 0,
+      lastAt: Number.parseFloat(stat.ts) || 0,
+    };
+    entry.messages += 1;
+    entry.characters += stat.length;
+    entry.reactions += stat.reactions;
+    entry.longestMessage = Math.max(entry.longestMessage, stat.length);
+    entry.shortestMessage = entry.messages === 1 ? stat.length : Math.min(entry.shortestMessage, stat.length);
+    const at = Number.parseFloat(stat.ts) || 0;
+    if (at) {
+      entry.firstAt = entry.firstAt ? Math.min(entry.firstAt, at) : at;
+      entry.lastAt = Math.max(entry.lastAt, at);
+    }
+    byUser[stat.userId] = entry;
+  }
+
+  return { longest, shortest, total: measured.length, byUser };
 }

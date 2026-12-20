@@ -35,9 +35,6 @@ export function backfillChannelPoints(store, { logger, force = false } = {}) {
       members,
       attendance,
       participantHistory: parseParticipantHistory(huddle),
-      // deliberately omitted: messageStats are not persisted, so they cannot be
-      // recomputed. See the note above.
-      messageStats: null,
     });
   });
   const after = store.huddlePointTotals();

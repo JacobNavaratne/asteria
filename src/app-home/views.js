@@ -16,7 +16,7 @@ const CATEGORY_TABS = [
   { id: HUDDLES_CATEGORY, label: 'Orbit Huddles' },
 ];
 
-const SUB_TABS = {
+export const SUB_TABS = {
   [CHANNELS_CATEGORY]: [
     { id: 'daily-update', label: 'Daily Update' },
     { id: 'daily-question', label: 'Daily Question' },
@@ -28,12 +28,23 @@ const SUB_TABS = {
     { id: 'delete', label: 'Delete' },
   ],
   [HUDDLES_CATEGORY]: [
-    { id: 'huddle-channels', label: 'Channels' },
-    { id: 'huddles', label: 'Huddles' },
+    { id: 'huddle-channels', label: 'Channels', managerOnly: true },
+    { id: 'huddles', label: 'Huddles', managerOnly: true },
     { id: 'leaderboard', label: 'Leaderboard' },
+    { id: 'notifications', label: 'Notifications' },
     { id: 'logs', label: 'Logs', appOwnerOnly: true },
   ],
 };
+
+/**
+ * The action id a sub-tab button carries. Slack action ids cannot contain
+ * hyphens, so the hyphenated sub ids are underscored here, and the handlers
+ * register through this same function: when the two drifted apart the Daily
+ * Update, Daily Question and Home Assistant tabs silently did nothing.
+ */
+export function subNavigationActionId(subId) {
+  return `navigate_sub_${subId.replace(/-/g, '_')}`;
+}
 
 export function defaultCategoryFor(isAppOwner) {
   return isAppOwner ? CHANNELS_CATEGORY : HUDDLES_CATEGORY;
@@ -59,12 +70,19 @@ function buildActionRow(buttons, blockId) {
  * who are not the app owner only ever see the huddle category.
  */
 export function buildNavigationBlocks({ category, sub, isAppOwner, isChannelOwner = false }) {
-  if (!isAppOwner && !isChannelOwner) {
-    return [];
-  }
-  const activeCategory = SUB_TABS[category] ? category : defaultCategoryFor(isAppOwner);
+  const isManager = isAppOwner || isChannelOwner;
+  const activeCategory =
+    SUB_TABS[category] && (isManager || category !== CHANNELS_CATEGORY) ? category : defaultCategoryFor(isAppOwner);
   const categories = CATEGORY_TABS.filter((entry) => isAppOwner || !entry.appOwnerOnly);
-  const subs = SUB_TABS[activeCategory].filter((entry) => isAppOwner || !entry.appOwnerOnly);
+  const subs = SUB_TABS[activeCategory].filter((entry) => {
+    if (entry.appOwnerOnly && !isAppOwner) {
+      return false;
+    }
+    if (entry.managerOnly && !isManager) {
+      return false;
+    }
+    return true;
+  });
   const blocks = [
     buildActionRow(
       categories.map((entry) => ({
@@ -82,7 +100,7 @@ export function buildNavigationBlocks({ category, sub, isAppOwner, isChannelOwne
       buildActionRow(
         subs.map((entry) => ({
           type: 'button',
-          action_id: `navigate_sub_${entry.id.replace(/-/g, '_')}`,
+          action_id: subNavigationActionId(entry.id),
           text: { type: 'plain_text', text: entry.label },
           value: `${activeCategory}/${entry.id}`,
           ...(entry.id === sub ? { style: 'primary' } : {}),
@@ -1060,6 +1078,95 @@ export function buildLeaderboardView({ leaderboard, notice, navigation }) {
   };
 }
 
+const NOTIFICATION_MODE_LABELS = {
+  thread: 'Thread ping',
+  dm: 'DM only',
+  both: 'Thread ping + DM',
+};
+
+export function buildNotificationsView({ subscriptions = [], channels = [], notice, navigation }) {
+  const channelById = new Map((channels || []).map((channel) => [channel.id, channel]));
+  const rows = (subscriptions || []).flatMap((sub) => {
+    const channel = channelById.get(sub.channelId);
+    const label = `<#${sub.channelId}>${channel?.name ? ` · _#${channel.name}_` : ''}`;
+    const modeLabel = NOTIFICATION_MODE_LABELS[sub.mode] || sub.mode;
+    const custom = sub.message ? `\n_Custom message:_ ${sub.message}` : '';
+    return [
+      {
+        type: 'section',
+        text: {
+          type: 'mrkdwn',
+          text: `*${label}*\n${modeLabel}${custom}`,
+        },
+      },
+      buildActionRow(
+        [
+          {
+            type: 'button',
+            action_id: `huddle_sub_edit_${sub.channelId}`,
+            text: { type: 'plain_text', text: 'Change' },
+            value: sub.channelId,
+          },
+          {
+            type: 'button',
+            action_id: `huddle_sub_remove_${sub.channelId}`,
+            text: { type: 'plain_text', text: 'Turn off' },
+            value: sub.channelId,
+            style: 'danger',
+          },
+        ],
+        `huddle_sub_actions_${sub.channelId}`,
+      ),
+    ];
+  });
+  const canAdd = (channels || []).length > 0;
+
+  return {
+    type: 'home',
+    callback_id: 'asteria_home_notifications',
+    blocks: [
+      { type: 'header', text: { type: 'plain_text', text: 'Huddle notifications' } },
+      ...buildBanner(notice),
+      ...(navigation ?? []),
+      {
+        type: 'section',
+        text: {
+          type: 'mrkdwn',
+          text: 'Choose a channel and I will ping you when a huddle starts there. Pick a thread ping, a DM, or both, and add your own message if you want.',
+        },
+      },
+      ...(rows.length > 0
+        ? rows
+        : [
+            {
+              type: 'section',
+              text: { type: 'mrkdwn', text: '_No notifications set up yet._' },
+            },
+          ]),
+      ...(canAdd
+        ? [
+            buildActionRow(
+              [
+                {
+                  type: 'button',
+                  action_id: 'open_huddle_notification_modal',
+                  text: { type: 'plain_text', text: 'Add notifications' },
+                  style: 'primary',
+                },
+              ],
+              'huddle_sub_add_actions',
+            ),
+          ]
+        : [
+            {
+              type: 'section',
+              text: { type: 'mrkdwn', text: '_No channels available yet. Add Orbit to a channel first._' },
+            },
+          ]),
+    ],
+  };
+}
+
 function formatTriggerLogEntry(entry, timezone) {
   const timeLabel = entry.created_at
     ? DateTime.fromSQL(entry.created_at, { zone: timezone || 'UTC' }).toFormat('d LLL HH:mm')
@@ -1441,6 +1548,8 @@ export function buildHomeView({
   availableChannels,
   passthroughChannels,
   passthroughRequests,
+  notificationSubscriptions = [],
+  notificationChannels = [],
   leaderboard,
   logs,
   baseUrl = '',
@@ -1459,6 +1568,14 @@ export function buildHomeView({
   const canConfigureHuddleChannels = isOwner || isChannelOwner;
 
   if (!isOwner && !isChannelOwner) {
+    if (activeSub === 'notifications') {
+      return buildNotificationsView({
+        subscriptions: notificationSubscriptions || [],
+        channels: notificationChannels || [],
+        notice,
+        navigation,
+      });
+    }
     return buildLeaderboardView({ leaderboard: leaderboard || [], notice, navigation });
   }
 
@@ -1483,6 +1600,14 @@ export function buildHomeView({
     }
     if (activeSub === 'leaderboard') {
       return buildLeaderboardView({ leaderboard: leaderboard || [], notice, navigation });
+    }
+    if (activeSub === 'notifications') {
+      return buildNotificationsView({
+        subscriptions: notificationSubscriptions || [],
+        channels: notificationChannels || [],
+        notice,
+        navigation,
+      });
     }
     if (activeSub === 'logs') {
       if (!isOwner) {

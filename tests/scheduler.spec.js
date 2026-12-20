@@ -325,4 +325,82 @@ describe('scheduler', () => {
     const reminderJobName = `daily-reminder:${now.toISODate()}`;
     assert.equal(jobStatuses.get(`${reminderJobName}:${now.toISODate()}`), 'completed');
   });
+
+  it('notifies the personal channel when the owner changes Slack status', async () => {
+    let storedStatus = null;
+    let profile = { status_text: 'In a meeting', status_emoji: ':spiral_calendar_pad:', status_expiration: 0 };
+    const posted = [];
+
+    const store = {
+      getSettings: () => ({
+        timezone: 'UTC',
+        daily_question_enabled: false,
+        daily_question_send_time: '00:00',
+        daily_update_reminder_enabled: false,
+        daily_update_reminder_time: '00:00',
+        personal_channel_owner_id: 'UOWNER',
+        personal_channel_id: 'C123',
+      }),
+      getOwnerStatusState: () => storedStatus,
+      saveOwnerStatusState: (state) => {
+        storedStatus = {
+          owner_id: state.ownerId,
+          status_text: state.statusText,
+          status_emoji: state.statusEmoji,
+          status_expiration: state.statusExpiration,
+        };
+        return storedStatus;
+      },
+      getRecentDailyQuestionTexts: () => [],
+    };
+
+    const client = {
+      users: {
+        profile: {
+          get: mock.fn(async () => ({ profile })),
+        },
+      },
+      chat: {
+        postMessage: mock.fn(async (payload) => {
+          posted.push(payload);
+          return { ts: '111.222' };
+        }),
+      },
+    };
+
+    const scheduler = createScheduler({
+      store,
+      aiService: { generateDailyQuestion: mock.fn() },
+      client,
+      logger: { error: mock.fn() },
+      environment: { pollIntervalSeconds: 1 },
+    });
+
+    // First poll records the baseline and posts nothing.
+    await scheduler.tick();
+    assert.equal(posted.length, 0, 'the first poll does not announce an already set status');
+    assert.equal(storedStatus.status_text, 'In a meeting');
+
+    // Unchanged status posts nothing.
+    await scheduler.tick();
+    assert.equal(posted.length, 0);
+
+    // A changed status is announced to the personal channel.
+    profile = { status_text: 'Building Orbit', status_emoji: ':headphones:', status_expiration: 0 };
+    await scheduler.tick();
+    assert.equal(posted.length, 1);
+    assert.equal(posted[0].channel, 'C123');
+    assert(posted[0].text.includes('updated their status'));
+    assert(posted[0].text.includes(':headphones: Building Orbit'));
+
+    // The same status again does not repeat the announcement.
+    await scheduler.tick();
+    assert.equal(posted.length, 1);
+
+    // Clearing the status is announced too.
+    profile = { status_text: '', status_emoji: '', status_expiration: 0 };
+    await scheduler.tick();
+    assert.equal(posted.length, 2);
+    assert(posted[1].text.includes('cleared their status'));
+  });
 });

@@ -70,9 +70,6 @@ export function backfillHuddleAwards({ store, logger = console, batchLogEvery = 
       members,
       attendance,
       participantHistory: parseParticipantHistory(huddle),
-      // Intentionally null. The longest and shortest message were never kept, so
-      // passing null leaves them out instead of guessing.
-      messageStats: null,
     });
     if (awards.size === 0) {
       result.skipped += 1;

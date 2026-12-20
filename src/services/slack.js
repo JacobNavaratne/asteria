@@ -161,6 +161,9 @@ export async function ensureDirectMessageChannel(client, userId) {
  * - `reply`: the person already started the conversation or clicked the button
  *   that asked for this (sign-in code, "why are you quiet?", "yes, review my
  *   huddle"). Never used for anything the bot decides on its own.
+ * - `huddle_subscription`: the person explicitly opted in, in App Home, to be
+ *   DMed when a huddle starts in a channel they chose. It is the message they
+ *   asked for, so it may arrive without the person speaking first.
  *
  * Anything that would DM somebody unprompted must not call this at all.
  */
@@ -212,7 +215,7 @@ export async function fetchUserGroupUsers(client, userGroupId) {
   return response.users || [];
 }
 
-export function buildDailyUpdateText(settings, draft, questionText, stepsText = '') {
+export function buildDailyUpdateText(settings, draft, questionText, stepsText = '', opencodeText = '') {
   return formatDailyUpdateMessage({
     userGroupId: settings.daily_update_ping_user_group_id,
     mainUpdateText: draft.main_update_text,
@@ -220,6 +223,7 @@ export function buildDailyUpdateText(settings, draft, questionText, stepsText = 
     eventText: draft.event_text,
     questionText,
     stepsText,
+    opencodeText,
     includeQuestion: settings.daily_question_include_in_daily_update,
   });
 }
@@ -243,8 +247,14 @@ function buildDailyUpdateIdentity(ownerIdentity, botName) {
   };
 }
 
-export async function sendDailyUpdate(client, settings, draft, questionText, { sentByUserId, stepsText = '' }) {
-  const text = buildDailyUpdateText(settings, draft, questionText, stepsText);
+export async function sendDailyUpdate(
+  client,
+  settings,
+  draft,
+  questionText,
+  { sentByUserId, stepsText = '', opencodeText = '' },
+) {
+  const text = buildDailyUpdateText(settings, draft, questionText, stepsText, opencodeText);
   const botName = settings.bot_display_name || "Jacob's Orbit";
   const ownerIdentity = await fetchOwnerIdentity(client, settings.personal_channel_owner_id);
   const dailyUpdateIdentity = buildDailyUpdateIdentity(ownerIdentity, botName);

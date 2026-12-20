@@ -28,6 +28,51 @@ describe('Asteria core helpers', () => {
     assert(!message.includes('Event of the Day:'));
   });
 
+  it('adds the OpenCode spend line to the Daily Update footer when provided', () => {
+    const message = formatDailyUpdateMessage({
+      userGroupId: '',
+      mainUpdateText: 'Ship it',
+      songText: '',
+      eventText: '',
+      questionText: '',
+      stepsText: "Today's Steps: 4000",
+      opencodeText: "Today's OpenCode spend: $0.75",
+      includeQuestion: false,
+    });
+    assert(message.includes("Today's Steps: 4000"));
+    assert(message.includes("Today's OpenCode spend: $0.75"));
+  });
+
+  it('keeps sub-list indentation in the posted Daily Update body', () => {
+    const body = JSON.stringify([
+      {
+        type: 'rich_text_list',
+        style: 'bullet',
+        indent: 0,
+        elements: [{ type: 'rich_text_section', elements: [{ type: 'text', text: 'Shipped the parser' }] }],
+      },
+      {
+        type: 'rich_text_list',
+        style: 'bullet',
+        indent: 1,
+        elements: [{ type: 'rich_text_section', elements: [{ type: 'text', text: 'Nested tests' }] }],
+      },
+    ]);
+
+    const message = formatDailyUpdateMessage({
+      userGroupId: '',
+      mainUpdateText: body,
+      songText: '',
+      eventText: '',
+      questionText: '',
+      stepsText: '',
+      includeQuestion: false,
+    });
+
+    assert(message.includes('• Shipped the parser\n\u00A0\u00A0◦ Nested tests'));
+    assert(!message.includes('\n\n\u00A0\u00A0◦'), 'sub-bullets stay attached to their parent list');
+  });
+
   it('formats the Daily Question and user group mention syntax', () => {
     assert.equal(formatUserGroupMention('S123ABC'), '<!subteam^S123ABC>');
     assert.equal(
@@ -73,7 +118,13 @@ describe('Asteria core helpers', () => {
     assert.equal(view.type, 'home');
     assert.equal(view.callback_id, 'asteria_home_leaderboard');
     assert(view.blocks.some((block) => block.type === 'section' && block.text?.text.includes('<@UFRED> · *42 pts*')));
-    assert(!view.blocks.some((block) => String(block.block_id || '').startsWith('navigation')));
+    const navLabels = view.blocks
+      .flatMap((block) => block.elements || [])
+      .filter((element) => element.action_id)
+      .map((element) => element.text?.text);
+    assert(navLabels.includes('Leaderboard'), 'non-owners get the leaderboard tab');
+    assert(navLabels.includes('Notifications'), 'and their own notifications tab');
+    assert(!navLabels.includes('Channels'), 'but no manager tabs');
   });
 
   it('parses Slack message permalinks into channel and ts', () => {

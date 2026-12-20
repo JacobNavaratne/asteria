@@ -506,6 +506,7 @@ const TITLES = {
   'j-log': 'Daily update',
   users: 'Users',
   messages: 'Messages',
+  opencode: 'OpenCode',
   admin: 'Admin',
   forbidden: 'No access',
 };
@@ -523,6 +524,7 @@ function navItems(view, { role, isAdminViewer }) {
     ['channels', 'Channels', manager],
     ['recaps', 'Recaps', manager],
     ['j-log', 'Daily update', owner],
+    ['opencode', 'OpenCode', admin],
     ['users', 'Users', admin],
     ['messages', 'Messages', admin],
     ['admin', 'Admin', admin],
@@ -806,6 +808,35 @@ const VIEWS = {
   // A page for a section somebody cannot open. Without it the 403 branch asked
   // for a view that does not exist, renderApp fell back to the dashboard, and a
   // forbidden page rendered as a dead skeleton titled "Orbit · Orbit".
+  opencode: () => `  <div class="page-head">
+    <div>
+      <p class="kicker">opencode</p>
+      <h1>OpenCode</h1>
+      <div class="desc">Money spent in OpenCode, reported live from the OpenCode plugin.</div>
+    </div>
+  </div>
+  <section class="kpis" aria-label="OpenCode spend">
+    <div class="kpi"><div class="k">Today</div><div class="v" id="oc-today"><span class="skel" style="width:60px"></span></div><div class="h" id="oc-today-day">today</div></div>
+    <div class="kpi"><div class="k">Last 7 days</div><div class="v" id="oc-week"><span class="skel" style="width:60px"></span></div><div class="h">rolling</div></div>
+    <div class="kpi"><div class="k">Tracked total</div><div class="v" id="oc-total"><span class="skel" style="width:60px"></span></div><div class="h">all recorded days</div></div>
+    <div class="kpi"><div class="k">Status</div><div class="v" id="oc-status" style="font-size:15px">loading</div><div class="h">plugin reports</div></div>
+  </section>
+  <div class="grid-2">
+    <section class="section">
+      <div class="section-head"><h2>When I spent money</h2><span class="tag" id="oc-event-count"></span></div>
+      <div class="panel flush"><div class="table-wrap"><table>
+        <thead><tr><th>When</th><th>Day</th><th>Model</th><th class="num">Added</th><th class="num">Day total</th></tr></thead>
+        <tbody id="oc-events"><tr><td colspan="5" class="empty-cell"><span class="skel" style="width:180px"></span></td></tr></tbody>
+      </table></div></div>
+    </section>
+    <aside class="section">
+      <div class="section-head"><h2>Daily totals</h2></div>
+      <div class="panel flush"><div class="table-wrap"><table>
+        <thead><tr><th>Day</th><th class="num">Spent</th><th class="num">Sessions</th></tr></thead>
+        <tbody id="oc-days"><tr><td colspan="3" class="empty-cell"><span class="skel" style="width:140px"></span></td></tr></tbody>
+      </table></div></div>
+    </aside>
+  </div>`,
   forbidden: () => `  <div class="page-head">
     <div>
       <p class="kicker">no access</p>
@@ -1310,6 +1341,41 @@ async function initJLog(){
   });
 }
 
+async function initOpencode(){
+  const money = function (value) {
+    const amount = Number(value) || 0;
+    const digits = amount > 0 && amount < 0.1 ? 4 : 2;
+    return '$' + amount.toFixed(digits);
+  };
+  async function refresh(){
+    try {
+      const data = await api('/api/opencode');
+      $('oc-today').textContent = money(data.todayCost);
+      $('oc-today-day').textContent = data.today;
+      $('oc-week').textContent = money(data.last7Cost);
+      $('oc-total').textContent = money(data.totalCost);
+      $('oc-status').textContent = data.configured ? 'connected' : 'no token';
+      const events = data.events || [];
+      $('oc-event-count').textContent = events.length + ' recent';
+      $('oc-events').innerHTML = events.length
+        ? events.map(function (e) {
+            const at = new Date(e.occurredAt);
+            const when = isNaN(at.getTime()) ? e.occurredAt : at.toISOString().replace('T', ' ').slice(0, 16) + 'Z';
+            return '<tr><td class="nowrap small">' + esc(when) + '</td><td class="nowrap">' + esc(e.day) + '</td><td class="small muted">' + esc(e.model || '') + '</td><td class="num">' + money(e.amountUsd) + '</td><td class="num muted">' + money(e.dayTotalUsd) + '</td></tr>';
+          }).join('')
+        : '<tr><td colspan="5" class="empty-cell">No spend recorded yet. It appears here as OpenCode spends.</td></tr>';
+      const days = data.days || [];
+      $('oc-days').innerHTML = days.length
+        ? days.map(function (d) {
+            return '<tr><td class="nowrap">' + esc(d.day) + '</td><td class="num">' + money(d.costUsd) + '</td><td class="num muted">' + num.format(d.sessions || 0) + '</td></tr>';
+          }).join('')
+        : '<tr><td colspan="3" class="empty-cell">Nothing yet.</td></tr>';
+    } catch (error) {}
+  }
+  await refresh();
+  setInterval(refresh, 15000);
+}
+
 if (view === 'dashboard') { initAgreement(); initMyPoints().catch(function () {}); initDashboard(); }
 else if (view === 'huddles') initHuddles().catch(function () {});
 else if (view === 'channels') initChannels().catch(function () {});
@@ -1318,6 +1384,7 @@ else if (view === 'users') initUsers().catch(function () {});
 else if (view === 'messages') initMessages().catch(function () {});
 else if (view === 'admin') initAdmin().catch(function () {});
 else if (view === 'j-log') initJLog().catch(function () {});
+else if (view === 'opencode') initOpencode().catch(function () {});
 `;
 
 function icon(name) {

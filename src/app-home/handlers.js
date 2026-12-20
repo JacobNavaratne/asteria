@@ -15,6 +15,7 @@ import { getLocalDateKey, isValidTimeZone, normalizeTimeValue } from '../utils/t
 import {
   buildDailyUpdateModal,
   buildHuddleChannelModal,
+  buildHuddleNotificationModal,
   buildPassthroughChannelModal,
   buildPassthroughTestModal,
   buildPersonalChannelModal,
@@ -26,7 +27,7 @@ import {
   buildWelcomeMessageModal,
 } from './modals.js';
 import { createChannelPermissions, parseOwnerIdList } from './permissions.js';
-import { buildHomeView } from './views.js';
+import { buildHomeView, SUB_TABS, subNavigationActionId } from './views.js';
 
 function getInputValue(viewState, blockId, actionId) {
   return viewState?.[blockId]?.[actionId]?.value ?? '';
@@ -42,6 +43,10 @@ function getRichTextInputValue(viewState, blockId, actionId) {
 
 function getCheckboxEnabled(viewState, blockId, actionId) {
   return (viewState?.[blockId]?.[actionId]?.selected_options ?? []).length > 0;
+}
+
+function getSelectValue(viewState, blockId, actionId) {
+  return viewState?.[blockId]?.[actionId]?.selected_option?.value ?? '';
 }
 
 function getStaticSelectValue(viewState, blockId, actionId) {
@@ -127,6 +132,29 @@ export function createHomeHandlers({
     return { channels, available };
   }
 
+  /**
+   * Channels a person may pick for huddle-start notifications. Managers and
+   * the owner see every tracked channel; everyone else only sees public ones,
+   * so the picker cannot be used to discover private channel names.
+   */
+  async function listNotificationChannels(client, userId) {
+    const scope = await botChannelScope(client);
+    const rows = store.listHuddleChannels?.() || [];
+    const known = new Map(rows.map((row) => [row.channel_id, row]));
+    const seeAll = isOwner(userId) || isChannelOwner(userId);
+    const ids = [...new Set([...scope.ids, ...rows.map((row) => row.channel_id)])].filter(
+      (id) => id && !String(id).startsWith('D'),
+    );
+    return ids
+      .filter((id) => {
+        if (seeAll) {
+          return true;
+        }
+        return Number(known.get(id)?.is_private) === 0;
+      })
+      .map((id) => ({ id, name: known.get(id)?.name || '' }));
+  }
+
   async function publishTab(client, userId, category, sub, notice = '') {
     const settings = store.getSettings();
     const syncSettings = store.getSyncSettings();
@@ -170,6 +198,9 @@ export function createHomeHandlers({
       isOwnerUser || isChannelOwnerUser ? await visibleHuddleChannels(userId) : { channels: [], available: [] };
     const passthroughChannels = isOwnerUser ? store.listPassthroughChannels() : [];
     const passthroughRequests = isOwnerUser ? store.listPassthroughRequests({ limit: 25, status: 'open' }) : [];
+    const notificationSubscriptions =
+      sub === 'notifications' ? store.listHuddleSubscriptionsForUser?.(userId) || [] : [];
+    const notificationChannels = sub === 'notifications' ? await listNotificationChannels(client, userId) : [];
 
     await publishHome(
       client,
@@ -188,6 +219,8 @@ export function createHomeHandlers({
         availableChannels,
         passthroughChannels,
         passthroughRequests,
+        notificationSubscriptions,
+        notificationChannels,
         leaderboard,
         logs,
         isOwner: isOwnerUser,
@@ -202,7 +235,7 @@ export function createHomeHandlers({
     const appOwner = isOwner(body.user.id);
     const channelOwner = !appOwner && isChannelOwner(body.user.id);
     if (!appOwner && !channelOwner) {
-      await publishTab(client, body.user.id, 'huddles', 'leaderboard');
+      await publishTab(client, body.user.id, 'huddles', sub === 'notifications' ? 'notifications' : 'leaderboard');
       return;
     }
     const nextCategory = category === 'channels' && !appOwner ? 'huddles' : category;
@@ -581,7 +614,38 @@ export function createHomeHandlers({
     await publishTab(client, body.user.id, 'channels', 'settings', ':white_check_mark: Personal channel saved.');
   }
 
-  async function handleSendDailyUpdate({ ack, body, client, logger }) {
+  /**
+   * One send at a time per person. The button stays live for the seconds the
+   * AI question and the step count take, so a second click used to run the
+   * whole send again and post a second Daily Update into the channel.
+   */
+  const dailyUpdatesInFlight = new Set();
+
+  async function handleSendDailyUpdate(payload) {
+    const senderId = payload?.body?.user?.id || '';
+    if (dailyUpdatesInFlight.has(senderId)) {
+      await payload.ack();
+      if (senderId) {
+        await publishTab(
+          payload.client,
+          senderId,
+          'channels',
+          'daily-update',
+          ':hourglass_flowing_sand: Your Daily Update is still sending. One moment.',
+        );
+      }
+      return;
+    }
+
+    dailyUpdatesInFlight.add(senderId);
+    try {
+      await sendDailyUpdateOnce(payload);
+    } finally {
+      dailyUpdatesInFlight.delete(senderId);
+    }
+  }
+
+  async function sendDailyUpdateOnce({ ack, body, client, logger }) {
     await ack();
     const initialSettings = store.getSettings();
 
@@ -665,10 +729,14 @@ export function createHomeHandlers({
 
       const stepsResult = await homeAssistantService.fetchSteps();
       const stepsText = stepsResult?.steps != null ? `Today's Steps: ${stepsResult.steps}` : '';
+      const opencodeDay = store.getOpencodeDay?.(todayKey);
+      const opencodeSpend = Number(opencodeDay?.costUsd) || 0;
+      const opencodeText = opencodeSpend > 0 ? `Today's OpenCode spend: $${opencodeSpend.toFixed(2)}` : '';
 
       const sendResult = await sendDailyUpdate(client, settings, draft, questionText, {
         sentByUserId: body.user.id,
         stepsText,
+        opencodeText,
       });
 
       store.recordDailyUpdateSend({
@@ -1032,6 +1100,94 @@ export function createHomeHandlers({
       return;
     }
     await publishTab(client, event.user, 'huddles', isChannelOwner(event.user) ? 'huddle-channels' : 'leaderboard');
+  }
+
+  async function handleOpenHuddleNotificationModal({ ack, body, client, logger }) {
+    await ack();
+    const userId = body?.user?.id;
+    if (!userId) {
+      return;
+    }
+    const actionId = String(body?.actions?.[0]?.action_id || '');
+    const editingChannelId = actionId.startsWith('huddle_sub_edit_') ? String(body?.actions?.[0]?.value || '') : '';
+    const channels = await listNotificationChannels(client, userId);
+    if (channels.length === 0) {
+      await publishTab(
+        client,
+        userId,
+        'huddles',
+        'notifications',
+        ':warning: No channels are available for notifications yet. Add Orbit to a channel first.',
+      );
+      return;
+    }
+    const existing = editingChannelId
+      ? (store.listHuddleSubscriptionsForUser?.(userId) || []).find((sub) => sub.channelId === editingChannelId) || null
+      : null;
+    try {
+      await openModal(client, body.trigger_id, buildHuddleNotificationModal({ channels, existing }));
+    } catch (error) {
+      logger.error('Failed to open huddle notification modal', error);
+      await publishTab(
+        client,
+        userId,
+        'huddles',
+        'notifications',
+        ':x: Could not open the notification settings. Try again in a moment.',
+      );
+    }
+  }
+
+  async function handleHuddleNotificationSubmit({ ack, body, client, logger }) {
+    await ack();
+    const userId = body?.user?.id;
+    if (!userId) {
+      return;
+    }
+    const viewState = body?.view?.state?.values || {};
+    const channelId = getSelectValue(viewState, 'huddle_sub_channel_block', 'huddle_sub_channel');
+    const mode = getSelectValue(viewState, 'huddle_sub_mode_block', 'huddle_sub_mode') || 'thread';
+    const message = getInputValue(viewState, 'huddle_sub_message_block', 'huddle_sub_message');
+    const channels = await listNotificationChannels(client, userId);
+    if (!channelId || !channels.some((channel) => channel.id === channelId)) {
+      await publishTab(
+        client,
+        userId,
+        'huddles',
+        'notifications',
+        ':warning: That channel is not available for notifications.',
+      );
+      return;
+    }
+    store.upsertHuddleSubscription({ userId, channelId, mode, message, enabled: true });
+    logger?.info?.(`Huddle notifications for ${userId} in ${channelId}: ${mode}`);
+    await publishTab(
+      client,
+      userId,
+      'huddles',
+      'notifications',
+      `:white_check_mark: Huddle notifications saved for <#${channelId}>.`,
+    );
+  }
+
+  async function handleHuddleSubscriptionRemove({ ack, body, client }) {
+    await ack();
+    const userId = body?.user?.id;
+    if (!userId) {
+      return;
+    }
+    const channelId = String(body?.actions?.[0]?.value || '');
+    if (!channelId) {
+      return;
+    }
+    store.deleteHuddleSubscription?.(userId, channelId);
+    await publishTab(
+      client,
+      userId,
+      'huddles',
+      'notifications',
+      `:white_check_mark: Huddle notifications turned off for <#${channelId}>.`,
+    );
   }
 
   async function handleMemberJoinedChannel({ event, client, logger }) {
@@ -1409,25 +1565,16 @@ export function createHomeHandlers({
 
   app.action('navigate_category_channels', (payload) => handleNavigation('channels', 'daily-update', payload));
   app.action('navigate_category_huddles', (payload) => handleNavigation('huddles', 'huddle-channels', payload));
-  for (const sub of [
-    'daily-update',
-    'daily-question',
-    'welcomer',
-    'home-assistant',
-    'sync',
-    'passthrough',
-    'settings',
-    'delete',
-    'huddle_channels',
-    'huddles',
-    'leaderboard',
-    'logs',
-  ]) {
-    app.action(`navigate_sub_${sub}`, (payload) => {
-      const value = payload?.body?.actions?.[0]?.value || '';
-      const [category, target] = value.includes('/') ? value.split('/') : ['huddles', sub.replace(/_/g, '-')];
-      return handleNavigation(category, target, payload);
-    });
+  // Register straight from SUB_TABS with the same action id builder the nav
+  // buttons use, so a new tab can never ship without a handler again.
+  for (const entries of Object.values(SUB_TABS)) {
+    for (const entry of entries) {
+      app.action(subNavigationActionId(entry.id), (payload) => {
+        const value = payload?.body?.actions?.[0]?.value || '';
+        const [category, target] = value.includes('/') ? value.split('/') : ['huddles', entry.id];
+        return handleNavigation(category, target, payload);
+      });
+    }
   }
 
   app.action(HUDDLE_CHANNEL_ACTION_PATTERN, (payload) =>
@@ -1442,6 +1589,10 @@ export function createHomeHandlers({
   app.action('open_ping_group_modal', handleOpenPingGroupModal);
   app.options('select_ping_user_group', handlePingGroupOptions);
   app.action('send_daily_update', handleSendDailyUpdate);
+  app.action('open_huddle_notification_modal', handleOpenHuddleNotificationModal);
+  app.action(/^huddle_sub_edit_/, handleOpenHuddleNotificationModal);
+  app.action(/^huddle_sub_remove_/, handleHuddleSubscriptionRemove);
+  app.view('huddle_notification_submit', handleHuddleNotificationSubmit);
   app.action('save_daily_question_settings', handleSaveDailyQuestionSettings);
   app.action('open_question_test_modal', handleOpenQuestionTestModal);
   app.view('test_daily_question_submit', handleQuestionTestSubmit);

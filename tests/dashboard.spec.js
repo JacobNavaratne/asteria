@@ -1101,3 +1101,68 @@ describe('placeholder duration repair', () => {
     store.close();
   });
 });
+
+describe('OpenCode spend reporting', () => {
+  it('accepts token-authenticated snapshots and shows spend to the owner', async () => {
+    const previous = process.env.OPENCODE_USAGE_TOKEN;
+    process.env.OPENCODE_USAGE_TOKEN = 'test-oc-token';
+    const harness = await startDashboard();
+    try {
+      const today = new Date().toISOString().slice(0, 10);
+      const post = (body, token = 'test-oc-token') =>
+        fetch(`${harness.base}/api/opencode/usage`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            ...(token ? { authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify(body),
+        });
+
+      assert.equal((await post({ day: today, cost: 0.5 }, '')).status, 401, 'requires a token');
+      assert.equal((await post({ day: today, cost: 0.5 }, 'wrong')).status, 401, 'rejects a bad token');
+
+      let response = await post({
+        day: today,
+        cost: 0.5,
+        sessions: 2,
+        models: [{ model: { id: 'deepseek-v4.1-flash' } }],
+      });
+      assert.equal(response.status, 200);
+      let data = await response.json();
+      assert.equal(data.delta, 0.5);
+      assert.equal(data.total, 0.5);
+
+      data = await (await post({ day: today, cost: 0.5 })).json();
+      assert.equal(data.delta, 0, 'the same snapshot does not count twice');
+
+      data = await (await post({ day: today, cost: 0.75 })).json();
+      assert.equal(data.delta, 0.25, 'only the increase is recorded as a spend event');
+
+      assert.equal((await post({ day: today, cost: -1 })).status, 400, 'rejects negative cost');
+
+      const owner = await signIn(harness);
+      response = await fetch(`${harness.base}/api/opencode`, { headers: { cookie: owner.cookie } });
+      assert.equal(response.status, 200);
+      const overview = await response.json();
+      assert.equal(overview.configured, true);
+      assert.equal(overview.todayCost, 0.75);
+      assert.equal(overview.events.length, 2);
+      assert.equal(overview.days[0].day, today);
+
+      const page = await fetch(`${harness.base}/opencode`, { headers: { cookie: owner.cookie } });
+      assert.equal(page.status, 200);
+      assert((await page.text()).includes('OpenCode'));
+
+      const anon = await fetch(`${harness.base}/api/opencode`);
+      assert.equal(anon.status, 401, 'spend is not public');
+    } finally {
+      if (previous === undefined) {
+        delete process.env.OPENCODE_USAGE_TOKEN;
+      } else {
+        process.env.OPENCODE_USAGE_TOKEN = previous;
+      }
+      await harness.stop();
+    }
+  });
+});

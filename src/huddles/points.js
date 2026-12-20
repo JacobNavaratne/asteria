@@ -2,9 +2,15 @@ import { computeHuddleStats } from './review.js';
 
 export const POINTS_PER_MINUTE = 1;
 export const RANK_BONUS = [5, 3, 1];
+export const STARTER_POINTS = 5;
+export const TARGET_POINTS = 15;
+
+// Retired as flat awards: the longest and shortest message are targets now, so
+// they are decided per huddle rather than paid on every one. The numbers stay
+// exported because `awardItems` rebuilds the breakdown of huddles scored while
+// they were still in force.
 export const LONGEST_MESSAGE_POINTS = 10;
 export const SHORTEST_MESSAGE_POINTS = 10;
-export const STARTER_POINTS = 5;
 
 /**
  * Every way to earn points, in one place.
@@ -29,9 +35,9 @@ export const POINT_RULES = [
     detail: '5 points for whoever opened it.',
   },
   {
-    kind: 'message',
-    label: 'Message bonus',
-    detail: '10 points for the longest and 10 for the shortest message in the huddle thread.',
+    kind: 'target',
+    label: 'Huddle target',
+    detail: `${TARGET_POINTS} points for completing the target that is live when the huddle ends.`,
   },
 ];
 
@@ -99,7 +105,7 @@ export function computeHuddlePoints({
   members = [],
   attendance = null,
   participantHistory = [],
-  messageStats = null,
+  target = null,
 }) {
   const awards = new Map();
   const addPoints = (userId, points, kind, label) => {
@@ -145,22 +151,13 @@ export function computeHuddlePoints({
     }
   });
 
-  // A message bonus is for being in the huddle, so it only goes to somebody who
-  // was actually there. The same person can hold both bonuses when they wrote
-  // two different messages; one message means one award, which is the only case
-  // where both stats point at the same timestamp.
-  const attended = new Set(ranked.map((participant) => participant.userId));
-  const longest = messageStats?.longest;
-  const shortest = messageStats?.shortest;
-  const sameMessage = Boolean(longest?.ts) && longest?.ts === shortest?.ts;
-  if (longest?.userId && attended.has(longest.userId)) {
-    addPoints(longest.userId, LONGEST_MESSAGE_POINTS, 'message', 'longest message');
-  }
-  if (shortest?.userId && attended.has(shortest.userId) && !sameMessage) {
-    addPoints(shortest.userId, SHORTEST_MESSAGE_POINTS, 'message', 'shortest message');
-  }
-
   addPoints(huddle.created_by, STARTER_POINTS, 'starter', 'started the huddle');
+
+  // The huddle's target is resolved by the caller, which has the message
+  // aggregates and the history needed to judge it. Everyone who tied wins it.
+  for (const userId of target?.winners ?? []) {
+    addPoints(userId, TARGET_POINTS, 'target', target.label || 'huddle target');
+  }
 
   return awards;
 }

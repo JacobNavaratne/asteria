@@ -15,6 +15,7 @@ import {
   buildThreadMessageModal,
   buildWelcomeMessageModal,
 } from '../src/app-home/modals.js';
+import { buildNavigationBlocks, SUB_TABS, subNavigationActionId } from '../src/app-home/views.js';
 import { createStore } from '../src/database/store.js';
 
 let createdPaths = [];
@@ -142,6 +143,98 @@ describe('App Home handlers', () => {
     store.close();
   });
 
+  it('does not send a second Daily Update while the first is still sending', async () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
+    const databasePath = path.join(tempDir, 'asteria.sqlite');
+    createdPaths.push(databasePath);
+
+    const store = await createStore(databasePath);
+    store.updateSettings({
+      personal_channel_owner_id: 'UOWNER',
+      personal_channel_id: 'C123',
+      daily_update_ping_user_group_id: 'S123',
+    });
+    store.saveDraft({ main_update_text: 'Today update', song_text: '', event_text: '' });
+
+    const client = createClient();
+    // Hold the channel post open so the first click is still in flight when
+    // the second one arrives, which is exactly the double-click case.
+    let releasePost;
+    const postGate = new Promise((resolve) => {
+      releasePost = resolve;
+    });
+    client.chat.postMessage = mock.fn(async () => {
+      await postGate;
+      return { ts: '111.222' };
+    });
+
+    const handlers = createHandlerTestHarness({ store });
+    const click = () =>
+      handlers['action:send_daily_update']({
+        ack: mock.fn(),
+        body: { user: { id: 'UOWNER' }, view: { state: { values: {} } } },
+        client,
+        logger: { error: mock.fn() },
+      });
+
+    const firstClick = click();
+    await click();
+    releasePost();
+    await firstClick;
+
+    assert.equal(client.chat.postMessage.mock.callCount(), 1, 'only one Daily Update was posted');
+    const published = client.views.publish.mock.calls.map((call) => JSON.stringify(call.arguments[0].view.blocks));
+    assert(
+      published.some((blocks) => blocks.includes('still sending')),
+      'the second click is told the send is already running',
+    );
+
+    // The guard clears when the send finishes, so a later click works again.
+    store.saveDraft({ main_update_text: 'Second update', song_text: '', event_text: '' });
+    await click();
+    assert.equal(client.chat.postMessage.mock.callCount(), 2, 'a fresh click sends again afterwards');
+    store.close();
+  });
+
+  it('registers a handler for every navigation button in both menus', async () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
+    const databasePath = path.join(tempDir, 'asteria.sqlite');
+    createdPaths.push(databasePath);
+
+    const store = await createStore(databasePath);
+    const handlers = createHandlerTestHarness({ store });
+
+    // Every sub tab, straight from the source the buttons are built from.
+    for (const entries of Object.values(SUB_TABS)) {
+      for (const entry of entries) {
+        const actionId = subNavigationActionId(entry.id);
+        assert.equal(typeof handlers[`action:${actionId}`], 'function', `${entry.id} tab has no handler`);
+      }
+    }
+
+    // And every button the nav actually renders resolves to a handler.
+    for (const isAppOwner of [true, false]) {
+      for (const category of Object.keys(SUB_TABS)) {
+        const nav = buildNavigationBlocks({
+          category,
+          sub: SUB_TABS[category][0].id,
+          isAppOwner,
+          isChannelOwner: !isAppOwner,
+        });
+        for (const block of nav) {
+          for (const button of block.elements || []) {
+            assert.equal(
+              typeof handlers[`action:${button.action_id}`],
+              'function',
+              `${button.action_id} button has no handler`,
+            );
+          }
+        }
+      }
+    }
+    store.close();
+  });
+
   it('requires a composed draft before sending the Daily Update', async () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
     const databasePath = path.join(tempDir, 'asteria.sqlite');
@@ -202,10 +295,12 @@ describe('App Home handlers', () => {
     assert.equal(client.chat.postMessage.mock.callCount(), 0);
     const publishArgs = client.views.publish.mock.calls[0].arguments[0];
     assert.equal(publishArgs.view.callback_id, 'asteria_home_leaderboard');
-    assert(
-      !publishArgs.view.blocks.some((block) => String(block.block_id || '').startsWith('navigation')),
-      'no navigation at all',
-    );
+    const navActionIds = publishArgs.view.blocks
+      .flatMap((block) => (block.elements || []).map((element) => element.action_id))
+      .filter(Boolean);
+    assert(navActionIds.includes('navigate_sub_leaderboard'), 'non-owners can still switch between leaderboard');
+    assert(navActionIds.includes('navigate_sub_notifications'), 'and their own notifications tab');
+    assert(!navActionIds.includes('navigate_sub_huddle_channels'), 'but not manager tabs');
     store.close();
   });
 
@@ -1169,17 +1264,17 @@ describe('App Home categories and huddle channel controls', () => {
     assert(JSON.stringify(view).includes("couldn't check which channels I'm in"), 'says why it is empty');
   });
 
-  it('keeps a random non-owner on the leaderboard with no navigation', async () => {
+  it('gives a random non-owner the leaderboard plus their notifications tab', async () => {
     const { store, handlers, client } = await createHarness();
 
     await handlers.publishTab(client, 'USTRANGER', 'huddles', 'leaderboard');
     const view = client.views.publish.mock.calls.at(-1).arguments[0].view;
     assert.equal(view.callback_id, 'asteria_home_leaderboard');
-    assert.equal(
-      view.blocks.filter((block) => String(block.block_id || '').startsWith('navigation')).length,
-      0,
-      'no tabs for someone with nothing to manage',
-    );
+    const labels = buttonLabels(view.blocks);
+    assert(labels.includes('Leaderboard'), 'can open the leaderboard');
+    assert(labels.includes('Notifications'), 'can manage huddle notifications');
+    assert(!labels.includes('Channels'), 'no manager tabs for someone with nothing to manage');
+    assert(!labels.includes('Huddles'), 'no manager tabs for someone with nothing to manage');
     store.close();
   });
 
@@ -1471,6 +1566,114 @@ describe('App Home categories and huddle channel controls', () => {
       client,
     });
     assert.equal(client.views.open.mock.callCount(), modalsBefore, 'a stranger gets no modal');
+    store.close();
+  });
+});
+
+describe('Huddle notification settings in App Home', () => {
+  async function setup() {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-notify-'));
+    const databasePath = path.join(tempDir, 'asteria.sqlite');
+    createdPaths.push(databasePath);
+    const store = await createStore(databasePath);
+    store.updateSettings({ personal_channel_owner_id: 'UOWNER', timezone: 'UTC' });
+    store.upsertHuddleChannel({ channelId: 'Crandom', name: 'random', isPrivate: false });
+    const handlers = createHandlerTestHarness({ store, botChannelIds: ['Crandom', 'Csecond'] });
+    const client = createClient();
+    return { store, handlers, client };
+  }
+
+  it('lets anyone open their notifications tab and see their subscriptions', async () => {
+    const { store, handlers, client } = await setup();
+    store.upsertHuddleSubscription({
+      userId: 'USTRANGER',
+      channelId: 'Crandom',
+      mode: 'both',
+      message: 'come join',
+    });
+
+    await handlers.publishTab(client, 'USTRANGER', 'huddles', 'notifications');
+    const view = client.views.publish.mock.calls.at(-1).arguments[0].view;
+    assert.equal(view.callback_id, 'asteria_home_notifications');
+    const text = JSON.stringify(view);
+    assert(text.includes('<#Crandom>'), 'lists the subscribed channel');
+    assert(text.includes('Thread ping + DM'), 'lists the delivery mode');
+    assert(text.includes('come join'), 'lists the custom message');
+    assert(text.includes('open_huddle_notification_modal'), 'offers add notifications');
+    assert(text.includes('huddle_sub_edit_Crandom'), 'offers changing an existing subscription');
+    assert(text.includes('huddle_sub_remove_Crandom'), 'offers turning it off');
+    store.close();
+  });
+
+  it('opens the modal, saves a subscription and removes it', async () => {
+    const { store, handlers, client } = await setup();
+
+    await handlers['action:open_huddle_notification_modal']({
+      ack: mock.fn(),
+      body: { user: { id: 'USTRANGER' }, trigger_id: 'T1', actions: [{ action_id: 'open_huddle_notification_modal' }] },
+      client,
+      logger: { error: mock.fn() },
+    });
+    const modal = client.views.open.mock.calls.at(-1).arguments[0].view;
+    assert.equal(modal.callback_id, 'huddle_notification_submit');
+    assert(modal.blocks.some((block) => block.block_id === 'huddle_sub_channel_block'));
+    assert(JSON.stringify(modal).includes('#random'), 'offers the public channel');
+    assert(!JSON.stringify(modal).includes('Csecond'), 'does not offer unknown/private channels to a non-manager');
+
+    await handlers['view:huddle_notification_submit']({
+      ack: mock.fn(),
+      body: {
+        user: { id: 'USTRANGER' },
+        view: {
+          state: {
+            values: {
+              huddle_sub_channel_block: { huddle_sub_channel: { selected_option: { value: 'Crandom' } } },
+              huddle_sub_mode_block: { huddle_sub_mode: { selected_option: { value: 'dm' } } },
+              huddle_sub_message_block: { huddle_sub_message: { value: '  jump in!  ' } },
+            },
+          },
+        },
+      },
+      client,
+      logger: { error: mock.fn() },
+    });
+    const saved = store.listHuddleSubscriptionsForUser('USTRANGER');
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].channelId, 'Crandom');
+    assert.equal(saved[0].mode, 'dm');
+    assert.equal(saved[0].message, 'jump in!');
+    assert(JSON.stringify(client.views.publish.mock.calls.at(-1).arguments[0].view).includes('saved for <#Crandom>'));
+
+    await handlers['action:/^huddle_sub_remove_/']({
+      ack: mock.fn(),
+      body: { user: { id: 'USTRANGER' }, actions: [{ action_id: 'huddle_sub_remove_Crandom', value: 'Crandom' }] },
+      client,
+    });
+    assert.equal(store.listHuddleSubscriptionsForUser('USTRANGER').length, 0);
+    store.close();
+  });
+
+  it('rejects saving a channel the person cannot pick', async () => {
+    const { store, handlers, client } = await setup();
+
+    await handlers['view:huddle_notification_submit']({
+      ack: mock.fn(),
+      body: {
+        user: { id: 'USTRANGER' },
+        view: {
+          state: {
+            values: {
+              huddle_sub_channel_block: { huddle_sub_channel: { selected_option: { value: 'Cvanished' } } },
+              huddle_sub_mode_block: { huddle_sub_mode: { selected_option: { value: 'thread' } } },
+            },
+          },
+        },
+      },
+      client,
+      logger: { error: mock.fn() },
+    });
+    assert.equal(store.listHuddleSubscriptionsForUser('USTRANGER').length, 0);
+    assert(JSON.stringify(client.views.publish.mock.calls.at(-1).arguments[0].view).includes('not available'));
     store.close();
   });
 });

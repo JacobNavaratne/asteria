@@ -21,6 +21,7 @@ export function formatDailyUpdateMessage({
   eventText,
   questionText,
   stepsText,
+  opencodeText = '',
   includeQuestion = false,
 }) {
   const messageSections = [];
@@ -56,6 +57,11 @@ export function formatDailyUpdateMessage({
 
   if (stepsLine) {
     footerLines.push(stepsLine);
+  }
+
+  const opencodeLine = trimOrEmpty(opencodeText);
+  if (opencodeLine) {
+    footerLines.push(opencodeLine);
   }
 
   if (footerLines.length > 0) {
@@ -152,6 +158,29 @@ function richTextElementToMrkdwn(element) {
   return text;
 }
 
+// Slack collapses leading regular spaces in rendered messages, so indented
+// sub-lists are padded with non-breaking spaces instead.
+const LIST_INDENT_UNIT = '\u00A0\u00A0';
+const BULLET_STYLES = ['•', '◦', '▪'];
+const BLOCK_ELEMENT_TYPES = new Set(['rich_text_list', 'rich_text_quote', 'rich_text_preformatted']);
+
+function isBlockElement(element) {
+  return Boolean(element) && BLOCK_ELEMENT_TYPES.has(element.type);
+}
+
+function listIndentPrefix(indentLevel) {
+  return LIST_INDENT_UNIT.repeat(indentLevel);
+}
+
+function normalizeListIndent(value) {
+  const level = Number.parseInt(value, 10);
+  if (Number.isNaN(level)) {
+    return 0;
+  }
+
+  return Math.min(Math.max(level, 0), 8);
+}
+
 function richTextSectionToMrkdwn(section) {
   if (!section) {
     return '';
@@ -159,10 +188,20 @@ function richTextSectionToMrkdwn(section) {
 
   if (section.type === 'rich_text_list') {
     const isOrdered = section.style === 'ordered';
+    const indentLevel = normalizeListIndent(section.indent);
+    const offset = Number.isInteger(section.offset) && section.offset > 0 ? section.offset : 0;
+
     return (section.elements || [])
       .map((item, index) => {
-        const itemText = richTextSectionToMrkdwn(item);
-        return `${isOrdered ? `${index + 1}.` : '•'} ${itemText}`;
+        const marker = isOrdered ? `${offset + index + 1}.` : BULLET_STYLES[indentLevel % BULLET_STYLES.length];
+        const linePrefix = `${listIndentPrefix(indentLevel)}${marker} `;
+        // Continuation lines inside one list item hang under the marker.
+        const continuationPrefix = `${listIndentPrefix(indentLevel)}${'\u00A0'.repeat(marker.length + 1)}`;
+
+        return richTextSectionToMrkdwn(item)
+          .split('\n')
+          .map((line, lineIndex) => `${lineIndex === 0 ? linePrefix : continuationPrefix}${line}`)
+          .join('\n');
       })
       .join('\n');
   }
@@ -182,7 +221,24 @@ function richTextSectionToMrkdwn(section) {
     return `\`\`\`\n${(section.elements || []).map(richTextElementToMrkdwn).join('')}\n\`\`\``;
   }
 
-  return (section.elements || []).map(richTextElementToMrkdwn).join('');
+  // Block elements (lists, quotes, code) can also arrive nested inside a
+  // section; render them on their own lines instead of dropping them.
+  const inlineParts = [];
+  const blockParts = [];
+  for (const element of section.elements || []) {
+    if (isBlockElement(element)) {
+      blockParts.push(richTextSectionToMrkdwn(element));
+    } else {
+      inlineParts.push(richTextElementToMrkdwn(element));
+    }
+  }
+
+  const inlineText = inlineParts.join('');
+  if (blockParts.length === 0) {
+    return inlineText;
+  }
+
+  return [inlineText, ...blockParts].filter((part) => part !== '').join('\n');
 }
 
 export function isRichTextContent(value) {
@@ -211,7 +267,16 @@ export function contentToMrkdwn(value) {
 
   try {
     const sections = JSON.parse(value);
-    return sections.map(richTextSectionToMrkdwn).join('\n\n');
+    let output = '';
+    sections.forEach((section, index) => {
+      const previous = index > 0 ? sections[index - 1] : null;
+      // Consecutive lists are one outline in Slack (a deeper indent nests
+      // under the previous item), so they must not be split by blank lines.
+      const continuesOutline = previous?.type === 'rich_text_list' && section?.type === 'rich_text_list';
+      const separator = index === 0 ? '' : continuesOutline ? '\n' : '\n\n';
+      output += separator + richTextSectionToMrkdwn(section);
+    });
+    return output;
   } catch {
     return typeof value === 'string' ? value : '';
   }

@@ -50,7 +50,6 @@ export function recomputeMissingHuddleAwards(store, { logger, dryRun = false } =
       members,
       attendance,
       participantHistory: parseParticipantHistory(huddle),
-      messageStats: null,
     });
     if (awards.size === 0) {
       summary.skipped += 1;

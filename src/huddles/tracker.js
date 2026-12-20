@@ -7,6 +7,7 @@ import {
   resolveHuddleThreadMessageStats,
 } from './review.js';
 import { nextUserHuddleAction } from './state.js';
+import { buildTargetMetrics, resolveTarget } from './targets.js';
 import { huddlePageUrl } from './urls.js';
 
 const GENERATE_REVIEW_ACTION_ID = 'generate_huddle_review';
@@ -375,6 +376,42 @@ export function createHuddleTracker({
     return postToHuddleThread(huddle, buildHuddleStartedNotice(huddle.call_id));
   }
 
+  /**
+   * Tell people who opted in to huddle-start notifications for this channel.
+   * Thread mode mentions them in the huddle thread, DM mode messages them
+   * directly, both does each; their custom message replaces the default text.
+   * A failure for one subscriber never stops the others.
+   */
+  async function notifyHuddleSubscribers(huddle) {
+    if (!huddle?.channel_id) {
+      return;
+    }
+    const subscribers = store.listHuddleSubscriptionsForChannel?.(huddle.channel_id) || [];
+    if (subscribers.length === 0) {
+      return;
+    }
+    const url = huddleUrl(huddle.call_id);
+    for (const sub of subscribers) {
+      const body = String(sub.message || '').trim() || `:headphones: A huddle just started in <#${huddle.channel_id}>!`;
+      const wantsThread = sub.mode === 'thread' || sub.mode === 'both';
+      const wantsDm = sub.mode === 'dm' || sub.mode === 'both';
+      if (wantsThread) {
+        await postToHuddleThread(huddle, { text: `<@${sub.userId}> ${body}` });
+      }
+      if (wantsDm) {
+        const dmText = url ? `${body}\n${url}` : body;
+        try {
+          await sendDirectMessage(client, sub.userId, dmText, {
+            kind: 'huddle_subscription',
+            logger,
+          });
+        } catch (error) {
+          logger.warn?.(`Could not DM huddle subscriber ${sub.userId}`, error);
+        }
+      }
+    }
+  }
+
   async function postReviewPromptToThread(huddle, duration) {
     if (!huddle.channel_id || !huddle.thread_root_ts) {
       return false;
@@ -522,12 +559,47 @@ export function createHuddleTracker({
         logger.error(`Failed to resolve message stats for ${huddle.call_id}`, error);
       }
     }
+    // The huddle's target: whoever completed the target that was live when the
+    // huddle ended gets the target points. Metrics come from the intervals,
+    // message aggregates and history Orbit already stored; no message text is
+    // read for this. Only people actually in the huddle can win it.
+    const inHuddle = new Set(
+      attendance.participants
+        .filter((participant) => (participant.provableSeconds ?? participant.seconds ?? 0) > 0)
+        .map((participant) => participant.userId),
+    );
+    const context = store.huddleActivityContext({
+      callId: huddle.call_id,
+      channelId: huddle.channel_id || '',
+      startedAt: huddle.started_at,
+      userIds: members.map((member) => member.user_id),
+    });
+    const metrics = buildTargetMetrics({ huddle, members, attendance, messageStats, context });
+    for (const userId of [...metrics.keys()]) {
+      if (!inHuddle.has(userId)) {
+        metrics.delete(userId);
+      }
+    }
+    const resolved = resolveTarget({ huddle, metrics, now: huddle.ended_at || nowEpochSeconds() });
+    const target = resolved?.target
+      ? {
+          targetId: resolved.target.id,
+          label: resolved.target.label,
+          blurb: resolved.target.blurb,
+          winners: resolved.winners || [],
+          value: resolved.value,
+          fellBack: Boolean(resolved.fellBack),
+        }
+      : null;
+    if (target) {
+      store.saveHuddleTarget(huddle.call_id, target);
+    }
     const awards = computeHuddlePoints({
       huddle,
       members,
       attendance,
       participantHistory: parseParticipantHistory(huddle),
-      messageStats,
+      target: target && target.winners.length ? { winners: target.winners, label: target.label } : null,
     });
     if (attendance.partial) {
       store.recordTriggerLog({
@@ -908,6 +980,7 @@ export function createHuddleTracker({
       const opened = store.getHuddle(room.id);
       await announceHuddleStart(opened);
       await announceTrackingToThread(opened);
+      await notifyHuddleSubscribers(opened);
     }
     if (endedAt) {
       await finalizeHuddle(room.id, endedAt);

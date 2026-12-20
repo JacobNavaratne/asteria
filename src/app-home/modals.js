@@ -571,3 +571,90 @@ export function buildPassthroughTestModal({ channel, defaultUserId = '' } = {}) 
     ],
   };
 }
+
+const HUDDLE_NOTIFICATION_MODES = [
+  {
+    value: 'thread',
+    label: 'Thread ping',
+    description: 'Mention me in the huddle thread',
+  },
+  {
+    value: 'dm',
+    label: 'DM only',
+    description: 'Send me a direct message',
+  },
+  {
+    value: 'both',
+    label: 'Thread ping + DM',
+    description: 'Both the thread mention and a DM',
+  },
+];
+
+export { HUDDLE_NOTIFICATION_MODES };
+
+/** Set up (or change) huddle-start notifications for one channel. */
+export function buildHuddleNotificationModal({ channels = [], existing = null } = {}) {
+  const options = (channels || []).slice(0, 100).map((channel) => ({
+    text: { type: 'plain_text', text: `#${String(channel.name || channel.id).slice(0, 70)}` },
+    value: channel.id,
+  }));
+  const existingIndex = existing?.channelId ? options.findIndex((option) => option.value === existing.channelId) : -1;
+  const selectedChannel = existingIndex >= 0 ? options[existingIndex] : options[0];
+  const selectedMode =
+    HUDDLE_NOTIFICATION_MODES.find((mode) => mode.value === existing?.mode) || HUDDLE_NOTIFICATION_MODES[0];
+
+  return {
+    type: 'modal',
+    callback_id: 'huddle_notification_submit',
+    private_metadata: existing?.channelId || '',
+    title: { type: 'plain_text', text: 'Huddle notifications' },
+    submit: { type: 'plain_text', text: 'Save' },
+    close: { type: 'plain_text', text: 'Cancel' },
+    blocks: [
+      {
+        type: 'input',
+        block_id: 'huddle_sub_channel_block',
+        label: { type: 'plain_text', text: 'Channel' },
+        element: {
+          type: 'static_select',
+          action_id: 'huddle_sub_channel',
+          placeholder: { type: 'plain_text', text: 'Pick a channel' },
+          options,
+          ...(selectedChannel ? { initial_option: selectedChannel } : {}),
+        },
+      },
+      {
+        type: 'input',
+        block_id: 'huddle_sub_mode_block',
+        label: { type: 'plain_text', text: 'How should I notify you?' },
+        element: {
+          type: 'static_select',
+          action_id: 'huddle_sub_mode',
+          options: HUDDLE_NOTIFICATION_MODES.map((mode) => ({
+            text: { type: 'plain_text', text: mode.label },
+            description: { type: 'plain_text', text: mode.description },
+            value: mode.value,
+          })),
+          initial_option: {
+            text: { type: 'plain_text', text: selectedMode.label },
+            description: { type: 'plain_text', text: selectedMode.description },
+            value: selectedMode.value,
+          },
+        },
+      },
+      {
+        type: 'input',
+        block_id: 'huddle_sub_message_block',
+        optional: true,
+        label: { type: 'plain_text', text: 'Custom message' },
+        element: {
+          type: 'plain_text_input',
+          action_id: 'huddle_sub_message',
+          max_length: 200,
+          initial_value: existing?.message || '',
+          placeholder: { type: 'plain_text', text: 'e.g. jump in! (empty sends the default message)' },
+        },
+      },
+    ],
+  };
+}

@@ -190,7 +190,14 @@ export function renderHuddlePage(view) {
     isLive = false,
     reconstructed = false,
     attendancePartial = false,
+    target = null,
   } = view;
+
+  const targetWinners = Array.isArray(target?.winners)
+    ? target.winners
+        .map((userId) => participants.find((participant) => participant.userId === userId)?.name || userId)
+        .join(', ')
+    : '';
 
   // Naming the channel here is deliberate even when it is private. Reaching this
   // page already requires being the owner or a participant, and somebody who was
@@ -289,6 +296,13 @@ export function renderHuddlePage(view) {
       ? `<p class="note">Some attendance could not be proven. Slack dropped a few join and leave events during
          this huddle, so the times below are the stretches Orbit can demonstrate and may undercount. Points are
          awarded on that same basis.</p>`
+      : ''
+  }
+  ${
+    target?.label
+      ? `<p class="note target"><b>Huddle target:</b> ${escapeHtml(target.label)}${
+          target.blurb ? ` · ${escapeHtml(target.blurb)}` : ''
+        }${targetWinners ? ` · won by ${escapeHtml(targetWinners)}` : ' · nobody completed it'}</p>`
       : ''
   }
   ${

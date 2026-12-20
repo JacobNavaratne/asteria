@@ -309,6 +309,54 @@ export async function createStore(databasePath, options = {}) {
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
+    -- Last Slack status we saw for the owner, so the scheduler can tell when
+    -- they update it and post a notification once for each change.
+    CREATE TABLE IF NOT EXISTS owner_status_state (
+      owner_id TEXT PRIMARY KEY,
+      status_text TEXT NOT NULL DEFAULT '',
+      status_emoji TEXT NOT NULL DEFAULT '',
+      status_expiration INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    -- OpenCode spend reported from the OpenCode plugin. One row per local day
+    -- holds the latest total; each positive change is also kept as an event so
+    -- the dashboard can show when money was spent.
+    CREATE TABLE IF NOT EXISTS opencode_usage_days (
+      day TEXT PRIMARY KEY,
+      cost_usd REAL NOT NULL DEFAULT 0,
+      tokens TEXT NOT NULL DEFAULT '{}',
+      sessions INTEGER NOT NULL DEFAULT 0,
+      models TEXT NOT NULL DEFAULT '[]',
+      reported_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS opencode_spend_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      day TEXT NOT NULL,
+      amount_usd REAL NOT NULL DEFAULT 0,
+      day_total_usd REAL NOT NULL DEFAULT 0,
+      model TEXT NOT NULL DEFAULT '',
+      title TEXT NOT NULL DEFAULT '',
+      occurred_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_opencode_spend_day ON opencode_spend_events(day);
+
+    -- Who wants to be pinged when a huddle starts in a channel, how they want
+    -- to be told (thread mention, DM, or both) and any custom message.
+    CREATE TABLE IF NOT EXISTS huddle_subscriptions (
+      user_id TEXT NOT NULL,
+      channel_id TEXT NOT NULL,
+      mode TEXT NOT NULL DEFAULT 'thread',
+      message TEXT NOT NULL DEFAULT '',
+      enabled INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (user_id, channel_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_huddle_subscriptions_channel ON huddle_subscriptions(channel_id);
+
     CREATE TABLE IF NOT EXISTS daily_update_drafts (
       id INTEGER PRIMARY KEY CHECK (id = 1),
       main_update_text TEXT NOT NULL DEFAULT '',
@@ -545,6 +593,20 @@ export async function createStore(databasePath, options = {}) {
       reasons TEXT NOT NULL DEFAULT '[]',
       awarded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       PRIMARY KEY (huddle_id, user_id)
+    );
+
+    -- The target a huddle played, and who hit it. Stored rather than recomputed
+    -- because the target pool can change: a page opened next year has to show
+    -- what was actually awarded, not what today's pool would pick.
+    CREATE TABLE IF NOT EXISTS huddle_targets (
+      huddle_id TEXT PRIMARY KEY,
+      target_id TEXT NOT NULL DEFAULT '',
+      label TEXT NOT NULL DEFAULT '',
+      blurb TEXT NOT NULL DEFAULT '',
+      winners TEXT NOT NULL DEFAULT '[]',
+      value REAL,
+      fell_back INTEGER NOT NULL DEFAULT 0,
+      resolved_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
     CREATE INDEX IF NOT EXISTS idx_huddles_channel_started ON huddles(channel_id, started_at);
@@ -1031,6 +1093,269 @@ export async function createStore(databasePath, options = {}) {
       });
       updateSettingsRow(mergedSettings);
       return this.getSettings();
+    },
+
+    getOwnerStatusState(ownerId) {
+      const row = bindAndFetchOne(
+        database,
+        'SELECT owner_id, status_text, status_emoji, status_expiration, updated_at FROM owner_status_state WHERE owner_id = $owner_id',
+        { $owner_id: String(ownerId || '') },
+      );
+      if (!row) {
+        return null;
+      }
+      return {
+        owner_id: row.owner_id,
+        status_text: row.status_text || '',
+        status_emoji: row.status_emoji || '',
+        status_expiration: Number(row.status_expiration) || 0,
+        updated_at: row.updated_at || '',
+      };
+    },
+
+    saveOwnerStatusState({ ownerId, statusText = '', statusEmoji = '', statusExpiration = 0 } = {}) {
+      const id = String(ownerId || '');
+      if (!id) {
+        return null;
+      }
+      bindAndRun(
+        database,
+        `
+        INSERT INTO owner_status_state (owner_id, status_text, status_emoji, status_expiration, updated_at)
+        VALUES ($owner_id, $status_text, $status_emoji, $status_expiration, CURRENT_TIMESTAMP)
+        ON CONFLICT(owner_id) DO UPDATE SET
+          status_text = excluded.status_text,
+          status_emoji = excluded.status_emoji,
+          status_expiration = excluded.status_expiration,
+          updated_at = CURRENT_TIMESTAMP
+      `,
+        {
+          $owner_id: id,
+          $status_text: String(statusText ?? ''),
+          $status_emoji: String(statusEmoji ?? ''),
+          $status_expiration: Number(statusExpiration) || 0,
+        },
+      );
+      persist();
+      return this.getOwnerStatusState(id);
+    },
+
+    upsertHuddleSubscription({ userId, channelId, mode = 'thread', message = '', enabled = true } = {}) {
+      const uid = String(userId || '');
+      const cid = String(channelId || '');
+      if (!uid || !cid) {
+        return null;
+      }
+      const allowedModes = new Set(['thread', 'dm', 'both']);
+      const cleanMode = allowedModes.has(String(mode)) ? String(mode) : 'thread';
+      const cleanMessage = String(message ?? '')
+        .trim()
+        .slice(0, 200);
+      bindAndRun(
+        database,
+        `
+        INSERT INTO huddle_subscriptions (user_id, channel_id, mode, message, enabled, updated_at)
+        VALUES ($user_id, $channel_id, $mode, $message, $enabled, CURRENT_TIMESTAMP)
+        ON CONFLICT(user_id, channel_id) DO UPDATE SET
+          mode = excluded.mode,
+          message = excluded.message,
+          enabled = excluded.enabled,
+          updated_at = CURRENT_TIMESTAMP
+      `,
+        {
+          $user_id: uid,
+          $channel_id: cid,
+          $mode: cleanMode,
+          $message: cleanMessage,
+          $enabled: enabled ? 1 : 0,
+        },
+      );
+      persist();
+      return { userId: uid, channelId: cid, mode: cleanMode, message: cleanMessage, enabled: Boolean(enabled) };
+    },
+
+    deleteHuddleSubscription(userId, channelId) {
+      const uid = String(userId || '');
+      const cid = String(channelId || '');
+      if (!uid || !cid) {
+        return false;
+      }
+      bindAndRun(database, 'DELETE FROM huddle_subscriptions WHERE user_id = $user_id AND channel_id = $channel_id', {
+        $user_id: uid,
+        $channel_id: cid,
+      });
+      const changed = Number(bindAndFetchOne(database, 'SELECT changes() AS changes')?.changes) || 0;
+      persist();
+      return changed > 0;
+    },
+
+    listHuddleSubscriptionsForUser(userId) {
+      return bindAndFetchAll(
+        database,
+        'SELECT user_id, channel_id, mode, message, enabled, updated_at FROM huddle_subscriptions WHERE user_id = $user_id ORDER BY channel_id ASC',
+        { $user_id: String(userId || '') },
+      ).map((row) => ({
+        userId: row.user_id,
+        channelId: row.channel_id,
+        mode: row.mode || 'thread',
+        message: row.message || '',
+        enabled: Number(row.enabled) !== 0,
+        updatedAt: row.updated_at || '',
+      }));
+    },
+
+    listHuddleSubscriptionsForChannel(channelId) {
+      return bindAndFetchAll(
+        database,
+        'SELECT user_id, channel_id, mode, message, enabled, updated_at FROM huddle_subscriptions WHERE channel_id = $channel_id AND enabled = 1 ORDER BY user_id ASC',
+        { $channel_id: String(channelId || '') },
+      ).map((row) => ({
+        userId: row.user_id,
+        channelId: row.channel_id,
+        mode: row.mode || 'thread',
+        message: row.message || '',
+        enabled: Number(row.enabled) !== 0,
+        updatedAt: row.updated_at || '',
+      }));
+    },
+
+    getOpencodeDay(day) {
+      const row = bindAndFetchOne(
+        database,
+        'SELECT day, cost_usd, tokens, sessions, models, reported_at FROM opencode_usage_days WHERE day = $day',
+        { $day: String(day || '') },
+      );
+      if (!row) {
+        return null;
+      }
+      const parse = (value, fallback) => {
+        try {
+          const parsed = JSON.parse(value || '');
+          return parsed ?? fallback;
+        } catch {
+          return fallback;
+        }
+      };
+      return {
+        day: row.day,
+        costUsd: Number(row.cost_usd) || 0,
+        tokens: parse(row.tokens, {}),
+        sessions: Number(row.sessions) || 0,
+        models: parse(row.models, []),
+        reportedAt: row.reported_at || '',
+      };
+    },
+
+    /**
+     * Record the latest total OpenCode spend for a day. The total is a snapshot
+     * (idempotent); when it is higher than the last one we also keep the
+     * difference as a spend event, so re-reporting the same total adds nothing.
+     */
+    recordOpencodeUsage({ day, costUsd = 0, tokens = null, sessions = 0, models = [], atIso = '' } = {}) {
+      const dayKey = String(day || '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dayKey)) {
+        return null;
+      }
+      const cost = Math.max(0, Number(costUsd) || 0);
+      const previous = this.getOpencodeDay(dayKey);
+      const previousCost = previous?.costUsd || 0;
+      const delta = Math.round((cost - previousCost) * 1_000_000) / 1_000_000;
+      bindAndRun(
+        database,
+        `
+        INSERT INTO opencode_usage_days (day, cost_usd, tokens, sessions, models, reported_at)
+        VALUES ($day, $cost_usd, $tokens, $sessions, $models, CURRENT_TIMESTAMP)
+        ON CONFLICT(day) DO UPDATE SET
+          cost_usd = excluded.cost_usd,
+          tokens = excluded.tokens,
+          sessions = excluded.sessions,
+          models = excluded.models,
+          reported_at = CURRENT_TIMESTAMP
+      `,
+        {
+          $day: dayKey,
+          $cost_usd: cost,
+          $tokens: JSON.stringify(tokens || {}),
+          $sessions: Math.max(0, Number(sessions) || 0),
+          $models: JSON.stringify(Array.isArray(models) ? models.slice(0, 20) : []),
+        },
+      );
+      let event = null;
+      if (delta > 0.0000005) {
+        const model =
+          Array.isArray(models) && models.length
+            ? String(models[0]?.model?.id || models[0]?.model || models[0]?.id || models[0]?.providerID || '')
+            : '';
+        const occurredAt = atIso || new Date().toISOString();
+        bindAndRun(
+          database,
+          `
+          INSERT INTO opencode_spend_events (day, amount_usd, day_total_usd, model, title, occurred_at)
+          VALUES ($day, $amount_usd, $day_total_usd, $model, $title, $occurred_at)
+        `,
+          {
+            $day: dayKey,
+            $amount_usd: delta,
+            $day_total_usd: cost,
+            $model: model,
+            $title: '',
+            $occurred_at: occurredAt,
+          },
+        );
+        const id = Number(bindAndFetchOne(database, 'SELECT last_insert_rowid() AS id')?.id);
+        event = { id, day: dayKey, amountUsd: delta, dayTotalUsd: cost, model, occurredAt };
+      }
+      persist();
+      return {
+        day: dayKey,
+        costUsd: cost,
+        previousCostUsd: previousCost,
+        delta: delta > 0 ? delta : 0,
+        event,
+      };
+    },
+
+    listOpencodeDays(limit = 30) {
+      const max = Math.min(Math.max(Number.parseInt(limit, 10) || 30, 1), 180);
+      return bindAndFetchAll(
+        database,
+        'SELECT day, cost_usd, tokens, sessions, models, reported_at FROM opencode_usage_days ORDER BY day DESC LIMIT $limit',
+        { $limit: max },
+      ).map((row) => {
+        const parse = (value, fallback) => {
+          try {
+            const parsed = JSON.parse(value || '');
+            return parsed ?? fallback;
+          } catch {
+            return fallback;
+          }
+        };
+        return {
+          day: row.day,
+          costUsd: Number(row.cost_usd) || 0,
+          tokens: parse(row.tokens, {}),
+          sessions: Number(row.sessions) || 0,
+          models: parse(row.models, []),
+          reportedAt: row.reported_at || '',
+        };
+      });
+    },
+
+    listOpencodeSpendEvents(limit = 50) {
+      const max = Math.min(Math.max(Number.parseInt(limit, 10) || 50, 1), 200);
+      return bindAndFetchAll(
+        database,
+        'SELECT id, day, amount_usd, day_total_usd, model, title, occurred_at FROM opencode_spend_events ORDER BY id DESC LIMIT $limit',
+        { $limit: max },
+      ).map((row) => ({
+        id: Number(row.id),
+        day: row.day,
+        amountUsd: Number(row.amount_usd) || 0,
+        dayTotalUsd: Number(row.day_total_usd) || 0,
+        model: row.model || '',
+        title: row.title || '',
+        occurredAt: row.occurred_at || '',
+      }));
     },
 
     getDraft() {
@@ -2773,6 +3098,63 @@ export async function createStore(databasePath, options = {}) {
       };
     },
 
+    /**
+     * What each of these people has been up to, for the huddle's target.
+     *
+     * "Today" and "this week" are counted from the huddle's own start, not from
+     * now, so a target resolved after the fact (a rebuild, or a page opened a
+     * week later) still answers the same question the huddle asked.
+     */
+    huddleActivityContext({ callId = '', channelId = '', startedAt = 0, userIds = [] } = {}) {
+      const ids = [...new Set((userIds || []).filter(Boolean))];
+      const out = {};
+      const at = Number(startedAt) || Math.floor(Date.now() / 1000);
+      const day = at - 24 * 60 * 60;
+      const week = at - 7 * 24 * 60 * 60;
+      for (const userId of ids) {
+        // Somebody with no huddles at all still has a context: their first one
+        // is this one, and that is exactly what the "new face" target wants.
+        out[userId] = {
+          huddles24h: 1,
+          channels24h: channelId ? 1 : 0,
+          huddles7d: 1,
+          daysSinceLast: 0,
+          firstEver: true,
+        };
+      }
+      if (!ids.length) {
+        return out;
+      }
+      const placeholders = ids.map((_, index) => `$u${index}`).join(',');
+      const params = Object.fromEntries(ids.map((id, index) => [`$u${index}`, id]));
+      const rows = bindAndFetchAll(
+        database,
+        `
+        SELECT hm.user_id AS user_id,
+          COUNT(DISTINCT CASE WHEN h.started_at >= $day THEN h.call_id END) AS huddles24h,
+          COUNT(DISTINCT CASE WHEN h.started_at >= $day THEN h.channel_id END) AS channels24h,
+          COUNT(DISTINCT CASE WHEN h.started_at >= $week THEN h.call_id END) AS huddles7d,
+          MAX(CASE WHEN h.started_at < $at THEN h.started_at END) AS last_before
+        FROM huddle_members hm
+        JOIN huddles h ON h.call_id = hm.call_id
+        WHERE hm.user_id IN (${placeholders}) AND h.call_id <> $call
+        GROUP BY hm.user_id
+      `,
+        { ...params, $day: day, $week: week, $at: at, $call: String(callId || '') },
+      );
+      for (const row of rows) {
+        const lastBefore = Number(row.last_before) || 0;
+        out[row.user_id] = {
+          huddles24h: (Number(row.huddles24h) || 0) + 1,
+          channels24h: (Number(row.channels24h) || 0) + (channelId ? 1 : 0),
+          huddles7d: (Number(row.huddles7d) || 0) + 1,
+          daysSinceLast: lastBefore ? Math.max(0, Math.floor((at - lastBefore) / (24 * 60 * 60))) : 0,
+          firstEver: lastBefore === 0,
+        };
+      }
+      return out;
+    },
+
     /** The per-person points breakdown for one huddle, biggest first. */
     listHuddleAwards(callId) {
       return bindAndFetchAll(
@@ -2797,6 +3179,67 @@ export async function createStore(databasePath, options = {}) {
           }
         })(),
       }));
+    },
+
+    /** The target a huddle played and who hit it, or null if none was recorded. */
+    getHuddleTarget(callId) {
+      const row = bindAndFetchOne(
+        database,
+        'SELECT target_id, label, blurb, winners, value, fell_back, resolved_at FROM huddle_targets WHERE huddle_id = $huddle_id',
+        { $huddle_id: String(callId || '') },
+      );
+      if (!row) {
+        return null;
+      }
+      let winners = [];
+      try {
+        const parsed = JSON.parse(row.winners || '[]');
+        winners = Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string') : [];
+      } catch {
+        winners = [];
+      }
+      return {
+        targetId: row.target_id || '',
+        label: row.label || '',
+        blurb: row.blurb || '',
+        winners,
+        value: row.value === null || row.value === undefined ? null : Number(row.value),
+        fellBack: Number(row.fell_back) === 1,
+        resolvedAt: row.resolved_at || '',
+      };
+    },
+
+    /** Store (or replace) the target a huddle resolved to when it ended. */
+    saveHuddleTarget(callId, target = {}) {
+      const id = String(callId || '');
+      if (!id) {
+        return;
+      }
+      bindAndRun(
+        database,
+        `
+        INSERT INTO huddle_targets (huddle_id, target_id, label, blurb, winners, value, fell_back, resolved_at)
+        VALUES ($huddle_id, $target_id, $label, $blurb, $winners, $value, $fell_back, CURRENT_TIMESTAMP)
+        ON CONFLICT(huddle_id) DO UPDATE SET
+          target_id = excluded.target_id,
+          label = excluded.label,
+          blurb = excluded.blurb,
+          winners = excluded.winners,
+          value = excluded.value,
+          fell_back = excluded.fell_back,
+          resolved_at = CURRENT_TIMESTAMP
+      `,
+        {
+          $huddle_id: id,
+          $target_id: String(target.targetId || target.id || ''),
+          $label: String(target.label || ''),
+          $blurb: String(target.blurb || ''),
+          $winners: JSON.stringify(Array.isArray(target.winners) ? target.winners : []),
+          $value: target.value === null || target.value === undefined ? null : Number(target.value),
+          $fell_back: target.fellBack ? 1 : 0,
+        },
+      );
+      persist();
     },
 
     /**
