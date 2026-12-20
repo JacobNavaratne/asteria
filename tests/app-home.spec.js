@@ -1653,6 +1653,41 @@ describe('Huddle notification settings in App Home', () => {
     store.close();
   });
 
+  it('lets a member pick a private channel they are in, and nobody else', async () => {
+    const { store, handlers, client } = await setup();
+    store.upsertHuddleChannel({ channelId: 'Csecret', name: 'secret', isPrivate: true });
+    store.upsertHuddleChannel({ channelId: 'Cother', name: 'other', isPrivate: true });
+    client.conversations = {
+      info: mock.fn(async ({ channel }) => ({
+        channel: { id: channel, is_private: channel === 'Csecret' || channel === 'Cother' },
+      })),
+      members: mock.fn(async ({ channel }) => ({
+        members: channel === 'Csecret' ? ['USTRANGER'] : channel === 'Cother' ? ['UOTHER'] : [],
+      })),
+    };
+
+    await handlers['action:open_huddle_notification_modal']({
+      ack: mock.fn(),
+      body: { user: { id: 'USTRANGER' }, trigger_id: 'T1', actions: [{ action_id: 'open_huddle_notification_modal' }] },
+      client,
+      logger: { error: mock.fn() },
+    });
+    let modalText = JSON.stringify(client.views.open.mock.calls.at(-1).arguments[0].view);
+    assert(modalText.includes('#secret'), 'a member can pick a private channel they are in');
+    assert(!modalText.includes('#other'), 'but not a private channel they are not in');
+
+    await handlers['action:open_huddle_notification_modal']({
+      ack: mock.fn(),
+      body: { user: { id: 'UOTHER' }, trigger_id: 'T2', actions: [{ action_id: 'open_huddle_notification_modal' }] },
+      client,
+      logger: { error: mock.fn() },
+    });
+    modalText = JSON.stringify(client.views.open.mock.calls.at(-1).arguments[0].view);
+    assert(modalText.includes('#other'), 'the other member sees their private channel');
+    assert(!modalText.includes('#secret'), 'and not one they are not in');
+    store.close();
+  });
+
   it('rejects saving a channel the person cannot pick', async () => {
     const { store, handlers, client } = await setup();
 

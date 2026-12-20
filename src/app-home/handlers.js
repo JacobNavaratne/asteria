@@ -132,10 +132,54 @@ export function createHomeHandlers({
     return { channels, available };
   }
 
+  async function isUserInChannel(client, channelId, userId) {
+    try {
+      let cursor = '';
+      for (let page = 0; page < 10; page += 1) {
+        const response = await client.conversations.members({
+          channel: channelId,
+          limit: 200,
+          ...(cursor ? { cursor } : {}),
+        });
+        if (response?.error) {
+          return false;
+        }
+        if ((response?.members || []).includes(userId)) {
+          return true;
+        }
+        cursor = response?.response_metadata?.next_cursor || '';
+        if (!cursor) {
+          return false;
+        }
+      }
+    } catch {
+      return false;
+    }
+    return false;
+  }
+
+  async function resolveChannelPrivacy(client, channelId, row) {
+    const stored = Number(row?.is_private);
+    if (stored === 0 || stored === 1) {
+      return stored;
+    }
+    try {
+      const response = await client.conversations.info({ channel: channelId });
+      if (typeof response?.channel?.is_private === 'boolean') {
+        return response.channel.is_private ? 1 : 0;
+      }
+    } catch {
+      // Fall through: unknown privacy is treated like private.
+    }
+    return -1;
+  }
+
   /**
    * Channels a person may pick for huddle-start notifications. Managers and
-   * the owner see every tracked channel; everyone else only sees public ones,
-   * so the picker cannot be used to discover private channel names.
+   * the owner see every tracked channel. Everyone else sees public channels
+   * plus private or not-yet-classified ones they are actually a member of,
+   * asked of Slack, so the picker does not expose private channels they are
+   * not in.
    */
   async function listNotificationChannels(client, userId) {
     const scope = await botChannelScope(client);
@@ -145,14 +189,26 @@ export function createHomeHandlers({
     const ids = [...new Set([...scope.ids, ...rows.map((row) => row.channel_id)])].filter(
       (id) => id && !String(id).startsWith('D'),
     );
-    return ids
-      .filter((id) => {
-        if (seeAll) {
-          return true;
+    let names = {};
+    if (typeof botChannels?.names === 'function' && ids.length > 0) {
+      names = await botChannels.names(ids).catch(() => ({}));
+    }
+    const visible = [];
+    for (const id of ids) {
+      const row = known.get(id);
+      if (!seeAll) {
+        const privacy = await resolveChannelPrivacy(client, id, row);
+        const isPublic = privacy === 0;
+        if (!isPublic) {
+          const member = await isUserInChannel(client, id, userId);
+          if (!member) {
+            continue;
+          }
         }
-        return Number(known.get(id)?.is_private) === 0;
-      })
-      .map((id) => ({ id, name: known.get(id)?.name || '' }));
+      }
+      visible.push({ id, name: row?.name || names[id] || '' });
+    }
+    return visible;
   }
 
   async function publishTab(client, userId, category, sub, notice = '') {
