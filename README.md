@@ -1,18 +1,18 @@
-# Jacob's Orbit
+# Asteria
 
-Orbit is an independent project and is not affiliated with, endorsed by, or sponsored by Hack Club.
+Asteria is an independent project and is not affiliated with, endorsed by, or sponsored by Hack Club.
 
-Jacob's Orbit (Orbit for short) is a cloneable personal channel companion bot for Slack. Fork this repository, create your own Slack app, and run an independent instance that posts Daily Updates, Daily Questions, and welcome messages to your own personal channel.
+Asteria (Asteria for short) is a cloneable personal channel companion bot for Slack. Fork this repository, create your own Slack app, and run an independent instance that posts Daily Updates, Daily Questions, and welcome messages to your own personal channel.
 
 > **Designed to be hosted on [Hack Club Nest](https://hackclub.com/nest/).** It runs as a plain Node.js process with Socket Mode (no public webhook URL needed) and persists everything to a SQLite file, so it fits perfectly on a Nest server.
 
-## What Is Orbit?
+## What Is Asteria?
 
-Orbit manages one specific Slack channel: your personal channel. You write a Daily Update in App Home, optionally add a song and an event, and send it to the channel with a single button press. The update posts under your own name and avatar. Orbit can also generate a daily question with Hack Club AI, ping a Slack user group in the Daily Update, remind you if you have not posted by the deadline, and welcome people who join the channel.
+Asteria manages one specific Slack channel: your personal channel. You write a Daily Update in App Home, optionally add a song and an event, and send it to the channel with a single button press. The update posts under your own name and avatar. Asteria can also generate a daily question with Hack Club AI, ping a Slack user group in the Daily Update, remind you if you have not posted by the deadline, and welcome people who join the channel.
 
 ## Features
 
-Orbit is split into two halves: **Orbit Channel Management**, which runs your personal channel, and **Orbit Huddles**, which keeps score in every channel the bot is in.
+Asteria is split into two halves: **Asteria Channel Management**, which runs your personal channel, and **Asteria Huddles**, which keeps score in every channel the bot is in.
 
 - Daily Updates sent manually from App Home.
 - Daily Updates appear in the personal channel under your own name and avatar.
@@ -24,7 +24,7 @@ Orbit is split into two halves: **Orbit Channel Management**, which runs your pe
 - **Fully editable AI prompt** — write the exact prompt sent to the model, with no tags or variables.
 - Daily Question scheduling in your timezone.
 - Optional inclusion of the Daily Question inside the Daily Update.
-- Orbit generates a fresh AI question every time a Daily Update is sent, even when the automatic Daily Question is disabled.
+- Asteria generates a fresh AI question every time a Daily Update is sent, even when the automatic Daily Question is disabled.
 - Test the Daily Question: preview the output or send it to the channel.
 - Daily Update reminder DM if you have not posted by the deadline (automatically retried until it is delivered).
 - Welcomer messages when people join the configured personal channel.
@@ -32,7 +32,7 @@ Orbit is split into two halves: **Orbit Channel Management**, which runs your pe
 - App Home configuration with Daily Update, Daily Question, Welcomer, Sync, and Settings tabs.
 - Owner-only configuration access with restricted views for everyone else.
 - Two-way Todoist ⇄ Slack List sync: list additions become Todoist tasks, completing a Todoist task marks the list item done and posts a message.
-- **Orbit Huddles**: when a huddle in your workspace ends, Orbit DMs for an optional review with total duration, attendance, and the longest / shortest message in the huddle chat.
+- **Asteria Huddles**: when a huddle in your workspace ends, Asteria DMs for an optional review with total duration, attendance, and the longest / shortest message in the huddle chat.
 - SQLite persistence for settings, drafts, send history, question history, reminder state, and welcome deduplication.
 - Socket Mode operation with no public webhook server.
 - Optional status RSS feed for your bot (great for a Nest uptime monitor).
@@ -66,12 +66,12 @@ Orbit is split into two halves: **Orbit Channel Management**, which runs your pe
    npm start
    ```
 
-4. Open Orbit's App Home, and you are ready to configure everything from there.
+4. Open Asteria's App Home, and you are ready to configure everything from there.
 
 ## Slack App Setup
 
 1. Open the Slack app manifest flow at https://api.slack.com/apps and create a new app **from a manifest**.
-2. Paste the contents of [manifest.json](manifest.json) into the manifest editor. Feel free to rename `Orbit` to something else — the display name in App Home and chat is just a label.
+2. Paste the contents of [manifest.json](manifest.json) into the manifest editor. Feel free to rename `Asteria` to something else — the display name in App Home and chat is just a label.
 3. Create the app in your workspace.
 4. Open the app's Basic Information page and enable Socket Mode.
 5. Create an App-Level Token with the `connections:write` scope and copy it into `SLACK_APP_TOKEN`.
@@ -80,7 +80,7 @@ Orbit is split into two halves: **Orbit Channel Management**, which runs your pe
 8. Copy your personal channel ID into `PERSONAL_CHANNEL_ID`.
 9. Create or choose a Slack user group for the Daily Update ping and select it later in App Home.
 10. **Add the bot to your personal channel** (open the channel, go to Details → More → Add apps, and pick your app). The bot needs to be in the channel to post messages and fire the welcomer.
-11. Start Orbit.
+11. Start Asteria.
 
 If you change scopes in the manifest later, reinstall the app in Slack so the new scopes take effect.
 
@@ -91,11 +91,11 @@ If you change scopes in the manifest later, reinstall the app in Slack so the ne
 | `SLACK_BOT_TOKEN`               | Yes      | Bot token used for Web API calls and message posting.     | None                               |
 | `SLACK_APP_TOKEN`               | Yes      | App-level token used for Socket Mode.                     | None                               |
 | `SLACK_SIGNING_SECRET`          | Yes      | Loaded for Bolt configuration consistency.                | None                               |
-| `PERSONAL_CHANNEL_OWNER_ID`     | Yes      | Slack user ID of the only person allowed to edit Orbit. | None                               |
-| `PERSONAL_CHANNEL_ID`           | Yes      | The Slack channel Orbit manages.                        | None                               |
+| `PERSONAL_CHANNEL_OWNER_ID`     | Yes      | Slack user ID of the only person allowed to edit Asteria. | None                               |
+| `PERSONAL_CHANNEL_ID`           | Yes      | The Slack channel Asteria manages.                        | None                               |
 | `HACKCLUB_AUTH_CLIENT_ID`       | Yes      | Hack Club Auth app client ID.                              | None                               |
 | `HACKCLUB_AUTH_CLIENT_SECRET`   | Yes      | Hack Club Auth app client secret.                          | None                               |
-| `PUBLIC_URL`                    | Yes      | Public origin, used for auth redirects and DM links.       | `https://orbit.navaratne.uk`       |
+| `PUBLIC_URL`                    | Yes      | Public origin, used for auth redirects and DM links.       | `https://asteria.navaratne.uk`       |
 | `HACKCLUB_AI_KEY`               | No       | Hack Club AI API key (only for Daily Questions).            | None                               |
 | `HACKCLUB_AI_MODEL`             | No       | Hack Club AI model to use for Daily Questions.            | `qwen/qwen3-32b`                   |
 | `HACKCLUB_AI_BASE_URL`          | No       | OpenAI-compatible Hack Club AI base URL.                  | `https://ai.hackclub.com/proxy/v1` |
@@ -108,7 +108,7 @@ If you change scopes in the manifest later, reinstall the app in Slack so the ne
 
 ### Todoist ⇄ Slack List sync
 
-Orbit can two-way sync a Slack List with a Todoist project. Everything below is also
+Asteria can two-way sync a Slack List with a Todoist project. Everything below is also
 configurable at runtime from the **Sync** tab in App Home, but these env vars provide the
 initial defaults on first boot.
 
@@ -119,7 +119,7 @@ initial defaults on first boot.
 | `SLACK_SYNC_LIST_ID`              | No       | ID of the Slack List to sync (from the list URL, e.g. `F0C37D72NNM`).    | None                            |
 | `TODOIST_PROJECT_NAME`            | No       | Todoist project where synced tasks are created.                          | `Public Slack To Do List`       |
 | `SLACK_NOTIFICATION_CHANNEL_ID`   | No       | Channel that receives "Task Completed" messages from Todoist.            | None                            |
-| `TODOIST_SYNC_POLL_INTERVAL_SECONDS` | No    | How often Orbit polls the Slack List for additions/changes.            | `300`                           |
+| `TODOIST_SYNC_POLL_INTERVAL_SECONDS` | No    | How often Asteria polls the Slack List for additions/changes.            | `300`                           |
 | `TODOIST_API_BASE_URL`            | No       | Todoist API root to use.                                                 | `https://api.todoist.com/api/v1` |
 | `ASTERIA_WEBHOOK_PORT`            | No       | Local port for the webhook server (`/webhooks/todoist`).                 | `8792`                          |
 | `TODOIST_WEBHOOK_SECRET`          | No       | HMAC secret used to verify Todoist webhook signatures.                   | None                            |
@@ -135,7 +135,7 @@ How it works:
 - Sync runs on the poll interval above; for instant completion messages, create a Todoist
   webhook that POSTs to `https://<your-public-url>/webhooks/todoist` and set the webhook's
   HMAC secret (under the webhook settings, "Secret" field) to `TODOIST_WEBHOOK_SECRET`.
-  Orbit verifies the `X-Todoist-Hmac-SHA256` header on every request.
+  Asteria verifies the `X-Todoist-Hmac-SHA256` header on every request.
 
 These webhook JSON payloads are signed with HMAC-SHA256 using your secret; requests without
 a configured secret (or with an invalid signature) are rejected. The webhook server also
@@ -147,11 +147,11 @@ serves a `/health` endpoint.
 npm start
 ```
 
-Orbit starts in Socket Mode and keeps running as a long-lived Node.js process.
+Asteria starts in Socket Mode and keeps running as a long-lived Node.js process.
 
 ## Running On Hack Club Nest
 
-Orbit is designed for a Hack Club Nest server. Nest servers are reachable at `*.hackclub.app`-style URLs (such as `asteria.sammy.hackclub.app`) and auto-forward traffic from your subdomain to a port of your choosing.
+Asteria is designed for a Hack Club Nest server. Nest servers are reachable at `*.hackclub.app`-style URLs (such as `asteria.sammy.hackclub.app`) and auto-forward traffic from your subdomain to a port of your choosing.
 
 1. Copy the repository to your Nest server (for example `~/asteria` or `/opt/asteria`).
 2. Install Node.js 20 or newer.
@@ -192,7 +192,7 @@ The main unit records an `up`/`down` event every time the bot starts or stops vi
 
 ## App Home Setup
 
-Open Orbit's App Home as the owner. The default tab is Daily Update.
+Open Asteria's App Home as the owner. The default tab is Daily Update.
 
 ### Daily Update
 
@@ -221,7 +221,7 @@ Open Orbit's App Home as the owner. The default tab is Daily Update.
 
 ### Settings
 
-- Set the bot name used when Orbit posts its own messages.
+- Set the bot name used when Asteria posts its own messages.
 - Set the timezone using a valid IANA timezone such as `Europe/London` or `America/New_York`.
 - Configure the Daily Update reminder deadline.
 - Pick the personal channel.
@@ -231,20 +231,20 @@ Only the Slack user ID in `PERSONAL_CHANNEL_OWNER_ID` can save these settings. E
 
 ## Usage
 
-1. Open Orbit's App Home.
+1. Open Asteria's App Home.
 2. Write the Daily Update.
 3. Add an optional song and event.
 4. Press Send Daily Update.
-5. Orbit posts the message to your personal channel under your name and avatar and, if enabled, adds a thread reply. A fresh AI question is generated for every send and embedded when inclusion is enabled.
-6. If the automatic Daily Question is enabled, Orbit also posts it separately on its own schedule, using your AI prompt.
-7. If you have not posted by the reminder deadline, Orbit sends you a DM reminder (and retries if the send fails).
-8. If someone joins your personal channel, Orbit sends the configured welcome message.
+5. Asteria posts the message to your personal channel under your name and avatar and, if enabled, adds a thread reply. A fresh AI question is generated for every send and embedded when inclusion is enabled.
+6. If the automatic Daily Question is enabled, Asteria also posts it separately on its own schedule, using your AI prompt.
+7. If you have not posted by the reminder deadline, Asteria sends you a DM reminder (and retries if the send fails).
+8. If someone joins your personal channel, Asteria sends the configured welcome message.
 
 When Daily Question inclusion is enabled, a freshly generated question is embedded inside the Daily Update. The Daily Question is also still posted separately on its own schedule when the automatic Daily Question is enabled.
 
 ## Slack Permissions
 
-Orbit only requests the scopes it actually uses:
+Asteria only requests the scopes it actually uses:
 
 - `chat:write` for posting Daily Updates, Daily Questions, reminders, and welcome messages.
 - `chat:write.customize` for posting the Daily Update with your name and avatar.
@@ -261,19 +261,19 @@ If you change the manifest scopes, reinstall the Slack app in your workspace.
 
 ## Huddle Stats
 
-When a huddle starts, Orbit tracks attendance through Slack's workspace-wide `user_huddle_changed` event and enriches it with room metadata from `huddle_thread` messages. When the last participant leaves (or a stale huddle times out), the huddle's starter is DMed with an optional "huddle review" button. The review shows total duration, who attended for how long, and — if requested — the longest and shortest messages sent in the huddle's chat thread. The review is only fetched after you press the button; **message text is never stored**, only used once to compute the lengths shown in that review.
+When a huddle starts, Asteria tracks attendance through Slack's workspace-wide `user_huddle_changed` event and enriches it with room metadata from `huddle_thread` messages. When the last participant leaves (or a stale huddle times out), the huddle's starter is DMed with an optional "huddle review" button. The review shows total duration, who attended for how long, and — if requested — the longest and shortest messages sent in the huddle's chat thread. The review is only fetched after you press the button; **message text is never stored**, only used once to compute the lengths shown in that review.
 
 Presence is tracked per (call, user); per-session gaps are approximated from first/last seen timestamps.
 
 - The huddle starter gets the review prompt, falling back to the owner, then to the first person who joined.
-- The App Home has a **Huddles** tab listing every huddle Orbit has seen (channel + local date), most recent first.
+- The App Home has a **Huddles** tab listing every huddle Asteria has seen (channel + local date), most recent first.
 - Messages only count towards the longest/shortest stats if they were sent by a known participant inside the huddle's time window.
 - A `user_huddle_changed` event requires `users:read`; reading a huddle's chat thread requires the `*:history` scopes and the `message.*` event subscriptions enabled in the app manifest. Reinstall the app from the updated `manifest.json` for these to take effect.
 - Huddles left open longer than 12 hours with no active members are finalized automatically.
 
 ## Hack Club AI
 
-Orbit uses the OpenAI-compatible Hack Club AI endpoint at `https://ai.hackclub.com/proxy/v1` by default.
+Asteria uses the OpenAI-compatible Hack Club AI endpoint at `https://ai.hackclub.com/proxy/v1` by default.
 
 - The API key comes from `HACKCLUB_AI_KEY`.
 - The model comes from `HACKCLUB_AI_MODEL`.
@@ -306,7 +306,7 @@ Orbit uses the OpenAI-compatible Hack Club AI endpoint at `https://ai.hackclub.c
 
 ## Design credits
 
-Orbit is an independent project and is not affiliated with, endorsed by, or sponsored by Hack Club.
+Asteria is an independent project and is not affiliated with, endorsed by, or sponsored by Hack Club.
 
 The website uses the open-source [Hack Club theme](https://design.hackclub.com/) components and
 fonts in Gruvbox Dark. Early layout work took inspiration from

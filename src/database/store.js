@@ -18,7 +18,7 @@ const DEFAULT_SETTINGS = {
   personal_channel_owner_id: '',
   personal_channel_id: '',
   timezone: 'UTC',
-  bot_display_name: "Jacob's Orbit",
+  bot_display_name: 'Asteria',
   daily_question_enabled: 1,
   daily_question_prompt: DEFAULT_QUESTION_PROMPT,
   daily_question_include_in_daily_update: 0,
@@ -112,7 +112,7 @@ function sanitizeSettingsPatch(patch) {
   }
 
   if ('bot_display_name' in sanitizedPatch) {
-    sanitizedPatch.bot_display_name = sanitizedPatch.bot_display_name.trim() || "Jacob's Orbit";
+    sanitizedPatch.bot_display_name = sanitizedPatch.bot_display_name.trim() || 'Asteria';
   }
 
   if (sanitizedPatch.daily_question_send_time) {
@@ -311,14 +311,14 @@ export async function createStore(databasePath, options = {}) {
     try {
       snapshot = await loadRemoteSnapshot('sqlite');
     } catch (error) {
-      throw new Error(`Could not load the Orbit database snapshot from Postgres: ${error?.message || error}`);
+      throw new Error(`Could not load the Asteria database snapshot from Postgres: ${error?.message || error}`);
     }
     if (snapshot) {
       databaseBytes = snapshot;
     } else if (fs.existsSync(databasePath)) {
       databaseBytes = fs.readFileSync(databasePath);
     } else {
-      throw new Error('Orchard Postgres has no Orbit database snapshot yet; upload one before starting the bot');
+      throw new Error('Orchard Postgres has no Asteria database snapshot yet; upload one before starting the bot');
     }
   } else {
     databaseBytes = fs.existsSync(databasePath) ? fs.readFileSync(databasePath) : null;
@@ -331,7 +331,7 @@ export async function createStore(databasePath, options = {}) {
       personal_channel_owner_id TEXT NOT NULL DEFAULT '',
       personal_channel_id TEXT NOT NULL DEFAULT '',
       timezone TEXT NOT NULL DEFAULT 'UTC',
-      bot_display_name TEXT NOT NULL DEFAULT 'Jacob''s Orbit',
+      bot_display_name TEXT NOT NULL DEFAULT 'Jacob''s Asteria',
       -- People who can look at the admin surfaces but cannot change anything.
       fake_admin_ids TEXT NOT NULL DEFAULT '[]',
       -- Target ids the super admin has switched off. Empty means every target
@@ -340,6 +340,11 @@ export async function createStore(databasePath, options = {}) {
       -- JSON map of feature switches: wrapped, feedback, publicProfiles,
       -- joinPrompt, publicLeaderboard.
       feature_flags TEXT NOT NULL DEFAULT '{}',
+      -- Mention AI settings.
+      ai_enabled INTEGER NOT NULL DEFAULT 1,
+      ai_model TEXT NOT NULL DEFAULT 'qwen/qwen4-35b-a3b',
+      ai_access_mode TEXT NOT NULL DEFAULT 'all',
+      ai_allowed_users TEXT NOT NULL DEFAULT '[]',
       daily_question_enabled INTEGER NOT NULL DEFAULT 1,
       daily_question_prompt TEXT NOT NULL DEFAULT '',
       daily_question_include_in_daily_update INTEGER NOT NULL DEFAULT 0,
@@ -770,7 +775,10 @@ export async function createStore(databasePath, options = {}) {
     (column) => column.name,
   );
   if (!existingSettingColumns.includes('bot_display_name')) {
-    bindAndRun(database, "ALTER TABLE app_settings ADD COLUMN bot_display_name TEXT NOT NULL DEFAULT 'Jacob''s Orbit'");
+    bindAndRun(
+      database,
+      "ALTER TABLE app_settings ADD COLUMN bot_display_name TEXT NOT NULL DEFAULT 'Jacob''s Asteria'",
+    );
   }
   if (!existingSettingColumns.includes('fake_admin_ids')) {
     bindAndRun(database, "ALTER TABLE app_settings ADD COLUMN fake_admin_ids TEXT NOT NULL DEFAULT '[]'");
@@ -846,6 +854,18 @@ export async function createStore(databasePath, options = {}) {
   }
   if (!existingSettingColumns.includes('feature_flags')) {
     bindAndRun(database, "ALTER TABLE app_settings ADD COLUMN feature_flags TEXT NOT NULL DEFAULT '{}'");
+  }
+  if (!existingSettingColumns.includes('ai_enabled')) {
+    bindAndRun(database, 'ALTER TABLE app_settings ADD COLUMN ai_enabled INTEGER NOT NULL DEFAULT 1');
+  }
+  if (!existingSettingColumns.includes('ai_model')) {
+    bindAndRun(database, "ALTER TABLE app_settings ADD COLUMN ai_model TEXT NOT NULL DEFAULT 'qwen/qwen4-35b-a3b'");
+  }
+  if (!existingSettingColumns.includes('ai_access_mode')) {
+    bindAndRun(database, "ALTER TABLE app_settings ADD COLUMN ai_access_mode TEXT NOT NULL DEFAULT 'all'");
+  }
+  if (!existingSettingColumns.includes('ai_allowed_users')) {
+    bindAndRun(database, "ALTER TABLE app_settings ADD COLUMN ai_allowed_users TEXT NOT NULL DEFAULT '[]'");
   }
 
   // Added after the first release, so existing databases need them backfilled.
@@ -1252,7 +1272,7 @@ export async function createStore(databasePath, options = {}) {
      */
     getFakeAdminIds() {
       const stored = parseOwnerIds(this.getSettings().fake_admin_ids);
-      const fromEnv = String(process.env.ORBIT_FAKE_ADMINS || '')
+      const fromEnv = String(process.env.ASTERIA_FAKE_ADMINS || process.env.ORBIT_FAKE_ADMINS || '')
         .split(/[,\s]+/)
         .filter((id) => /^[UW][A-Z0-9]+$/.test(id));
       return [...new Set([...stored, ...fromEnv])];
@@ -1265,6 +1285,64 @@ export async function createStore(databasePath, options = {}) {
       });
       persist();
       return clean;
+    },
+
+    getAiSettings() {
+      const row = this.getSettings();
+      const mode = ['all', 'selected', 'none'].includes(row.ai_access_mode) ? row.ai_access_mode : 'all';
+      return {
+        enabled: row.ai_enabled == null ? true : Number(row.ai_enabled) === 1,
+        model: String(row.ai_model || 'qwen/qwen4-35b-a3b').trim() || 'qwen/qwen4-35b-a3b',
+        accessMode: mode,
+        allowedUserIds: parseStringList(row.ai_allowed_users),
+      };
+    },
+
+    setAiSettings(patch = {}) {
+      const current = this.getAiSettings();
+      const enabled = 'enabled' in patch ? Boolean(patch.enabled) : current.enabled;
+      const model =
+        patch.model !== undefined
+          ? String(patch.model || '')
+              .trim()
+              .slice(0, 120) || current.model
+          : current.model;
+      const accessMode =
+        patch.accessMode !== undefined && ['all', 'selected', 'none'].includes(patch.accessMode)
+          ? patch.accessMode
+          : current.accessMode;
+      const allowedUserIds =
+        patch.allowedUserIds !== undefined
+          ? [...new Set((Array.isArray(patch.allowedUserIds) ? patch.allowedUserIds : []).filter(isSlackUserId))]
+          : current.allowedUserIds;
+      bindAndRun(
+        database,
+        `UPDATE app_settings SET
+           ai_enabled = $enabled,
+           ai_model = $model,
+           ai_access_mode = $mode,
+           ai_allowed_users = $allowed
+         WHERE id = 1`,
+        {
+          $enabled: enabled ? 1 : 0,
+          $model: model,
+          $mode: accessMode,
+          $allowed: JSON.stringify(allowedUserIds),
+        },
+      );
+      persist();
+      return this.getAiSettings();
+    },
+
+    isAiAllowed(userId) {
+      const settings = this.getAiSettings();
+      if (!settings.enabled || settings.accessMode === 'none') {
+        return false;
+      }
+      if (settings.accessMode === 'all') {
+        return true;
+      }
+      return settings.allowedUserIds.includes(String(userId || ''));
     },
 
     getFeatureFlags() {
@@ -2049,7 +2127,7 @@ export async function createStore(databasePath, options = {}) {
      * purgeUnverifiedHuddles.
      */
     /** Remove one huddle and everything attached to it. Used when a huddle is
-     * discovered to be in a channel Orbit is not in, or a channel is banned. */
+     * discovered to be in a channel Asteria is not in, or a channel is banned. */
     deleteHuddle(callId) {
       const id = String(callId || '');
       if (!id) {

@@ -6,7 +6,7 @@
  * the first one and a marathon works through the list. Whoever finishes the live
  * target when the huddle ends gets the target points.
  *
- * Everything here is measured from metadata Orbit already has: presence
+ * Everything here is measured from metadata Asteria already has: presence
  * intervals, message counts, message lengths, reaction counts and how recently
  * somebody huddled. No message text is read for scoring and none is stored.
  *
@@ -236,7 +236,7 @@ function seededRandom(seed) {
  * pool itself.
  */
 export function drawTargetShortlist(seedText, pool = TARGETS) {
-  const random = seededRandom(hashString(String(seedText || 'orbit')));
+  const random = seededRandom(hashString(String(seedText || 'asteria')));
   const shuffled = [...pool];
   for (let index = shuffled.length - 1; index > 0; index -= 1) {
     const swap = Math.floor(random() * (index + 1));
@@ -276,7 +276,7 @@ export function liveTarget({
 /**
  * Everything a target can be measured against, per person.
  *
- * Presence comes from the intervals Orbit recorded; messages are aggregates of
+ * Presence comes from the intervals Asteria recorded; messages are aggregates of
  * the thread (counts, lengths, reaction counts, first and last timestamps) and
  * never the text; history comes from the store so "today" and "this week" mean
  * what they say.

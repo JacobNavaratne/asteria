@@ -1,5 +1,5 @@
 /**
- * Orbit Wrapped: the story page.
+ * Asteria Wrapped: the story page.
  *
  * A single server-rendered document with no build step, because the rest of the
  * dashboard works that way and a second toolchain for one page would be a
@@ -156,9 +156,9 @@ function averageSentence(report) {
 function buildCardModel({ report, viewer }) {
   const buddy = report.buddies[0] || null;
   return {
-    name: viewer.name || 'Orbit member',
+    name: viewer.name || 'Asteria member',
     year: report.year,
-    kicker: 'Orbit Wrapped',
+    kicker: 'Asteria Wrapped',
     stats: [
       { label: 'Huddles', value: numberLabel(report.totals.huddles) },
       { label: 'Time in them', value: compactDuration(report.totals.seconds) },
@@ -171,7 +171,7 @@ function buildCardModel({ report, viewer }) {
       },
     ],
     buddy: buddy ? `Most huddles with ${buddy.name}` : '',
-    footer: 'orbit.navaratne.uk/wrapped',
+    footer: 'asteria.navaratne.uk/wrapped',
   };
 }
 
@@ -185,14 +185,14 @@ function renderSlides({ report, viewer }) {
       id: 'empty',
       ms: 12000,
       html: `
-  <p class="kicker anim" style="--i:0">Orbit Wrapped ${escapeHtml(report.year)}</p>
+  <p class="kicker anim" style="--i:0">Asteria Wrapped ${escapeHtml(report.year)}</p>
   <h1 class="headline anim" style="--i:1">Nothing to<br>wrap. Yet.</h1>
-  <p class="lede anim" style="--i:2">Orbit has no finished huddle with you in it for ${escapeHtml(String(report.year))}. Join one and this page fills itself in.</p>
+  <p class="lede anim" style="--i:2">Asteria has no finished huddle with you in it for ${escapeHtml(String(report.year))}. Join one and this page fills itself in.</p>
   <div class="spacer"></div>
   <div class="cta-row anim" style="--i:3">
-    <a class="cta primary" href="/dashboard">Back to Orbit</a>
+    <a class="cta primary" href="/dashboard">Back to Asteria</a>
   </div>
-  <p class="fine anim" style="--i:4">Huddles count once they end and Orbit knows which channel they were in.</p>`,
+  <p class="fine anim" style="--i:4">Huddles count once they end and Asteria knows which channel they were in.</p>`,
     });
     return slides;
   }
@@ -203,7 +203,7 @@ function renderSlides({ report, viewer }) {
     ms: 6500,
     html: `
   <div class="rings" aria-hidden="true"></div>
-  <p class="kicker anim" style="--i:0">Orbit Wrapped</p>
+  <p class="kicker anim" style="--i:0">Asteria Wrapped</p>
   <h1 class="cover-name anim" style="--i:1;--n:${String(viewer.name || 'You').length}">${escapeHtml(viewer.name || 'You')}</h1>
   <p class="cover-sub anim" style="--i:2">${escapeHtml(String(report.year))} · your year in huddles</p>
   <div class="spacer"></div>
@@ -240,7 +240,7 @@ function renderSlides({ report, viewer }) {
     <div class="fact"><span class="fk">First huddle</span><span class="fv">${escapeHtml(shortDate(report.firstHuddle?.at, report.timezone))}</span></div>
     <div class="fact"><span class="fk">Last huddle</span><span class="fv">${escapeHtml(shortDate(report.lastHuddle?.at, report.timezone))}</span></div>
   </div>
-  <p class="fine anim" style="--i:4">Only the time Orbit can prove you were in the room.</p>`,
+  <p class="fine anim" style="--i:4">Only the time Asteria can prove you were in the room.</p>`,
   });
 
   // 3. Huddles attended
@@ -879,7 +879,7 @@ const SCRIPT = `
 
   const pauseBtn = frame.querySelector('[data-act="pause"]');
   const muteBtn = frame.querySelector('[data-act="mute"]');
-  const muted = () => { try { return localStorage.getItem('orbit-wrapped-muted') === '1'; } catch { return false; } };
+  const muted = () => { try { return localStorage.getItem('asteria-wrapped-muted') === '1'; } catch { return false; } };
 
   function syncPause() {
     if (!pauseBtn) return;
@@ -921,7 +921,7 @@ const SCRIPT = `
     const level = 0.26;
 
     function save() {
-      try { localStorage.setItem('orbit-wrapped-muted', isMuted ? '1' : '0'); } catch {}
+      try { localStorage.setItem('asteria-wrapped-muted', isMuted ? '1' : '0'); } catch {}
     }
 
     function paint() {
@@ -1147,7 +1147,7 @@ const SCRIPT = `
     ctx.fillStyle = ink;
     ctx.font = '800 26px Archivo, sans-serif';
     ctx.letterSpacing = '7px';
-    ctx.fillText('ORBIT WRAPPED', 142, 127);
+    ctx.fillText('ASTERIA WRAPPED', 142, 127);
     ctx.letterSpacing = '0px';
     ctx.fillStyle = dim;
     ctx.font = '700 26px Archivo, sans-serif';
@@ -1212,9 +1212,9 @@ const SCRIPT = `
     ctx.stroke();
     ctx.fillStyle = dim;
     ctx.font = '600 26px Archivo, sans-serif';
-    ctx.fillText(card.footer || 'orbit.navaratne.uk/wrapped', 100, 1710);
+    ctx.fillText(card.footer || 'asteria.navaratne.uk/wrapped', 100, 1710);
     ctx.textAlign = 'right';
-    ctx.fillText('made with Orbit', W - 100, 1710);
+    ctx.fillText('made with Asteria', W - 100, 1710);
     ctx.textAlign = 'left';
 
     return canvas;
@@ -1231,7 +1231,7 @@ const SCRIPT = `
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
-        link.download = 'orbit-wrapped-' + (card.year || '') + '.png';
+        link.download = 'asteria-wrapped-' + (card.year || '') + '.png';
         document.body.appendChild(link);
         link.click();
         link.remove();
@@ -1346,7 +1346,7 @@ ${slide.html}
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow,noarchive">
 <meta name="color-scheme" content="dark">
-<title>${escapeHtml(viewer.name || 'Your')} · Orbit Wrapped ${escapeHtml(String(report.year))}</title>
+<title>${escapeHtml(viewer.name || 'Your')} · Asteria Wrapped ${escapeHtml(String(report.year))}</title>
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
 <style>${STYLES}</style>
 </head>
@@ -1362,7 +1362,7 @@ ${body}
     <button class="edge next" type="button" data-nav="1"><span>Next slide</span></button>
   </main>
   <div class="hints">
-    <span><b>Orbit Wrapped</b> · ${escapeHtml(String(report.year))} · <a href="https://hugs.gideon.zip/" target="_blank" rel="noopener" style="color:inherit">design base</a></span>
+    <span><b>Asteria Wrapped</b> · ${escapeHtml(String(report.year))} · <a href="https://hugs.gideon.zip/" target="_blank" rel="noopener" style="color:inherit">design base</a></span>
     <span class="keys"><span>← →</span><span>Space pause</span><span>M mute</span></span>
   </div>
 </div>

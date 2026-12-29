@@ -33,7 +33,7 @@ const SAMPLE_INTERVAL_MS = 30 * 1000;
 // A rate limited `conversations.list` used to make an event look like it came
 // from a channel the bot is not in, and that event was then dropped forever.
 const MEMBERSHIP_RETRY_MS = 500;
-// The startup catch-up scans recent history for huddles that began while Orbit
+// The startup catch-up scans recent history for huddles that began while Asteria
 // was not listening. Bounded in both channels and rate, since it is best effort.
 const BACKFILL_CHANNEL_LIMIT = 25;
 const BACKFILL_CHANNEL_SPACING_MS = 250;
@@ -128,7 +128,7 @@ function buildSillyReply(huddle) {
 }
 
 /**
- * Wire Orbit into Slack huddles. Presence comes from the workspace-wide
+ * Wire Asteria into Slack huddles. Presence comes from the workspace-wide
  * `user_huddle_changed` event; room metadata (channel, starter, timestamps,
  * thread) comes from `huddle_thread` messages. When a huddle ends the starter
  * is DMed for an optional huddle review.
@@ -140,6 +140,7 @@ export function createHuddleTracker({
   logger,
   ownerId = '',
   botChannels,
+  aiService = null,
   baseUrl = '',
   // Scanning recent history at boot costs one `conversations.history` call per
   // channel, so it is opted into by the process that owns the socket rather
@@ -263,11 +264,11 @@ export function createHuddleTracker({
    * the default behaviour: tracking on, auto replies on, anyone can trigger.
    */
   /**
-   * Is this channel one Orbit is actually in?
+   * Is this channel one Asteria is actually in?
    *
    * Hard invariant: a huddle in any other channel does not exist as far as the
    * bot is concerned. It is never stored, never scored, never reviewed, never
-   * linked, never repaired and never shown. Orbit only ever looks at the
+   * linked, never repaired and never shown. Asteria only ever looks at the
    * channels it is a member of.
    *
    * Membership is cached briefly because this sits on the hot path of every
@@ -502,7 +503,7 @@ export function createHuddleTracker({
       return;
     }
     if (membership === 'no' || channelRules(existing.channel_id || '').banned) {
-      // Orbit ignores huddles that happen in channels it is not in, and
+      // Asteria ignores huddles that happen in channels it is not in, and
       // channels the super admin has banned the bot from. Delete the row so it
       // cannot leak into stats, pages or the leaderboard later.
       store.recordTriggerLog({
@@ -617,7 +618,7 @@ export function createHuddleTracker({
     }
     // The huddle's target: whoever completed the target that was live when the
     // huddle ended gets the target points. Metrics come from the intervals,
-    // message aggregates and history Orbit already stored; no message text is
+    // message aggregates and history Asteria already stored; no message text is
     // read for this. Only people actually in the huddle can win it.
     const inHuddle = new Set(
       attendance.participants
@@ -970,7 +971,7 @@ export function createHuddleTracker({
     }
     const channelId = message.channel || room.channels?.[0] || '';
     // The invariant, enforced at the only point that can know the channel: a
-    // huddle in a channel Orbit is not in is not recorded, scored, reviewed,
+    // huddle in a channel Asteria is not in is not recorded, scored, reviewed,
     // linked, repaired or shown anywhere. It is dropped on the floor.
     if (!(await isBotChannel(channelId))) {
       return;
@@ -1003,7 +1004,7 @@ export function createHuddleTracker({
       // timestamp is when we last heard anything, not the moment we wrote.
       lastSeenAt: slackTsToEpochSeconds(message.ts) || (endedAt ?? 0),
     });
-    // Draw the huddle's target once, when Orbit first sees the huddle. Stored
+    // Draw the huddle's target once, when Asteria first sees the huddle. Stored
     // here so the thread page and the end-of-huddle award agree even if the
     // super admin changes the enabled pool later.
     if (!store.getHuddleTarget?.(room.id)?.targetId) {
@@ -1198,7 +1199,7 @@ export function createHuddleTracker({
   }
 
   /**
-   * Scan recent history for huddles that began while Orbit was not listening.
+   * Scan recent history for huddles that began while Asteria was not listening.
    *
    * Nothing announces a huddle that starts during a deploy, so the only trace
    * used to be a presence event that cannot even be filed until it knows the
@@ -1304,6 +1305,189 @@ export function createHuddleTracker({
     return { text: lines.join('\n') };
   }
 
+  async function addMessageReaction(replyClient, channelId, timestamp, names) {
+    if (!replyClient?.reactions?.add || !timestamp) return '';
+    for (const name of names) {
+      try {
+        await replyClient.reactions.add({ channel: channelId, timestamp, name });
+        return name;
+      } catch (error) {
+        if (error?.data?.error === 'already_reacted') return name;
+      }
+    }
+    return '';
+  }
+
+  async function removeMessageReaction(replyClient, channelId, timestamp, name) {
+    if (!replyClient?.reactions?.remove || !timestamp || !name) return;
+    try {
+      await replyClient.reactions.remove({ channel: channelId, timestamp, name });
+    } catch {
+      // The reaction may already be gone.
+    }
+  }
+
+  async function postEphemeralReply(replyClient, { channelId, userId, threadTs, text }) {
+    if (!replyClient?.chat?.postEphemeral) return false;
+    const payload = { channel: channelId, user: userId, text };
+    try {
+      await replyClient.chat.postEphemeral({ ...payload, ...(threadTs ? { thread_ts: threadTs } : {}) });
+      return true;
+    } catch {
+      try {
+        await replyClient.chat.postEphemeral(payload);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  }
+
+  async function buildAiMentionContext({ userId, channelId, huddle }) {
+    const now = nowEpochSeconds();
+    const topRows = store.listHuddleLeaderboard(5);
+    const channelTopRows = channelId ? store.listHuddleLeaderboard(5, [channelId]) : [];
+    const nameIds = [
+      ...new Set([userId, ...topRows.map((r) => r.user_id), ...channelTopRows.map((r) => r.user_id)].filter(Boolean)),
+    ];
+    const names = await resolveDisplayNames(client, nameIds).catch(() => ({}));
+    const channelRow = store.getHuddleChannel(channelId);
+    const tracked = store.listTrackedHuddleChannels().find((row) => row.channel_id === channelId);
+    const channelName = channelRow?.name || tracked?.name || '';
+    const userEntry = store.getHuddleLeaderboardEntry(userId);
+    const userHuddles = store.listUserHuddles ? store.listUserHuddles(userId, { limit: 200 }) : [];
+    const totalSeconds = userHuddles.reduce((sum, entry) => sum + (Number(entry.seconds) || 0), 0);
+    const channelNameFor = (id) => {
+      const row = store.getHuddleChannel(id);
+      const trackedRow = store.listTrackedHuddleChannels().find((entry) => entry.channel_id === id);
+      return row?.name || trackedRow?.name || 'unknown channel';
+    };
+    const target = huddle?.call_id ? store.getHuddleTarget?.(huddle.call_id) : null;
+    const awards = huddle?.call_id ? store.listHuddleAwards(huddle.call_id) : [];
+    const activeHuddles = store
+      .listActiveHuddles()
+      .slice(0, 8)
+      .map((entry) => {
+        const startedAt = Number(entry.started_at) || now;
+        const targetRow = store.getHuddleTarget?.(entry.call_id);
+        return {
+          channel: channelNameFor(entry.channel_id),
+          minutes: Math.max(0, Math.round((now - startedAt) / 60)),
+          people: store.listHuddleMembers(entry.call_id).length,
+          target: targetRow?.label || '',
+        };
+      });
+    return {
+      bot: 'Asteria',
+      workspace: 'Slack',
+      user: {
+        name: names[userId] || '',
+        points: Number(userEntry.points) || 0,
+        rank: userEntry.rank || null,
+        huddles: userHuddles.length,
+        hoursInHuddles: Math.round((totalSeconds / 3600) * 10) / 10,
+      },
+      channel: channelName
+        ? {
+            name: channelName,
+            top: channelTopRows.map((row, index) => ({
+              rank: index + 1,
+              name: names[row.user_id] || 'someone',
+              points: Number(row.points) || 0,
+            })),
+          }
+        : null,
+      leaderboardTop: topRows.map((row, index) => ({
+        rank: index + 1,
+        name: names[row.user_id] || 'someone',
+        points: Number(row.points) || 0,
+      })),
+      activeHuddles,
+      totalHuddles: store.listHuddles().length,
+      huddle: huddle
+        ? {
+            status: huddle.status || 'active',
+            channel: channelNameFor(huddle.channel_id),
+            minutes: huddle.started_at
+              ? Math.max(0, Math.round(((Number(huddle.ended_at) || now) - Number(huddle.started_at)) / 60))
+              : 0,
+            people: store.listHuddleMembers(huddle.call_id).length,
+            pointsAwarded: awards.reduce((sum, award) => sum + (Number(award.points) || 0), 0),
+            startedBy: names[huddle.created_by] || '',
+            target: target?.label
+              ? {
+                  label: target.label,
+                  blurb: target.blurb || '',
+                  winners: Array.isArray(target.winners) ? target.winners.length : 0,
+                }
+              : null,
+          }
+        : null,
+    };
+  }
+
+  async function handleAiMention({ message, channelId, replyClient, huddle }) {
+    if (!aiService || !store.getAiSettings) return false;
+    const userId = String(message?.user || '');
+    if (!userId || message?.bot_id || message?.subtype) return false;
+    const settings = store.getAiSettings();
+    if (!settings?.enabled) return false;
+    const allowed = store.isAiAllowed
+      ? store.isAiAllowed(userId)
+      : settings.accessMode === 'all' || settings.allowedUserIds?.includes(userId);
+    if (!allowed) return false;
+    const channel = message.channel ?? channelId;
+    const timestamp = message.ts || '';
+    const threadTs = message.thread_ts || '';
+    const text =
+      String(message.text || '')
+        .replace(/<@[A-Z0-9]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim() || 'say hi';
+    await addMessageReaction(replyClient, channel, timestamp, ['eyes']);
+    try {
+      const context = await buildAiMentionContext({ userId, channelId, huddle });
+      const reply = await aiService.generateMentionReply({
+        text,
+        context,
+        modelOverride: settings.model,
+      });
+      if (!reply) throw new Error('empty AI reply');
+      await removeMessageReaction(replyClient, channel, timestamp, 'eyes');
+      await addMessageReaction(replyClient, channel, timestamp, ['ms-green-tick', 'white_check_mark']);
+      await postEphemeralReply(replyClient, { channelId: channel, userId, threadTs, text: reply });
+      store.recordTriggerLog({
+        userId,
+        action: 'ai_mention',
+        detail: settings.model,
+        channelId,
+      });
+      return true;
+    } catch (error) {
+      logger.warn?.('AI mention reply failed', error?.message || error);
+      await removeMessageReaction(replyClient, channel, timestamp, 'eyes');
+      await addMessageReaction(replyClient, channel, timestamp, [
+        'ms-red-cross',
+        'ms-red-x',
+        'x',
+        'heavy_multiplication_x',
+      ]);
+      await postEphemeralReply(replyClient, {
+        channelId: channel,
+        userId,
+        threadTs,
+        text: 'my brain glitched for a second. try asking me again?',
+      });
+      store.recordTriggerLog({
+        userId,
+        action: 'ai_mention_failed',
+        detail: String(error?.message || error).slice(0, 160),
+        channelId,
+      });
+      return true;
+    }
+  }
+
   async function handleHuddleMention({ message, channel, client: eventClient }) {
     const threadTs = message?.thread_ts ?? '';
     const botUserId = await getBotUserId();
@@ -1387,6 +1571,9 @@ export function createHuddleTracker({
         channelId,
       });
       await postReply(buildCondensedHuddleStats(huddle));
+      return;
+    }
+    if (await handleAiMention({ message, channelId, replyClient, huddle })) {
       return;
     }
     if (huddle?.status === 'active') {

@@ -34,7 +34,7 @@ export async function buildOrchardStats({ startedAt = Date.now(), requestCount =
     memBytes = process.memoryUsage().rss;
   }
   if (!memMax) {
-    memMax = Number(process.env.ORBIT_MEMORY_LIMIT_BYTES) || 768 * 1024 * 1024;
+    memMax = Number(process.env.ASTERIA_MEMORY_LIMIT_BYTES || process.env.ORBIT_MEMORY_LIMIT_BYTES) || 768 * 1024 * 1024;
   }
 
   let cpuPct = 0;
@@ -69,8 +69,8 @@ export async function buildOrchardStats({ startedAt = Date.now(), requestCount =
   const dbBytes = Number(database?.sizeBytes) || 0;
   return {
     status: 'Running',
-    deployment: process.env.ORCHARD_DEPLOYMENT_NAME || 'orbit',
-    buildTag: process.env.ORBIT_BUILD_TAG || process.env.BUILD_TAG || 'orchard',
+    deployment: process.env.ORCHARD_DEPLOYMENT_NAME || 'asteria',
+    buildTag: process.env.ASTERIA_BUILD_TAG || process.env.ORBIT_BUILD_TAG || process.env.BUILD_TAG || 'orchard',
     pod: os.hostname(),
     node: process.version,
     uptimeSeconds: Math.floor((Date.now() - startedAt) / 1000),
@@ -79,7 +79,7 @@ export async function buildOrchardStats({ startedAt = Date.now(), requestCount =
     memoryPct: Math.round((memBytes / memMax) * 100),
     cpuPct: Math.round(cpuPct * 10) / 10,
     cpuMilli,
-    cpuRequestMilli: Number(process.env.ORBIT_CPU_REQUEST_MILLI) || 500,
+    cpuRequestMilli: Number(process.env.ASTERIA_CPU_REQUEST_MILLI || process.env.ORBIT_CPU_REQUEST_MILLI) || 500,
     dbConnected: Boolean(database),
     dbSizeMB: dbBytes ? Math.round((dbBytes / 1048576) * 10) / 10 : 0,
     dbLatencyMs: Number(database?.latencyMs) || 0,

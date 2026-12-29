@@ -1,5 +1,5 @@
 /**
- * The public side of Orbit.
+ * The public side of Asteria.
  *
  * The leaderboard and aggregate totals cover every tracked channel the bot is
  * in (the same board signed-in people see), subject to each person's opt-out,
@@ -57,7 +57,7 @@ export async function buildPublicData({ store, botChannels, cachet, page = 1, pa
   const profiles = cachet && lookupIds.length > 0 ? await cachet.list(lookupIds).catch(() => ({})) : {};
   const displayName = (userId) => {
     const profile = profiles[userId] || {};
-    return profile.displayName || profile.realName || userById.get(userId)?.display_name || 'Orbit member';
+    return profile.displayName || profile.realName || userById.get(userId)?.display_name || 'Asteria member';
   };
   const isBot = (userId, name) =>
     blocked.has(userId) || Boolean(userById.get(userId)?.is_bot) || /\[bot\]$/i.test(String(name || ''));

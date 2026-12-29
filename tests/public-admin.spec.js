@@ -191,7 +191,7 @@ describe('admin Orchard stats', () => {
       assert.equal(res.status, 200);
       const data = await res.json();
       assert.equal(data.orchard.status, 'Running');
-      assert.equal(data.orchard.deployment, 'orbit');
+      assert.equal(data.orchard.deployment, 'asteria');
       assert.equal(typeof data.orchard.memoryMB, 'number');
       assert.equal(typeof data.orchard.memoryLimitMB, 'number');
       assert.equal(typeof data.orchard.requestsSinceStart, 'number');

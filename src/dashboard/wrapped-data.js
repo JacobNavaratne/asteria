@@ -1,5 +1,5 @@
 /**
- * Orbit Wrapped, the numbers half.
+ * Asteria Wrapped, the numbers half.
  *
  * This module is deliberately a pure function of rows: no database, no network,
  * no clock of its own. That makes the story testable from a fixture, and it
@@ -9,7 +9,7 @@
  * The one thing it does need from outside is time. Wall clock statistics are
  * binned in a named zone, because "you huddle at 10pm" is only true somewhere,
  * and a server has no idea where a person is sitting. The zone the bot schedules
- * its own jobs in is the only honest answer Orbit has, and the page says so.
+ * its own jobs in is the only honest answer Asteria has, and the page says so.
  */
 
 import { DateTime } from 'luxon';

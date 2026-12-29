@@ -241,7 +241,7 @@ export function renderHuddlePage(view) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive">
-<title>Huddle ${escapeHtml(huddle.call_id)} · Jacob's Orbit</title>
+<title>Huddle ${escapeHtml(huddle.call_id)} · Asteria</title>
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
 ${THEME_BOOT}
 <style>${FONT_FACES}${TOKENS}${BASE}${STYLES}</style>
@@ -250,14 +250,14 @@ ${THEME_BOOT}
 <header class="topbar">
   <a class="brand" href="/">
     <span class="mark">${ORBIT_MARK_SVG}</span>
-    <span class="brand-text">Jacob's Orbit<em>huddle</em></span>
+    <span class="brand-text">Asteria<em>huddle</em></span>
   </a>
   <span class="credit">${CREDIT_LINE}</span>
 </header>
 
 <main>
   <section class="stage">
-  <p class="kicker">orbit · huddle</p>
+  <p class="kicker">asteria · huddle</p>
   <h1>${escapeHtml(channelLabel)}<span class="status ${isLive ? 'live' : 'ended'}"><i></i>${isLive ? 'live now' : 'ended'}</span></h1>
   <p class="sub">Started ${escapeHtml(startedLabel)}${
     endedLabel ? ` · ended ${escapeHtml(endedLabel)}` : ''
@@ -265,7 +265,7 @@ ${THEME_BOOT}
 
   ${
     reconstructed
-      ? `<p class="note">This breakdown was rebuilt from the attendance Orbit recorded at the time. The longest
+      ? `<p class="note">This breakdown was rebuilt from the attendance Asteria recorded at the time. The longest
          and shortest message awards were never stored, so they are not included here. New huddles record every
          reason.</p>`
       : ''
@@ -273,7 +273,7 @@ ${THEME_BOOT}
   ${
     attendancePartial
       ? `<p class="note">Some attendance could not be proven. Slack dropped a few join and leave events during
-         this huddle, so the times below are the stretches Orbit can demonstrate and may undercount. Points are
+         this huddle, so the times below are the stretches Asteria can demonstrate and may undercount. Points are
          awarded on that same basis.</p>`
       : ''
   }
@@ -286,7 +286,7 @@ ${THEME_BOOT}
   }
   ${
     totalPoints === 0
-      ? `<p class="note">No points were awarded for this huddle. Orbit only awards points for huddles it can
+      ? `<p class="note">No points were awarded for this huddle. Asteria only awards points for huddles it can
          prove it was inside, and this one has no channel it was in.</p>`
       : ''
   }
@@ -315,8 +315,8 @@ ${rows}
       : '<div class="empty">Nobody was recorded in this huddle.</div>'
   }
 
-  <p class="foot">This page is only visible to Orbit's owner and to people who were in this huddle. It is not
-  listed anywhere. Huddle data is Orbit's own; where a channel is private, the numbers here are only ever shown
+  <p class="foot">This page is only visible to Asteria's owner and to people who were in this huddle. It is not
+  listed anywhere. Huddle data is Asteria's own; where a channel is private, the numbers here are only ever shown
   here.<br>${CREDIT_LINE}</p>
 </main>
 ${

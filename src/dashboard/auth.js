@@ -71,10 +71,16 @@ export function createDashboardAuth({
    * https://auth.hackclub.com with the redirect URI
    * `${publicUrl}/auth/hackclub/callback` and the scopes openid, profile and
    * slack_id. Hack Club Auth returns a Slack member id claim, which is the key
-   * Orbit uses to match somebody to their huddles.
+   * Asteria uses to match somebody to their huddles.
    */
+  function hackclubRedirectUri(req) {
+    const configured = String(process.env.HACKCLUB_AUTH_REDIRECT_URI || '').trim();
+    if (configured) return configured;
+    return `${publicUrl(req)}/auth/hackclub/callback`;
+  }
+
   function hackclubAuthorizeUrl(req, state, nonce) {
-    const redirectUri = `${publicUrl(req)}/auth/hackclub/callback`;
+    const redirectUri = hackclubRedirectUri(req);
     const params = new URLSearchParams({
       client_id: hackclubClientId,
       redirect_uri: redirectUri,
@@ -190,7 +196,7 @@ export function createDashboardAuth({
   }
 
   async function exchangeHackclubCode(req, code, expectedNonce) {
-    const redirectUri = `${publicUrl(req)}/auth/hackclub/callback`;
+    const redirectUri = hackclubRedirectUri(req);
     const body = await postToken({
       client_id: hackclubClientId,
       client_secret: hackclubClientSecret,
@@ -263,7 +269,7 @@ export function createDashboardAuth({
         )
       ) {
         throw new UserFacingError(
-          'I could not open a DM with you on Slack. Open Slack, start a chat with the Orbit bot and send anything, then try this again.',
+          'I could not open a DM with you on Slack. Open Slack, start a chat with the Asteria bot and send anything, then try this again.',
         );
       }
       throw error;
@@ -271,13 +277,13 @@ export function createDashboardAuth({
     try {
       await client.chat.postMessage({
         channel: channelId,
-        text: `Your Orbit sign-in code is *${code}*. It expires in 10 minutes. If this wasn't you, ignore this message.`,
+        text: `Your Asteria sign-in code is *${code}*. It expires in 10 minutes. If this wasn't you, ignore this message.`,
       });
     } catch (error) {
       codes.delete(slackUserId);
       if (/^(channel_not_found|not_in_channel|channel_not_found)$/.test(error?.data?.error || '')) {
         throw new UserFacingError(
-          'Your DM went through but I could not post to it. Check that the Orbit bot is not blocked.',
+          'Your DM went through but I could not post to it. Check that the Asteria bot is not blocked.',
         );
       }
       throw error;
@@ -323,7 +329,7 @@ export function createDashboardAuth({
       throw new UserFacingError('That does not look like a Slack member ID.');
     }
     if (typeof store.isDashboardUserBlocked === 'function' && store.isDashboardUserBlocked(slackUserId)) {
-      throw new UserFacingError('That account cannot sign in to Orbit right now.', 403);
+      throw new UserFacingError('That account cannot sign in to Asteria right now.', 403);
     }
     const token = randomToken(24);
     const expiresAt = Math.floor(Date.now() / 1000) + Math.floor(CODE_TTL_MS / 1000);
@@ -336,7 +342,7 @@ export function createDashboardAuth({
     // in a Slack DM, which Slack will not turn into a clickable URL that works.
     const origin =
       String(siteBaseUrl || '').replace(/\/+$/, '') ||
-      String(process.env.PUBLIC_URL || process.env.ASTERIA_PUBLIC_URL || 'https://orbit.navaratne.uk').replace(
+      String(process.env.ASTERIA_PUBLIC_URL || process.env.PUBLIC_URL || 'https://asteria.navaratne.uk').replace(
         /\/+$/,
         '',
       );
@@ -383,7 +389,7 @@ export function createDashboardAuth({
     slackUsername = '',
   }) {
     if (typeof store.isDashboardUserBlocked === 'function' && store.isDashboardUserBlocked(slackUserId)) {
-      throw new UserFacingError('That account cannot sign in to Orbit right now.', 403);
+      throw new UserFacingError('That account cannot sign in to Asteria right now.', 403);
     }
     const token = randomToken();
     store.createDashboardSession({ token, slackUserId, role: permissions?.role || 'user' });

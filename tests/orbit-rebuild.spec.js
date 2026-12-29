@@ -858,3 +858,196 @@ describe('admin points panel and feature toggles', () => {
     }
   });
 });
+
+
+describe('AI mention replies', () => {
+  it('exposes AI settings in admin, validates access and blocks fake admins', async () => {
+    const harness = await createHarness({
+      seedStore(store) {
+        store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
+      },
+    });
+    try {
+      const owner = harness.cookieFor('UOWNER');
+      const initial = await (await get(harness, '/api/admin/ai', owner)).json();
+      assert.equal(initial.settings.enabled, true);
+      assert.equal(initial.settings.model, 'qwen/qwen4-35b-a3b');
+      assert(initial.models.some((model) => model.id === 'qwen/qwen4-35b-a3b'));
+
+      harness.store.setFakeAdminIds(['UFAKEADM1']);
+      const fake = harness.cookieFor('UFAKEADM1');
+      const sike = await post(harness, '/api/admin/ai', { enabled: false }, fake);
+      assert.equal((await sike.json()).sike, true);
+
+      const saved = await post(
+        harness,
+        '/api/admin/ai',
+        {
+          enabled: true,
+          model: 'mistralai/mistral-5-flash',
+          accessMode: 'selected',
+          allowedUserIds: ['UUSER0001'],
+        },
+        owner,
+      );
+      assert.equal(saved.status, 200);
+      const settings = (await saved.json()).settings;
+      assert.equal(settings.model, 'mistralai/mistral-5-flash');
+      assert.equal(settings.accessMode, 'selected');
+      assert.deepEqual(settings.allowedUserIds, ['UUSER0001']);
+      assert.equal(harness.store.isAiAllowed('UUSER0001'), true);
+      assert.equal(harness.store.isAiAllowed('UUSER0002'), false);
+
+      const adminHtml = await (await get(harness, '/admin', owner)).text();
+      assert(adminHtml.includes('data-admin-tab="ai"'));
+      assert(adminHtml.includes('id="ai-model"'));
+      assert(adminHtml.includes('id="ai-access-mode"'));
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  function aiClient() {
+    return {
+      auth: { test: mock.fn(async () => ({ user_id: 'UBOT' })) },
+      users: { info: mock.fn(async ({ user }) => ({ user: { id: user, profile: { display_name: `name-${user}` } } })) },
+      chat: {
+        postMessage: mock.fn(async () => ({ ts: '9.9' })),
+        postEphemeral: mock.fn(async () => ({ ok: true })),
+        update: mock.fn(async () => ({ ts: '9.9' })),
+      },
+      reactions: {
+        add: mock.fn(async () => ({ ok: true })),
+        remove: mock.fn(async () => ({ ok: true })),
+      },
+      conversations: {
+        open: mock.fn(async () => ({ channel: { id: 'D1' } })),
+        replies: mock.fn(async () => ({ messages: [] })),
+      },
+    };
+  }
+
+  function makeTrackerHandler(harness, client, aiService) {
+    const handlers = {};
+    const app = {
+      event: (name, handler) => { handlers[`event:${name}`] = handler; },
+      message: (handler) => { handlers.message = handler; },
+      action: (id, handler) => { handlers[`action:${id}`] = handler; },
+      error: mock.fn(),
+    };
+    const tracker = createHuddleTracker({
+      app,
+      store: harness.store,
+      client,
+      logger: { error: mock.fn(), info: mock.fn(), warn: mock.fn() },
+      ownerId: 'UOWNER',
+      botChannels: { list: mock.fn(async () => ['Cpub']) },
+      aiService,
+      baseUrl: 'https://asteria.test',
+    });
+    return { handlers, tracker };
+  }
+
+  async function waitFor(predicate) {
+    for (let i = 0; i < 50; i += 1) {
+      if (predicate()) return true;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    return false;
+  }
+
+  it('reacts with eyes then green tick, asks AI with stats, and replies ephemerally', async () => {
+    const harness = await createHarness({
+      seedStore(store) {
+        store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
+        store.upsertHuddleChannel({ channelId: 'Cpub', name: 'lounge', ownerIds: ['UOWNER'], isPrivate: false, autoReplies: true });
+        store.awardHuddlePoints('UUSER0001', 30, 'Cpub');
+        store.setAiSettings({ enabled: true, model: 'qwen/qwen4-35b-a3b', accessMode: 'all' });
+      },
+    });
+    try {
+      const client = aiClient();
+      const seen = [];
+      const aiService = {
+        generateMentionReply: mock.fn(async (args) => {
+          seen.push(args);
+          return 'huddles are looking good today';
+        }),
+      };
+      const { handlers, tracker } = makeTrackerHandler(harness, client, aiService);
+      try {
+        await handlers.message({
+          message: { channel: 'Cpub', user: 'UUSER0001', text: '<@UBOT> how am I doing?', ts: '100.1' },
+        });
+        assert.equal(await waitFor(() => client.chat.postEphemeral.mock.callCount() > 0), true);
+        const reacted = client.reactions.add.mock.calls.map((call) => call.arguments[0].name);
+        assert.deepEqual(reacted.slice(0, 1), ['eyes']);
+        assert(reacted.includes('ms-green-tick'));
+        assert.equal(client.reactions.remove.mock.callCount() >= 1, true);
+        assert.equal(client.chat.postMessage.mock.callCount(), 0, 'no channel message, only ephemeral');
+        const eph = client.chat.postEphemeral.mock.calls[0].arguments[0];
+        assert.equal(eph.user, 'UUSER0001');
+        assert.equal(eph.text, 'huddles are looking good today');
+        assert.equal(aiService.generateMentionReply.mock.callCount(), 1);
+        assert.equal(seen[0].modelOverride, 'qwen/qwen4-35b-a3b');
+        assert.equal(seen[0].context.user.points, 30);
+        assert.equal(seen[0].context.channel.name, 'lounge');
+        assert.match(seen[0].text, /how am I doing/);
+      } finally {
+        tracker.stop();
+      }
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  it('reacts with the cross and apologises when the model fails', async () => {
+    const harness = await createHarness({
+      seedStore(store) {
+        store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
+        store.upsertHuddleChannel({ channelId: 'Cpub', name: 'lounge', ownerIds: ['UOWNER'], isPrivate: false, autoReplies: true });
+        store.setAiSettings({ enabled: true, model: 'qwen/qwen4-35b-a3b', accessMode: 'all' });
+      },
+    });
+    try {
+      const client = aiClient();
+      const aiService = { generateMentionReply: mock.fn(async () => { throw new Error('model exploded'); }) };
+      const { handlers, tracker } = makeTrackerHandler(harness, client, aiService);
+      try {
+        await handlers.message({ message: { channel: 'Cpub', user: 'UUSER0001', text: '<@UBOT> hello', ts: '100.2' } });
+        assert.equal(await waitFor(() => client.chat.postEphemeral.mock.callCount() > 0), true);
+        const reacted = client.reactions.add.mock.calls.map((call) => call.arguments[0].name);
+        assert(reacted.includes('ms-red-cross'));
+        assert.match(client.chat.postEphemeral.mock.calls[0].arguments[0].text, /glitched/);
+      } finally {
+        tracker.stop();
+      }
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  it('respects the selected-people access list', async () => {
+    const harness = await createHarness({
+      seedStore(store) {
+        store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
+        store.upsertHuddleChannel({ channelId: 'Cpub', name: 'lounge', ownerIds: ['UOWNER'], isPrivate: false, autoReplies: true });
+        store.setAiSettings({ enabled: true, accessMode: 'selected', allowedUserIds: ['UUSER0002'] });
+      },
+    });
+    try {
+      const client = aiClient();
+      const aiService = { generateMentionReply: mock.fn(async () => 'should not happen') };
+      const { handlers, tracker } = makeTrackerHandler(harness, client, aiService);
+      try {
+        await handlers.message({ message: { channel: 'Cpub', user: 'UUSER0001', text: '<@UBOT> hi', ts: '100.3' } });
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        assert.equal(aiService.generateMentionReply.mock.callCount(), 0);
+      } finally {
+        tracker.stop();
+      }
+    } finally {
+      await harness.stop();
+    }
+  });
+});

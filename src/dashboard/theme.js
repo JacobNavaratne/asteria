@@ -1,5 +1,5 @@
 /**
- * The Orbit design system.
+ * The Asteria design system.
  *
  * One place for the Gruvbox Dark palette and the shared chrome, because the
  * dashboard and the huddle page each embed their own stylesheet and used to
@@ -97,7 +97,7 @@ export const THEME_TOKENS = `:root{color-scheme:dark;
 }`;
 
 /**
- * The Orbit mark: a planet with a tilted orbital path and one moon. Clean
+ * The Asteria mark: a planet with a tilted orbital path and one moon. Clean
  * geometry, no gradients, inherits the accent of whatever it sits in.
  */
 export const ORBIT_MARK_SVG = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.1"/><ellipse cx="12" cy="12" rx="10" ry="4.3" transform="rotate(-24 12 12)"/><circle cx="20.1" cy="7.6" r="1.4" fill="currentColor" stroke="none"/></svg>`;

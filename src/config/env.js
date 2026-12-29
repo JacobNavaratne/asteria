@@ -30,9 +30,9 @@ export function loadEnvironment() {
     // Where the dashboard lives, used to build sign in links the bot DMs out.
     publicUrl: (process.env.PUBLIC_URL || process.env.ASTERIA_PUBLIC_URL || '').replace(/\/+$/, ''),
     // Optional. Hack Club AI is only used to write the optional daily question;
-    // everything else in Orbit works without it.
+    // everything else in Asteria works without it.
     hackClubAiKey: process.env.HACKCLUB_AI_KEY ?? '',
-    hackClubAiModel: process.env.HACKCLUB_AI_MODEL ?? 'qwen/qwen3-32b',
+    hackClubAiModel: process.env.HACKCLUB_AI_MODEL ?? 'qwen/qwen4-35b-a3b',
     hackClubAiBaseUrl: process.env.HACKCLUB_AI_BASE_URL ?? 'https://ai.hackclub.com/proxy/v1',
     databasePath: process.env.ASTERIA_DB_PATH ?? './data/asteria.sqlite',
     logLevel: (process.env.ASTERIA_LOG_LEVEL ?? 'info').toLowerCase(),

@@ -243,7 +243,7 @@ function buildDailyUpdateIdentity(ownerIdentity, botName) {
   }
 
   return {
-    username: botName || "Jacob's Orbit",
+    username: botName || 'Asteria',
   };
 }
 
@@ -255,7 +255,7 @@ export async function sendDailyUpdate(
   { sentByUserId, stepsText = '', opencodeText = '' },
 ) {
   const text = buildDailyUpdateText(settings, draft, questionText, stepsText, opencodeText);
-  const botName = settings.bot_display_name || "Jacob's Orbit";
+  const botName = settings.bot_display_name || 'Asteria';
   const ownerIdentity = await fetchOwnerIdentity(client, settings.personal_channel_owner_id);
   const dailyUpdateIdentity = buildDailyUpdateIdentity(ownerIdentity, botName);
 
@@ -291,7 +291,7 @@ export async function sendDailyQuestion(client, settings, questionText) {
   const response = await client.chat.postMessage({
     channel: settings.personal_channel_id,
     text,
-    username: settings.bot_display_name || "Jacob's Orbit",
+    username: settings.bot_display_name || 'Asteria',
   });
 
   return {
@@ -311,7 +311,7 @@ export async function sendWelcomeMessage(client, settings, { userId }) {
   const response = await client.chat.postMessage({
     channel: settings.personal_channel_id,
     text: messageParts.join('\n\n'),
-    username: settings.bot_display_name || "Jacob's Orbit",
+    username: settings.bot_display_name || 'Asteria',
   });
 
   return response;

@@ -1,5 +1,5 @@
 /**
- * Orbit's shared visual language, built on the Hack Club design system
+ * Asteria's shared visual language, built on the Hack Club design system
  * (design.hackclub.com) in Gruvbox Dark.
  *
  * Phantom Sans for interface text, Zarathustra for display headings, pill
@@ -42,7 +42,7 @@ export function normalizeTheme(value) {
  * default while the page loads. Signed-in pages set data-theme from the
  * account setting and this only fills in the public pages.
  */
-export const THEME_BOOT = `<script>(function(){try{var r=document.documentElement;var t=localStorage.getItem('orbit-theme');if(t==='catboy'&&(!r.dataset.theme||r.dataset.theme==='gruvbox')){r.dataset.theme=t;}}catch(e){}})();</script>`;
+export const THEME_BOOT = `<script>(function(){try{var r=document.documentElement;var t=localStorage.getItem('asteria-theme');if(t==='catboy'&&(!r.dataset.theme||r.dataset.theme==='gruvbox')){r.dataset.theme=t;}}catch(e){}})();</script>`;
 
 export const TOKENS = `
 :root{
@@ -120,7 +120,7 @@ export const TOKENS = `
 }
 /* Hack Club's own dark-mode tokens are more specific than :root; pin the
    Gruvbox semantic surface colours over them so HC components sit on the
-   Orbit palette instead of reverting to near-black neutral surfaces. */
+   Asteria palette instead of reverting to near-black neutral surfaces. */
 :root:not([data-theme='light']):not(.light){
   --hc-background:#1d2021;--hc-foreground:#ebdbb2;--hc-surface:#282828;--hc-surface-hover:#3c3836;
   --hc-border:rgba(235,219,178,.14);--hc-muted:#a89984;--hc-nav-bg:rgba(29,32,33,.86);--hc-red-text:#fb4934;

@@ -102,7 +102,7 @@ function shell({ active = 'huddles', title, body }) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(title)} · Orbit Admin</title>
+<title>${escapeHtml(title)} · Asteria Admin</title>
 <meta name="robots" content="noindex,nofollow">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
@@ -112,7 +112,7 @@ ${THEME_BOOT}
 <body class="admin-body">
 <div class="admin-shell">
   <aside class="sidebar">
-    <a class="brand" href="/admin"><span class="brand-mark" style="display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--accent-soft);color:var(--accent)">${ORBIT_MARK_SVG}</span><span>Orbit Admin</span></a>
+    <a class="brand" href="/admin"><span class="brand-mark" style="display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--accent-soft);color:var(--accent)">${ORBIT_MARK_SVG}</span><span>Asteria Admin</span></a>
     <div class="sidebar-label">Admin</div>
     <nav class="side-nav" aria-label="Admin sections">
       ${link('admin', '/admin', 'Admin', '⚙️')}
@@ -380,7 +380,7 @@ export function renderAdminHuddlesIndex({
   <div>
     <p class="kicker">admin</p>
     <h1>Huddles</h1>
-    <div class="desc">Every huddle Orbit has recorded. Open one to see its join and leave timeline, plus logged errors and events.</div>
+    <div class="desc">Every huddle Asteria has recorded. Open one to see its join and leave timeline, plus logged errors and events.</div>
   </div>
 </div>
 <form class="filter-form" method="get" action="/admin/huddles">
@@ -472,7 +472,7 @@ export function renderAdminHuddleDetail({
             ? `<img class="ev-av" src="${escapeHtml(person.avatarUrl)}" alt="" onerror="this.style.display='none'">`
             : `<span class="ev-av ev-initial">${escapeHtml((person.name || '?').slice(0, 1).toUpperCase())}</span>`;
           return `<tr>
-  <td data-label="Person"><span class="ev-who-cell">${avatar}<span class="ev-who"><b>${escapeHtml(person.name || 'Orbit member')}</b>${person.username ? `<em>${escapeHtml(person.username)}</em>` : ''}</span></span></td>
+  <td data-label="Person"><span class="ev-who-cell">${avatar}<span class="ev-who"><b>${escapeHtml(person.name || 'Asteria member')}</b>${person.username ? `<em>${escapeHtml(person.username)}</em>` : ''}</span></span></td>
   <td data-label="Intervals" class="num">${person.intervals}</td>
   <td data-label="Recorded time" class="num">${escapeHtml(person.seconds ? formatHuddleLength(person.seconds) : '0m')}${person.partial ? ' +' : ''}</td>
   <td data-label="Points" class="num">${person.points || 0}</td>
@@ -484,7 +484,7 @@ export function renderAdminHuddleDetail({
   const notes = [];
   if (huddle.status === 'unverified') {
     notes.push(
-      '<p class="note warn">This is an unverified placeholder. Orbit saw presence events before it knew which channel the huddle was in, and the thread message never arrived.</p>',
+      '<p class="note warn">This is an unverified placeholder. Asteria saw presence events before it knew which channel the huddle was in, and the thread message never arrived.</p>',
     );
   }
   if (timeline.some((event) => event.action === 'huddle_attendance_partial')) {
@@ -526,7 +526,7 @@ ${notes.join('')}
 <div class="panel">
   <form id="manual-points-form" class="manual-points-form">
     <div class="field"><label for="mp-person">Person</label>
-      <select id="mp-person">${people.map((person) => `<option value="${escapeHtml(person.userId)}">${escapeHtml(person.name || 'Orbit member')}${person.username ? ` (${escapeHtml(person.username)})` : ''}</option>`).join('')}</select></div>
+      <select id="mp-person">${people.map((person) => `<option value="${escapeHtml(person.userId)}">${escapeHtml(person.name || 'Asteria member')}${person.username ? ` (${escapeHtml(person.username)})` : ''}</option>`).join('')}</select></div>
     <div class="field"><label for="mp-points">Points</label><input id="mp-points" type="number" step="1" min="-100000" max="100000" value="5" required></div>
     <div class="field" style="grid-column:span 2"><label for="mp-reason">Reason</label><input id="mp-reason" maxlength="200" placeholder="Why are they getting these points?" required></div>
     <button class="btn" type="submit"${people.length ? '' : ' disabled'}>Add points</button>

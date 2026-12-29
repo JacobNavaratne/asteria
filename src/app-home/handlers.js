@@ -216,7 +216,7 @@ export function createHomeHandlers({
       return true;
     } catch (error) {
       logger.error(
-        `Could not publish Orbit's App Home for ${userId}: ${error?.data?.error || error?.message || error}`,
+        `Could not publish Asteria's App Home for ${userId}: ${error?.data?.error || error?.message || error}`,
         error?.data?.response_metadata?.messages || '',
       );
       return false;
@@ -844,7 +844,7 @@ export function createHomeHandlers({
         body.user.id,
         'channels',
         'daily-update',
-        ':x: Orbit could not send the Daily Update. Your draft was preserved.',
+        ':x: Asteria could not send the Daily Update. Your draft was preserved.',
       );
     }
   }
@@ -975,7 +975,7 @@ export function createHomeHandlers({
         body.user.id,
         'channels',
         'daily-question',
-        ':x: Orbit could not send the test Daily Question.',
+        ':x: Asteria could not send the test Daily Question.',
       );
     }
   }
@@ -1180,7 +1180,7 @@ export function createHomeHandlers({
       await publishTab(client, event.user, 'huddles', isChannelOwner(event.user) ? 'huddle-channels' : 'leaderboard');
     } catch (error) {
       logger.error(
-        `Could not build Orbit's App Home for ${event.user}: ${error?.data?.error || error?.message || error}`,
+        `Could not build Asteria's App Home for ${event.user}: ${error?.data?.error || error?.message || error}`,
         error,
       );
     }
@@ -1201,7 +1201,7 @@ export function createHomeHandlers({
         userId,
         'huddles',
         'notifications',
-        ':warning: No channels are available for notifications yet. Add Orbit to a channel first.',
+        ':warning: No channels are available for notifications yet. Add Asteria to a channel first.',
       );
       return;
     }

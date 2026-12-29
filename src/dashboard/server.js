@@ -25,7 +25,7 @@ import { renderHuddlePage } from './huddle-page.js';
 import { buildOrchardStats } from './orchard-stats.js';
 import { resolvePermissions } from './permissions.js';
 import { buildPublicData } from './public-data.js';
-import { isLegacyHost, renderRebrandPage } from './rebrand.js';
+import { isLegacyHost, legacyRedirectTarget, mainSiteUrl } from './rebrand.js';
 import {
   LANDING_NOTICES,
   renderApp,
@@ -65,9 +65,9 @@ const STATIC_ASSETS = new Map([
   ['/assets/crimson-pro-italic.woff2', { file: 'assets/fonts/crimson-pro-italic.woff2', type: 'font/woff2' }],
   ['/assets/platypi.woff2', { file: 'assets/fonts/platypi.woff2', type: 'font/woff2' }],
   ['/assets/noise.png', { file: 'assets/noise.png', type: 'image/png' }],
-  ['/assets/orbit-mark.svg', { file: 'assets/orbit-mark.svg', type: 'image/svg+xml' }],
-  ['/assets/orbit-avatar.svg', { file: 'assets/orbit-avatar.svg', type: 'image/svg+xml' }],
-  ['/assets/orbit-avatar.png', { file: 'assets/orbit-avatar-512.png', type: 'image/png' }],
+  ['/assets/asteria-mark.svg', { file: 'assets/asteria-mark.svg', type: 'image/svg+xml' }],
+  ['/assets/asteria-avatar.svg', { file: 'assets/asteria-avatar.svg', type: 'image/svg+xml' }],
+  ['/assets/asteria-avatar.png', { file: 'assets/asteria-avatar-512.png', type: 'image/png' }],
   ['/assets/hackclub.css', { file: 'assets/hackclub.css', type: 'text/css; charset=utf-8' }],
   ['/assets/hackclub.js', { file: 'assets/hackclub.js', type: 'text/javascript; charset=utf-8' }],
 ]);
@@ -85,11 +85,11 @@ const PAGES = {
   '/messages': 'messages',
   '/opencode': 'opencode',
 };
-// The Orbit channel the first sign-in prompt asks people to join. Overridable
+// The Asteria channel the first sign-in prompt asks people to join. Overridable
 // by env because a channel id is workspace specific and should not need a code
 // change if the community channel moves.
-const JOIN_CHANNEL_ID = String(process.env.ORBIT_JOIN_CHANNEL_ID || 'C0CDBUL6T35').trim();
-const JOIN_CHANNEL_FALLBACK_NAME = String(process.env.ORBIT_JOIN_CHANNEL_NAME || 'orbiting').trim() || 'orbiting';
+const JOIN_CHANNEL_ID = String(process.env.ASTERIA_JOIN_CHANNEL_ID || process.env.ORBIT_JOIN_CHANNEL_ID || 'C0CDBUL6T35').trim();
+const JOIN_CHANNEL_FALLBACK_NAME = String(process.env.ASTERIA_JOIN_CHANNEL_NAME || process.env.ORBIT_JOIN_CHANNEL_NAME || 'orbiting').trim() || 'orbiting';
 // Long enough to stop a channel being a nuisance for a while without needing a
 // separate unpause control.
 const PAUSE_SECONDS = 60 * 60 * 12;
@@ -380,15 +380,15 @@ export function createDashboardServer({
 
   function joinChannelErrorMessage(code) {
     if (code === 'missing_scope' || code === 'not_allowed_token_type') {
-      return 'Slack would not let Orbit add you automatically. Open the channel in Slack and join there.';
+      return 'Slack would not let Asteria add you automatically. Open the channel in Slack and join there.';
     }
     if (code === 'user_is_restricted' || code === 'restricted_action') {
       return 'Your Slack workspace needs an admin to add you to that channel. Open it in Slack and ask to join.';
     }
     if (code === 'channel_not_found') {
-      return 'Orbit cannot see that channel right now. Open it in Slack instead.';
+      return 'Asteria cannot see that channel right now. Open it in Slack instead.';
     }
-    return 'Orbit could not add you to the channel automatically. Open it in Slack and join there.';
+    return 'Asteria could not add you to the channel automatically. Open it in Slack and join there.';
   }
 
   async function inviteToJoinChannel(userId) {
@@ -462,9 +462,22 @@ export function createDashboardServer({
     res.end();
   }
 
+  function cookieDomain(req) {
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase()
+      .split(':')[0];
+    return host.endsWith('.navaratne.uk') ? '.navaratne.uk' : '';
+  }
+
+  function cookieAttrs(req, maxAge) {
+    const domain = cookieDomain(req);
+    return `Path=/${domain ? `; Domain=${domain}` : ''}; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${isSecure(req) ? '; Secure' : ''}`;
+  }
+
   function sessionCookie(token, req) {
-    const secure = isSecure(req);
-    return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_MAX_AGE_SECONDS}${secure ? '; Secure' : ''}`;
+    return `${SESSION_COOKIE}=${token}; ${cookieAttrs(req, SESSION_MAX_AGE_SECONDS)}`;
   }
 
   // Anything that changes how the bot behaves is limited to people who already
@@ -599,7 +612,7 @@ export function createDashboardServer({
       title: 'No such huddle',
       heading: 'No such huddle',
       body: `<p>If this is your huddle, <a href="/login">sign in with Hack Club</a> and try again.</p>
-<p class="small muted">Huddle pages are only visible to Orbit's owner and to people who were in the huddle.</p>`,
+<p class="small muted">Huddle pages are only visible to Asteria's owner and to people who were in the huddle.</p>`,
     });
   }
 
@@ -829,7 +842,7 @@ export function createDashboardServer({
   }
 
   /**
-   * Everyone with a relationship to Orbit: anyone who has scored points, signed
+   * Everyone with a relationship to Asteria: anyone who has scored points, signed
    * in, manages a channel or is on the owner/fake admin list. Cachet is the
    * source of names, pronouns and avatars. Fake admins are still shown as owners
    * to non-owners on purpose: from the inside this panel looks real.
@@ -1070,18 +1083,15 @@ export function createDashboardServer({
       return;
     }
 
-    // The old host stops being a product and becomes a notice. Health and RSS
-    // keep working so a monitor never starts paging during the move, auth
-    // callbacks are allowed through so a sign in that started on the old domain
-    // finishes, and the API keeps answering so a tab left open does not break.
-    if (
-      method === 'GET' &&
-      isLegacyHost(req.headers.host) &&
-      !route.startsWith('/auth/') &&
-      !route.startsWith('/api/') &&
-      route !== '/avatar'
-    ) {
-      sendHtml(res, 200, renderRebrandPage({ path: url.pathname, search: url.search }));
+    // orbit.navaratne.uk redirects to asteria.navaratne.uk, keeping the path
+    // and query. Auth callbacks stay reachable on the legacy host so a sign in
+    // that started there can finish and land on the new domain.
+    if (method === 'GET' && isLegacyHost(req.headers.host) && !route.startsWith('/auth/')) {
+      res.writeHead(301, {
+        location: legacyRedirectTarget({ path: url.pathname, search: url.search }),
+        'cache-control': 'no-store',
+      });
+      res.end();
       return;
     }
 
@@ -1094,14 +1104,14 @@ export function createDashboardServer({
       }
       const state = auth.randomState();
       const nonce = auth.randomState();
-      const cookieAttrs = `Path=/; HttpOnly; SameSite=Lax; Max-Age=600${isSecure(req) ? '; Secure' : ''}`;
+      const loginCookieAttrs = cookieAttrs(req, 600);
       const next = safeNextRoute(url.searchParams.get('next'));
       res.writeHead(302, {
         location: auth.hackclubAuthorizeUrl(req, state, nonce),
         'set-cookie': [
-          `asteria_oauth_state=${state}; ${cookieAttrs}`,
-          `asteria_oauth_nonce=${nonce}; ${cookieAttrs}`,
-          `${next ? `asteria_oauth_next=${encodeURIComponent(next)}; ${cookieAttrs}` : ''}`,
+          `asteria_oauth_state=${state}; ${loginCookieAttrs}`,
+          `asteria_oauth_nonce=${nonce}; ${loginCookieAttrs}`,
+          `${next ? `asteria_oauth_next=${encodeURIComponent(next)}; ${loginCookieAttrs}` : ''}`,
         ].filter(Boolean),
         'cache-control': 'no-store',
       });
@@ -1129,13 +1139,16 @@ export function createDashboardServer({
           slackUsername: profile.slackUsername || '',
           permissions,
         });
+        const nextPath = safeNextRoute(decodeURIComponent(cookies.asteria_oauth_next || '')) || '/dashboard';
+        const location = isLegacyHost(req.headers.host) ? `${mainSiteUrl()}${nextPath}` : nextPath;
+        const clearBase = `Path=/${cookieDomain(req) ? `; Domain=${cookieDomain(req)}` : ''}; Max-Age=0`;
         res.writeHead(302, {
-          location: safeNextRoute(decodeURIComponent(cookies.asteria_oauth_next || '')) || '/dashboard',
+          location,
           'set-cookie': [
             sessionCookie(token, req),
-            'asteria_oauth_state=; Path=/; Max-Age=0',
-            'asteria_oauth_nonce=; Path=/; Max-Age=0',
-            'asteria_oauth_next=; Path=/; Max-Age=0',
+            `asteria_oauth_state=; ${clearBase}`,
+            `asteria_oauth_nonce=; ${clearBase}`,
+            `asteria_oauth_next=; ${clearBase}`,
           ],
           'cache-control': 'no-store',
         });
@@ -1195,7 +1208,7 @@ export function createDashboardServer({
       }
       res.writeHead(302, {
         location: '/',
-        'set-cookie': `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${isSecure(req) ? '; Secure' : ''}`,
+        'set-cookie': `${SESSION_COOKIE}=; ${cookieAttrs(req, 0)}`,
         'cache-control': 'no-store',
       });
       res.end();
@@ -1559,7 +1572,7 @@ export function createDashboardServer({
     }
 
     // First sign-in Join prompt and the Settings page both use this. Clicking
-    // Join invites the signed-in person to the Orbit channel; dismissing only
+    // Join invites the signed-in person to the Asteria channel; dismissing only
     // records that the prompt was answered so it does not come back.
     if (route === '/api/me/join-channel' && method === 'POST') {
       if (getFeatures().joinPrompt === false) {
@@ -1862,10 +1875,10 @@ export function createDashboardServer({
       return;
     }
 
-    // Orbit Wrapped: your own year, never anybody else's.
+    // Asteria Wrapped: your own year, never anybody else's.
     //
     // It is a story rather than a tab, so it lives outside PAGES, but the same
-    // rule applies as to every other number in Orbit: you have to be signed in,
+    // rule applies as to every other number in Asteria: you have to be signed in,
     // and the only data you can ask for is your own.
     if (route === '/wrapped' && method === 'GET') {
       if (getFeatures().wrapped === false) {
@@ -1883,7 +1896,7 @@ export function createDashboardServer({
         (huddle) => !huddle.channel_id || wrappedBotChannels.size === 0 || wrappedBotChannels.has(huddle.channel_id),
       );
 
-      // A channel Orbit never stored a name for would otherwise appear in the
+      // A channel Asteria never stored a name for would otherwise appear in the
       // story as a raw id, which is the one detail that reads as unfinished.
       const wrappedNames = await resolveChannelNames([
         ...new Set(data.huddles.map((huddle) => huddle.channel_id).filter(Boolean)),
@@ -1939,7 +1952,7 @@ export function createDashboardServer({
 
       const viewerProfile = cachet ? await cachet.fetchProfile(userId).catch(() => null) : null;
       const viewerName =
-        viewerProfile?.displayName || viewerProfile?.realName || auth_.session.display_name || 'Orbit member';
+        viewerProfile?.displayName || viewerProfile?.realName || auth_.session.display_name || 'Asteria member';
 
       sendHtml(
         res,
@@ -1968,7 +1981,7 @@ export function createDashboardServer({
           renderErrorPage({
             title: 'Admin only',
             heading: 'Not for this account',
-            body: '<p>Huddle timelines are only visible to Orbit admins.</p>',
+            body: '<p>Huddle timelines are only visible to Asteria admins.</p>',
             status: 403,
           }),
         );
@@ -2010,7 +2023,7 @@ export function createDashboardServer({
         const profileName = (userId) => {
           const profile = profiles[userId] || {};
           const row = dashboardById.get(userId) || {};
-          return profile.displayName || profile.realName || row.display_name || 'Orbit member';
+          return profile.displayName || profile.realName || row.display_name || 'Asteria member';
         };
         const profileUsername = (userId) => {
           const row = dashboardById.get(userId) || {};
@@ -2462,6 +2475,62 @@ export function createDashboardServer({
       return;
     }
 
+    if (route === '/api/admin/ai') {
+      if (!isAdminViewer(auth_)) {
+        sendJson(res, 403, { error: 'Owner only' });
+        return;
+      }
+      const modelChoices = [
+        {
+          id: 'qwen/qwen4-35b-a3b',
+          label: 'Qwen4 35B A3B (lightweight MoE, default)',
+          description: 'Fast and light: 35B total with only 3B active.',
+        },
+        { id: 'mistralai/mistral-5-flash', label: 'Mistral 5 Flash', description: 'Lightweight mid-range model.' },
+        { id: 'mistralai/mistral-5-nano', label: 'Mistral 5 Nano', description: 'Very small and fast.' },
+        { id: 'moonshotai/kimi-k3.2-flash', label: 'Kimi K3.2 Flash', description: 'Fast mid-range model.' },
+      ];
+      if (method === 'GET') {
+        sendJson(res, 200, {
+          settings: store.getAiSettings?.() || {
+            enabled: false,
+            model: 'qwen/qwen4-35b-a3b',
+            accessMode: 'all',
+            allowedUserIds: [],
+          },
+          models: modelChoices,
+        });
+        return;
+      }
+      if (method === 'POST') {
+        if (auth_?.permissions.fakeAdmin) return sike(res);
+        if (!requireOwner(res, auth_)) return;
+        const body = await readJsonBody(req, 16384);
+        const current = store.getAiSettings();
+        const next = {
+          enabled: body?.enabled !== undefined ? Boolean(body.enabled) : current.enabled,
+          model:
+            body?.model !== undefined
+              ? String(body.model || '')
+                  .trim()
+                  .slice(0, 120)
+              : current.model,
+          accessMode: body?.accessMode !== undefined ? String(body.accessMode || 'all') : current.accessMode,
+          allowedUserIds: body?.allowedUserIds !== undefined ? body.allowedUserIds : current.allowedUserIds,
+        };
+        if (!next.model) next.model = 'qwen/qwen4-35b-a3b';
+        if (!['all', 'selected', 'none'].includes(next.accessMode)) {
+          sendJson(res, 400, { error: 'Access mode must be all, selected or none.' });
+          return;
+        }
+        const saved = store.setAiSettings(next);
+        sendJson(res, 200, { ok: true, settings: saved });
+        return;
+      }
+      sendJson(res, 405, { error: 'Method not allowed' });
+      return;
+    }
+
     if (route === '/api/admin/features') {
       if (!isAdminViewer(auth_)) {
         sendJson(res, 403, { error: 'Owner only' });
@@ -2481,7 +2550,7 @@ export function createDashboardServer({
             {
               id: 'joinPrompt',
               label: 'Join channel prompt',
-              description: 'The first sign-in prompt asking people to join the Orbit Slack channel.',
+              description: 'The first sign-in prompt asking people to join the Asteria Slack channel.',
             },
             {
               id: 'publicLeaderboard',

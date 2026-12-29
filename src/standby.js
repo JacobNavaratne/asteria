@@ -90,7 +90,7 @@ export async function runStandby({ port = Number(process.env.ASTERIA_DASHBOARD_P
       }
       if (route === '/' && req.method === 'GET') {
         res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
-        res.end('Orbit is preparing to start.\n');
+        res.end('Asteria is preparing to start.\n');
         return;
       }
       sendJson(res, 404, { error: 'Not found' });

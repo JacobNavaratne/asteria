@@ -379,8 +379,8 @@ describe('wrapped page', () => {
     assert(!html.includes(UNSTORED), 'and the raw id never reaches the page');
 
     const member = await (await get('/wrapped', cookies[FRIEND])).text();
-    assert(member.includes('<title>Freddie · Orbit Wrapped'), "the story is the viewer's own");
-    assert(!member.includes('<title>Jacob Macaroni · Orbit Wrapped'), "one member cannot read another's story");
+    assert(member.includes('<title>Freddie · Asteria Wrapped'), "the story is the viewer's own");
+    assert(!member.includes('<title>Jacob Macaroni · Asteria Wrapped'), "one member cannot read another's story");
   });
 
   it('degrades to an empty state for somebody with no huddles', async () => {

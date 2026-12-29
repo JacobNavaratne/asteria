@@ -14,7 +14,7 @@ import {
 } from './ui.js';
 
 /**
- * Orbit's public website and signed-in app, styled with the Hack Club design
+ * Asteria's public website and signed-in app, styled with the Hack Club design
  * system (design.hackclub.com) in Gruvbox Dark.
  */
 
@@ -24,26 +24,27 @@ const PUBLIC_STYLES = `
 .hc-brand-mark{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--accent-soft);color:var(--accent)}
 .public-wrap{width:min(1120px,100%);margin:0 auto;padding:clamp(20px,4vw,48px) clamp(16px,4vw,32px) 72px}
 .hc-hero{margin:0 0 8px}
-.hero-paper{padding:clamp(12px,2.4vw,28px) 0 0;border-radius:24px;overflow:hidden}
-.hero-inner{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,.75fr);gap:clamp(16px,3vw,36px);align-items:center;padding:clamp(12px,3vw,32px) clamp(8px,2vw,20px) clamp(20px,3vw,36px)}
+.hero-paper{padding:0;border-radius:24px;overflow:hidden}
+.hero-inner{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,.75fr);gap:clamp(20px,4vw,48px);align-items:center;padding:clamp(24px,4vw,48px) clamp(20px,4vw,48px)}
 .hero-copy hc-kicker,.section-intro hc-kicker{display:block}
 .hero-copy hc-heading{display:block;margin:10px 0 0}
 .hero-copy .hc-lead{max-width:44ch;margin:18px 0 0}
 .hero-actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:24px}
 .hero-badges{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
-.hero-art{position:relative;min-height:260px;display:grid;place-items:center}
-.hero-art hc-sticker:first-child{position:absolute;left:4%;top:4%;width:clamp(130px,17vw,200px)}
-.hero-art hc-sticker:nth-child(2){position:absolute;right:2%;bottom:2%;width:clamp(105px,13vw,150px);padding:18px;border-radius:28px;background:var(--surface);border:1px solid var(--border-default);box-shadow:var(--shadow-card)}
-.hero-orbit{position:absolute;left:4%;bottom:8%;width:86px;height:86px;border-radius:50%;border:2px dashed var(--accent);opacity:.5}
+.hero-art{position:relative;min-height:280px;display:grid;place-items:center}
+.hero-art hc-sticker{--hc-sticker-width:100%}
+.hero-art hc-sticker:first-child{position:absolute;left:4%;top:4%;width:clamp(150px,18vw,210px)}
+.hero-art hc-sticker:nth-child(2){position:absolute;right:2%;bottom:6%;width:clamp(112px,12vw,148px);padding:16px;border-radius:28px;background:var(--surface);border:1px solid var(--border-default);box-shadow:var(--shadow-card)}
+.hero-orbit{position:absolute;left:6%;bottom:10%;width:80px;height:80px;border-radius:50%;border:2px dashed var(--accent);opacity:.45}
 .landing-section{margin:clamp(34px,6vw,68px) 0 0}
 .section-intro{margin-bottom:18px}
 .section-intro hc-heading{display:block;margin-top:8px}
 .stats-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
-.stats-grid .stat-card{display:block;padding:18px 20px;border-radius:16px}
+.stats-grid .stat-card{display:block;padding:0;--hc-card-padding:18px 20px}
 .stats-grid .stat-card .stat-k{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);font-weight:600}
 .stats-grid .stat-card .stat-v{margin-top:8px;font-family:var(--font-heading);font-size:38px;line-height:1;font-variant-numeric:tabular-nums;color:var(--text-default)}
 .hc-feature-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
-.hc-feature-grid hc-card{display:block}
+.hc-feature-grid hc-card{display:block;--hc-card-padding:22px}
 .hc-feature-grid .card-title{font-family:var(--font-heading);font-size:28px;line-height:1.02;font-weight:400;margin:10px 0 6px}
 .hc-feature-grid .card-text{margin:0;color:var(--text-muted);font-size:14.5px;line-height:1.55}
 .hc-feature-grid .feature-art{height:54px;width:auto;object-fit:contain;transform:rotate(-4deg)}
@@ -58,7 +59,7 @@ const PUBLIC_STYLES = `
 .target-list{display:grid;gap:8px;margin:18px 0 0;padding:0;list-style:none}
 .target-list li{display:flex;align-items:center;gap:10px;font-size:15px;color:var(--text-default)}
 .target-list li::before{content:'';width:9px;height:9px;border-radius:50%;background:var(--accent);flex:none}
-.target-card{padding:24px;display:block}
+.target-card{padding:0;--hc-card-padding:24px;display:block}
 .target-card .tc-big{font-family:var(--font-heading);font-size:42px;line-height:.95;margin:0 0 8px}
 .target-card .tc-sub{color:var(--text-muted);font-size:14px;margin:0 0 16px}
 .target-card .tc-row{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--border-default);font-size:14px}
@@ -79,7 +80,7 @@ const PUBLIC_STYLES = `
 .notice{margin:0 0 16px;padding:12px 16px;border:1px solid var(--border-default);border-radius:14px;background:var(--surface);color:var(--text-default);font-size:14px}
 .leaderboard-head{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-bottom:22px}
 .leaderboard-head .lede{margin:12px 0 0;color:var(--text-muted);font-size:16px;max-width:60ch}
-.board-card{display:block;padding:6px 18px 10px}
+.board-card{display:block;padding:0;--hc-card-padding:6px 18px 10px}
 .lb{margin-top:0}
 .lb-row{display:grid;grid-template-columns:2.2rem 2.6rem minmax(0,1fr) auto;align-items:center;gap:12px;padding:13px 4px;border-bottom:1px solid var(--border-default);color:var(--text-default);text-decoration:none}
 a.lb-row:hover{background:var(--bg-hover);border-radius:12px;text-decoration:none}
@@ -108,11 +109,11 @@ a.lb-row:hover{background:var(--bg-hover);border-radius:12px;text-decoration:non
 .profile-head hc-heading{display:block}
 .profile-sub{color:var(--muted);font-size:15px;margin-top:8px}
 @media (max-width:900px){
-  .hero-inner{grid-template-columns:1fr}
-  .hero-art{min-height:190px;order:-1}
-  .hero-art hc-sticker:first-child{left:4%;top:0;width:120px}
-  .hero-art hc-sticker:nth-child(2){right:8%;bottom:0;width:95px}
-  .hero-flag{display:none}
+  .hero-inner{grid-template-columns:1fr;padding:20px;gap:12px}
+  .hero-art{min-height:210px;order:-1}
+  .hero-art hc-sticker:first-child{left:4%;top:0;width:128px}
+  .hero-art hc-sticker:nth-child(2){right:8%;bottom:2%;width:92px;padding:10px;border-radius:20px}
+  .hero-orbit{display:none}
   .hc-feature-grid{grid-template-columns:1fr}
   .hc-split{grid-template-columns:1fr}
   .stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -120,7 +121,7 @@ a.lb-row:hover{background:var(--bg-hover);border-radius:12px;text-decoration:non
 }
 @media (max-width:560px){
   .public-wrap{padding:16px 14px 48px}
-  .stats-grid .stat-card{padding:14px}
+  .stats-grid .stat-card{--hc-card-padding:14px}
   .stats-grid .stat-card .stat-v{font-size:30px}
   .lb-row{grid-template-columns:1.5rem 2.2rem minmax(0,1fr) auto;gap:9px}
   .lb-avatar-wrap{width:2.2rem;height:2.2rem}
@@ -137,7 +138,7 @@ function publicHeader(active, signedIn, features = {}) {
     .map(([, label, href]) => `<a href="${href}">${label}</a>`)
     .join('');
   return `<hc-nav sticky="true">
-  <span slot="logo" class="hc-brand"><span class="hc-brand-mark">${ORBIT_MARK_SVG}</span><span>orbit</span></span>
+  <span slot="logo" class="hc-brand"><span class="hc-brand-mark">${ORBIT_MARK_SVG}</span><span>asteria</span></span>
   ${links}
   ${signedIn ? '<hc-button slot="cta" size="sm" href="/dashboard">Open dashboard</hc-button>' : '<hc-button slot="cta" size="sm" variant="red" href="/login">Sign in</hc-button>'}
 </hc-nav>`;
@@ -145,8 +146,12 @@ function publicHeader(active, signedIn, features = {}) {
 
 function publicFooter(signedIn, features = {}) {
   return `<hc-footer>
-  <p slot="about"><strong>orbit</strong> tracks huddles in Slack, scores them, and remembers them.<br><em>Independent project. Not affiliated with, endorsed by, or sponsored by Hack Club.</em></p>
-  <hc-footer-column heading="Orbit">
+  <span slot="logo" class="hc-brand"><span class="hc-brand-mark">${ORBIT_MARK_SVG}</span><span>asteria</span></span>
+  <span slot="social"></span>
+  <p slot="legal">Asteria is an independent project and is not affiliated with, endorsed by, or sponsored by Hack Club.</p>
+  <span slot="end"></span>
+  <p slot="about"><strong>asteria</strong> tracks huddles in Slack, scores them, and remembers them.<br><em>Independent project. Not affiliated with, endorsed by, or sponsored by Hack Club.</em></p>
+  <hc-footer-column heading="Asteria">
     <a href="/">Home</a>
     ${features.publicLeaderboard === false ? '' : '<a href="/leaderboard">Leaderboard</a>'}
     <a href="/health">Status</a>
@@ -304,9 +309,9 @@ ${scripts ? `<script>${scripts}</script>` : ''}
 export function renderLanding({ signedIn = false, notice = '', features = {} } = {}) {
   const noticeHtml = notice ? `<p class="notice" role="status">${escapeHtml(notice)}</p>` : '';
   return publicShell({
-    title: 'orbit · huddles scored and remembered',
+    title: 'asteria · huddles scored and remembered',
     description:
-      'Orbit tracks huddles in Slack, keeps the leaderboard and shows your huddle year. No audio and no scraping.',
+      'Asteria tracks huddles in Slack, keeps the leaderboard and shows your huddle year. No audio and no scraping.',
     active: 'home',
     signedIn,
     features,
@@ -318,7 +323,7 @@ export function renderLanding({ signedIn = false, notice = '', features = {} } =
         <div class="hero-copy">
           <hc-kicker>Slack huddles, scored live</hc-kicker>
           <hc-heading level="1" size="display">huddles, <hc-gradient-text variant="rainbow">scored</hc-gradient-text> &amp; remembered.</hc-heading>
-          <p class="hc-lead">Huddles in Slack, <em>scored</em> and remembered. Orbit tracks every huddle, draws a target, keeps the leaderboard and gives you a page for your huddle year.</p>
+          <p class="hc-lead">Huddles in Slack, <em>scored</em> and remembered. Asteria tracks every huddle, draws a target, keeps the leaderboard and gives you a page for your huddle year.</p>
           <div class="hero-actions">
             ${signedIn ? '<hc-button size="lg" arrow href="/dashboard">Open your dashboard</hc-button>' : '<hc-button size="lg" arrow variant="red" href="/login">Sign in with Hack Club</hc-button>'}
             ${features.publicLeaderboard === false ? '' : '<hc-button size="lg" variant="secondary" href="/leaderboard">See the leaderboard</hc-button>'}
@@ -330,8 +335,8 @@ export function renderLanding({ signedIn = false, notice = '', features = {} } =
           </div>
         </div>
         <div class="hero-art" aria-hidden="true">
-          <hc-sticker src="/assets/orbit-avatar.png" alt="" rotate="-7"></hc-sticker>
-          <hc-sticker src="/assets/orbit-mark.svg" alt="" rotate="9"></hc-sticker>
+          <hc-sticker src="/assets/asteria-avatar.png" alt="" rotate="-7"></hc-sticker>
+          <hc-sticker src="/assets/asteria-mark.svg" alt="" rotate="9"></hc-sticker>
           <span class="hero-orbit" aria-hidden="true"></span>
         </div>
       </div>
@@ -346,10 +351,10 @@ export function renderLanding({ signedIn = false, notice = '', features = {} } =
   </section>
 
   <section class="landing-section">
-    <div class="section-intro"><hc-kicker>How Orbit works</hc-kicker><hc-heading level="2" size="heading">Built for <hc-gradient-text>huddles</hc-gradient-text></hc-heading></div>
+    <div class="section-intro"><hc-kicker>How Asteria works</hc-kicker><hc-heading level="2" size="heading">Built for <hc-gradient-text>huddles</hc-gradient-text></hc-heading></div>
     <div class="hc-feature-grid">
       <hc-card variant="outline" interactive>
-        <img class="feature-art" src="/assets/orbit-avatar.png" alt="">
+        <img class="feature-art" src="/assets/asteria-avatar.png" alt="">
         <h3 class="card-title">Tracks huddles</h3>
         <p class="card-text">Scores proven time in every huddle, awards points when it ends, and gives every huddle its own page.</p>
         <div class="feature-tag"><hc-badge variant="green">live</hc-badge></div>
@@ -361,7 +366,7 @@ export function renderLanding({ signedIn = false, notice = '', features = {} } =
         <div class="feature-tag"><hc-badge variant="yellow">every huddle</hc-badge></div>
       </hc-card>
       <hc-card variant="outline" interactive>
-        <img class="feature-art" src="/assets/orbit-mark.svg" alt="">
+        <img class="feature-art" src="/assets/asteria-mark.svg" alt="">
         <h3 class="card-title">Keeps the board</h3>
         <p class="card-text">A public leaderboard covering every tracked channel. Private channels keep their names and hide their stats.</p>
         <div class="feature-tag"><hc-badge variant="blue">public</hc-badge></div>
@@ -374,7 +379,7 @@ export function renderLanding({ signedIn = false, notice = '', features = {} } =
       <div>
         <hc-kicker>A little chaos, scored</hc-kicker>
         <hc-heading level="2" size="heading">One random target per huddle</hc-heading>
-        <p>When a huddle starts, Orbit draws one target from the pool. Whoever hits it when the huddle ends takes the bonus points.</p>
+        <p>When a huddle starts, Asteria draws one target from the pool. Whoever hits it when the huddle ends takes the bonus points.</p>
         <ul class="target-list">
           <li>Longest message and shortest message</li>
           <li>Longest time in the huddle, and longest time in one go</li>
@@ -394,16 +399,16 @@ export function renderLanding({ signedIn = false, notice = '', features = {} } =
   </section>
 
   <section class="landing-section">
-    <hc-callout class="inline-callout" tone="tip" icon="badge-check" heading="Try it in Slack">DM Orbit <strong>dashboard</strong> for a sign in link, or mention it in a huddle thread for live stats.</hc-callout>
+    <hc-callout class="inline-callout" tone="tip" icon="badge-check" heading="Try it in Slack">DM Asteria <strong>dashboard</strong> for a sign in link, or mention it in a huddle thread for live stats.</hc-callout>
     <div class="cmd-grid">
       <div class="cmd">
         <p class="cmd-label">see a huddle's stats</p>
-        <div class="codebox"><span><span class="accent">@Orbit</span> stats</span>
-          <button class="copy-btn" type="button" data-copy="@Orbit stats" aria-label="Copy @Orbit stats">${ICON_COPY}</button></div>
+        <div class="codebox"><span><span class="accent">@Asteria</span> stats</span>
+          <button class="copy-btn" type="button" data-copy="@Asteria stats" aria-label="Copy @Asteria stats">${ICON_COPY}</button></div>
       </div>
       <div class="cmd">
         <p class="cmd-label">get a dashboard sign in link</p>
-        <div class="codebox"><span>DM Orbit: <span class="accent">dashboard</span></span>
+        <div class="codebox"><span>DM Asteria: <span class="accent">dashboard</span></span>
           <button class="copy-btn" type="button" data-copy="dashboard" aria-label="Copy dashboard">${ICON_COPY}</button></div>
       </div>
     </div>
@@ -417,9 +422,9 @@ export function renderLanding({ signedIn = false, notice = '', features = {} } =
 export function renderPublicLeaderboard({ signedIn = false, notice = '', features = {} } = {}) {
   const noticeHtml = notice ? `<p class="notice" role="status">${escapeHtml(notice)}</p>` : '';
   return publicShell({
-    title: 'leaderboard · orbit',
+    title: 'leaderboard · asteria',
     description:
-      'Public huddle leaderboard for Orbit. Every tracked channel counts; private channel stats stay hidden.',
+      'Public huddle leaderboard for Asteria. Every tracked channel counts; private channel stats stay hidden.',
     active: 'leaderboard',
     signedIn,
     features,
@@ -459,7 +464,7 @@ export function renderPublicLeaderboard({ signedIn = false, notice = '', feature
 }
 
 export function renderPublicProfile({ profile = {}, stats = {}, channels = [], signedIn = false, features = {} } = {}) {
-  const name = profile.name || 'Orbit member';
+  const name = profile.name || 'Asteria member';
   const initial = (name.match(/[a-z0-9]/i) || ['?'])[0].toUpperCase();
   const avatar = profile.avatarUrl
     ? `<img class="profile-avatar" src="${escapeAttr(profile.avatarUrl)}" alt="" onerror="this.style.display='none'">`
@@ -474,8 +479,8 @@ export function renderPublicProfile({ profile = {}, stats = {}, channels = [], s
         .join('')
     : '<div class="channel-row"><span class="cr-name">No public channel huddles yet.</span><span class="cr-stat"></span></div>';
   return publicShell({
-    title: `${name} (@${profile.username}) · orbit`,
-    description: `Huddle stats for ${name} on Orbit.`,
+    title: `${name} (@${profile.username}) · asteria`,
+    description: `Huddle stats for ${name} on Asteria.`,
     active: 'leaderboard',
     signedIn,
     features,
@@ -504,13 +509,13 @@ export function renderPublicProfile({ profile = {}, stats = {}, channels = [], s
 
 export const LANDING_NOTICES = {
   'hackclub-auth':
-    'Sign in with Hack Club is not configured on this copy of Orbit yet. Add HACKCLUB_AUTH_CLIENT_ID and HACKCLUB_AUTH_CLIENT_SECRET.',
-  hackclub: 'Hack Club Auth did not finish the sign in. Try again, or DM Orbit for a sign in link.',
+    'Sign in with Hack Club is not configured on this copy of Asteria yet. Add HACKCLUB_AUTH_CLIENT_ID and HACKCLUB_AUTH_CLIENT_SECRET.',
+  hackclub: 'Hack Club Auth did not finish the sign in. Try again, or DM Asteria for a sign in link.',
   'hackclub-slack':
     'Your Hack Club account is not linked to a Hack Club Slack account yet. Sign in to Slack once, then try again.',
-  banned: 'That account cannot sign in to Orbit right now.',
+  banned: 'That account cannot sign in to Asteria right now.',
   'slack-removed': 'Slack sign in has been replaced by Sign in with Hack Club.',
-  expired: 'That sign in link has expired. Ask Orbit for a new one in Slack.',
+  expired: 'That sign in link has expired. Ask Asteria for a new one in Slack.',
 };
 
 export function renderErrorPage({ title = 'Not found', heading, body = '', status = 404 } = {}) {
@@ -519,7 +524,7 @@ export function renderErrorPage({ title = 'Not found', heading, body = '', statu
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(title)} · Orbit</title>
+<title>${escapeHtml(title)} · Asteria</title>
 <meta name="robots" content="noindex,nofollow,noarchive">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
@@ -540,7 +545,7 @@ body{min-height:100vh;display:grid;place-items:center;padding:24px;text-align:ce
   <span class="code">${escapeHtml(String(status))}</span>
   <h1>${escapeHtml(heading || title)}</h1>
   ${body}
-  <p><a href="/dashboard">Back to Orbit</a></p>
+  <p><a href="/dashboard">Back to Asteria</a></p>
   <p class="err-foot">${CREDIT_LINE}</p>
 </main>
 </body>
@@ -583,7 +588,7 @@ function navItems(view, { role, isAdminViewer, grants = [], features = {} }) {
   const usersAccess = fullAdmin || grants.includes('manage_users');
   const groups = [
     {
-      label: 'Orbit',
+      label: 'Asteria',
       items: [
         ['dashboard', 'Dashboard', true],
         ['wrapped', 'Wrapped', features.wrapped !== false],
@@ -656,9 +661,9 @@ export function renderApp({
   const joinModal = joinPrompt
     ? `<div class="modal-backdrop" id="join-prompt" data-channel-id="${escapeAttr(joinPrompt.id)}" data-channel-name="${escapeAttr(joinPrompt.name)}" role="dialog" aria-modal="true" aria-labelledby="join-title">
   <div class="modal-card join-modal">
-    <p class="kicker">welcome to orbit</p>
+    <p class="kicker">welcome to asteria</p>
     <h2 id="join-title">Join #${escapeHtml(joinPrompt.name)} in Slack</h2>
-    <p class="modal-body">Huddle alerts and the daily chatter happen there. One click and Orbit adds you to the channel.</p>
+    <p class="modal-body">Huddle alerts and the daily chatter happen there. One click and Asteria adds you to the channel.</p>
     <div class="modal-actions">
       <button class="btn" type="button" id="join-channel-btn">Join #${escapeHtml(joinPrompt.name)}</button>
     </div>
@@ -673,7 +678,7 @@ export function renderApp({
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(TITLES[view] || 'Orbit')} · Orbit</title>
+<title>${escapeHtml(TITLES[view] || 'Asteria')} · Asteria</title>
 <meta name="robots" content="noindex,nofollow">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
@@ -683,8 +688,8 @@ ${THEME_BOOT}
 <body class="admin-body">
 <div class="admin-shell">
   <aside class="sidebar">
-    <a class="brand" href="/dashboard"><span class="brand-mark">${ORBIT_MARK_SVG}</span><span>Orbit</span></a>
-    <div class="sidebar-label">Orbit</div>
+    <a class="brand" href="/dashboard"><span class="brand-mark">${ORBIT_MARK_SVG}</span><span>Asteria</span></a>
+    <div class="sidebar-label">Asteria</div>
     <nav class="side-nav" aria-label="Sections">${navItems(view, { role, isAdminViewer, grants, features })}</nav>
     <div class="sidebar-foot">
       <div class="user-chip">
@@ -838,7 +843,7 @@ const VIEWS = {
     <div>
       <p class="kicker">dashboard</p>
       <h1>Overview</h1>
-      <div class="desc">What Orbit has seen, what it scored, and which channels it watches.</div>
+      <div class="desc">What Asteria has seen, what it scored, and which channels it watches.</div>
     </div>
     ${manager ? '<div class="actions"><a class="btn ghost" href="/huddles">All huddles</a></div>' : ''}
   </div>
@@ -927,7 +932,7 @@ const VIEWS = {
     <div>
       <p class="kicker">feedback</p>
       <h1>Feedback</h1>
-      <div class="desc">Tell us what is working, what is broken, or what Orbit should do next.</div>
+      <div class="desc">Tell us what is working, what is broken, or what Asteria should do next.</div>
     </div>
   </div>
   <div class="split">
@@ -979,7 +984,7 @@ const VIEWS = {
     <div>
       <p class="kicker">messages</p>
       <h1>Messages</h1>
-      <div class="desc">Send a DM as Orbit. Every message ends with <b>from @jacob</b>.</div>
+      <div class="desc">Send a DM as Asteria. Every message ends with <b>from @jacob</b>.</div>
     </div>
   </div>
   <div class="split">
@@ -997,7 +1002,7 @@ const VIEWS = {
     </div>
     <div class="panel" style="padding:16px">
       <p class="label" style="margin-bottom:8px">Preview</p>
-      <p class="small muted" style="margin-bottom:10px">It arrives as a DM from Orbit.</p>
+      <p class="small muted" style="margin-bottom:10px">It arrives as a DM from Asteria.</p>
       <div style="border:1px solid var(--line);border-radius:8px;padding:12px;background:var(--bg-2)">
         <p class="small" id="m-preview" style="white-space:pre-wrap">Your message<br><br><span class="muted">from @jacob</span></p>
       </div>
@@ -1008,7 +1013,7 @@ const VIEWS = {
     <div>
       <p class="kicker">admin</p>
       <h1>Admin</h1>
-      <div class="desc">Everything Orbit can do, in one place. Pick a section below.</div>
+      <div class="desc">Everything Asteria can do, in one place. Pick a section below.</div>
     </div>
     <div class="actions"><a class="btn ghost" href="/admin/huddles">Huddle timelines</a></div>
   </div>
@@ -1019,6 +1024,7 @@ const VIEWS = {
     <button class="admin-tab" type="button" role="tab" data-admin-tab="triggers">Triggers</button>
     <button class="admin-tab" type="button" role="tab" data-admin-tab="feedback">Feedback</button>
     <button class="admin-tab" type="button" role="tab" data-admin-tab="features">Features</button>
+    <button class="admin-tab" type="button" role="tab" data-admin-tab="ai">AI</button>
     <button class="admin-tab" type="button" role="tab" data-admin-tab="activity">Activity</button>
   </div>
 
@@ -1037,7 +1043,7 @@ const VIEWS = {
     </div>
     <div class="section"><div class="section-head"><h2>Maintenance</h2><span class="saved" id="maint-status"></span></div>
       <div class="panel">
-        <p class="small muted">Owner actions. Save snapshot writes the current database to Orchard Postgres now. Clear caches makes Orbit ask Slack for channel info again.</p>
+        <p class="small muted">Owner actions. Save snapshot writes the current database to Orchard Postgres now. Clear caches makes Asteria ask Slack for channel info again.</p>
         <div class="panel-actions">
           <button class="btn tiny" type="button" data-maint="snapshot">Save snapshot now</button>
           <button class="btn ghost tiny" type="button" data-maint="clear-caches">Clear caches</button>
@@ -1082,9 +1088,28 @@ const VIEWS = {
     <div class="section">
       <div class="section-head"><h2>Features</h2><span class="saved" id="features-status"></span></div>
       <div class="panel">
-        <p class="small muted" style="margin-bottom:12px">Turn parts of Orbit on or off for everyone. Changes save immediately and hide the nav links and routes.</p>
+        <p class="small muted" style="margin-bottom:12px">Turn parts of Asteria on or off for everyone. Changes save immediately and hide the nav links and routes.</p>
         <div class="check-grid" id="admin-features-list"><p class="small muted">Loading...</p></div>
         <div class="panel-actions"><button class="btn tiny" type="button" id="features-save">Save features</button></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="admin-panel hidden" data-admin-panel="ai">
+    <div class="section">
+      <div class="section-head"><h2>@Asteria AI replies</h2><span class="saved" id="ai-status"></span></div>
+      <div class="panel">
+        <p class="small muted" style="margin-bottom:14px">When someone mentions Asteria with anything other than <span class="mono">stats</span>, Asteria reacts with eyes, asks Hack Club AI using live stats for context, then reacts with a green tick or a cross and sends an ephemeral reply. Pick a lightweight model and who may use it.</p>
+        <div style="display:grid;gap:12px">
+          <label class="check-item" style="max-width:360px"><input type="checkbox" id="ai-enabled"><span><span class="ci-name">Enable AI mention replies</span><span class="ci-desc">Uses your Hack Club AI key. Reactions and ephemeral replies only.</span></span></label>
+          <div class="field" style="max-width:460px"><label for="ai-model">Model</label><select id="ai-model"></select><span class="hint" id="ai-model-hint"></span></div>
+          <div class="field" style="max-width:360px"><label for="ai-access-mode">Who gets access</label><select id="ai-access-mode"><option value="all">Everyone</option><option value="selected">Only selected people</option><option value="none">Nobody</option></select></div>
+        </div>
+        <div id="ai-users-wrap" class="hidden" style="margin-top:12px">
+          <p class="label" style="margin-bottom:8px">People with access</p>
+          <div class="check-grid" id="ai-users-list"></div>
+        </div>
+        <div class="panel-actions"><button class="btn tiny" type="button" id="ai-save">Save AI settings</button></div>
       </div>
     </div>
   </section>
@@ -1163,7 +1188,7 @@ const VIEWS = {
   <section class="section">
     <div class="section-head"><h2>Appearance</h2><span class="tag" id="theme-current">gruvbox</span></div>
     <div class="panel">
-      <p class="small muted" style="margin-bottom:12px">Choose how Orbit looks. Saved to your account and remembered in this browser.</p>
+      <p class="small muted" style="margin-bottom:12px">Choose how Asteria looks. Saved to your account and remembered in this browser.</p>
       <div class="theme-grid" role="radiogroup" aria-label="Theme">
         ${ORBIT_THEMES.map(
           (
@@ -1180,12 +1205,12 @@ const VIEWS = {
   <section class="section${features.publicProfiles === false ? ' hidden' : ''}">
     <div class="section-head"><h2>Public profile</h2><span class="tag" id="profile-state">private</span></div>
     <div class="panel">
-      <p class="small muted" style="margin-bottom:12px">Pick a username for your public Orbit page. It shows your points and public channel stats only. Nothing is published until you turn it on.</p>
+      <p class="small muted" style="margin-bottom:12px">Pick a username for your public Asteria page. It shows your points and public channel stats only. Nothing is published until you turn it on.</p>
       <div class="split" style="align-items:end">
         <div class="field">
           <label for="settings-username">Username</label>
           <div style="display:flex;align-items:center;gap:8px">
-            <span class="mono muted">orbit.navaratne.uk/@</span>
+            <span class="mono muted">asteria.navaratne.uk/@</span>
             <input class="input" id="settings-username" maxlength="30" placeholder="your-name" autocomplete="off" spellcheck="false">
           </div>
         </div>
@@ -1213,7 +1238,7 @@ const VIEWS = {
     <aside class="section${features.joinPrompt === false ? ' hidden' : ''}">
       <div class="section-head"><h2>Slack channel</h2><span class="tag" id="join-channel-state">checking</span></div>
       <div class="panel">
-        <p class="small muted" id="join-channel-copy">Orbit can add you to the channel for huddle alerts and the daily chatter.</p>
+        <p class="small muted" id="join-channel-copy">Asteria can add you to the channel for huddle alerts and the daily chatter.</p>
         <div class="panel-actions">
           <button class="btn tiny" type="button" id="settings-join-btn">Join channel</button>
         </div>
@@ -1261,7 +1286,7 @@ const VIEWS = {
             <div class="field"><label for="p-welcomer">Welcomer</label><select id="p-welcomer"><option value="1">On</option><option value="0">Off</option></select></div>
             <div class="field"><label for="p-timezone">Timezone</label><input class="input" id="p-timezone" placeholder="UTC"></div>
           </div>
-          <div class="field"><label for="p-botname">Bot display name</label><input class="input" id="p-botname" placeholder="Jacob's Orbit"></div>
+          <div class="field"><label for="p-botname">Bot display name</label><input class="input" id="p-botname" placeholder="Asteria"></div>
           <div class="field"><label for="p-rules">Rules canvas URL</label><input class="input" id="p-rules" placeholder="https://..."></div>
           <div><button class="btn" type="button" id="p-save">Save personal channel</button></div>
         </div>
@@ -1275,7 +1300,7 @@ const VIEWS = {
   </div>`,
   // A page for a section somebody cannot open. Without it the 403 branch asked
   // for a view that does not exist, renderApp fell back to the dashboard, and a
-  // forbidden page rendered as a dead skeleton titled "Orbit · Orbit".
+  // forbidden page rendered as a dead skeleton titled "Asteria · Asteria".
   opencode: () => `  <div class="page-head">
     <div>
       <p class="kicker">opencode</p>
@@ -1314,7 +1339,7 @@ const VIEWS = {
     <div class="actions"><a class="btn" href="/dashboard">Back to the dashboard</a></div>
   </div>
   <section class="section"><div class="panel" style="padding:20px">
-    <p class="muted">If you think you should be able to see this, ask whoever runs this Orbit to check your role.</p>
+    <p class="muted">If you think you should be able to see this, ask whoever runs this Asteria to check your role.</p>
   </div></section>`,
 };
 
@@ -1380,7 +1405,7 @@ function initJoinPrompt(){
         if (errorEl) {
           errorEl.textContent = (error && error.message && error.message !== 'request failed')
             ? error.message
-            : 'Orbit could not add you to #' + name + ' automatically. Open the channel in Slack and join there.';
+            : 'Asteria could not add you to #' + name + ' automatically. Open the channel in Slack and join there.';
           errorEl.classList.remove('hidden');
         }
         if (open) open.classList.remove('hidden');
@@ -1818,7 +1843,7 @@ async function initUsers(){
         '</div>' +
         '<div class="ud-actions"><button class="btn tiny" type="button" id="ud-save-flags">Save moderation</button><span class="saved" id="ud-flags-status"></span></div>' +
       '</div>' +
-      '<div class="ud-block"><h3>Access</h3><p class="small muted" style="margin-bottom:8px">Give this person access to specific parts of Orbit.</p>' +
+      '<div class="ud-block"><h3>Access</h3><p class="small muted" style="margin-bottom:8px">Give this person access to specific parts of Asteria.</p>' +
         '<div class="ud-perms">' + perms + '</div>' +
         '<div class="ud-actions" style="margin-top:10px"><button class="btn tiny" type="button" id="ud-save-perms">Save access</button><span class="saved" id="ud-perms-status"></span></div>' +
       '</div>' +
@@ -1990,7 +2015,7 @@ async function initAdmin(){
   $('orchard-uptime').textContent = dur(orc.uptimeSeconds || 0);
   $('orchard-node').textContent = orc.node || 'node';
   const details = [
-    ['Deployment', esc(orc.deployment || 'orbit')],
+    ['Deployment', esc(orc.deployment || 'asteria')],
     ['Status', esc(orc.status || 'unknown')],
     ['Build tag', '<span class="mono">' + esc(orc.buildTag || 'dev') + '</span>'],
     ['Pod', '<span class="mono">' + esc(orc.pod || '') + '</span>'],
@@ -2189,6 +2214,68 @@ async function initAdmin(){
     };
   } catch (error) {}
 
+  // AI settings
+  try {
+    const aiData = await api('/api/admin/ai');
+    const aiSettings = aiData.settings || {};
+    const modelChoices = aiData.models || [];
+    const modelSelect = $('ai-model');
+    if (modelSelect) {
+      const known = modelChoices.map(function (m) { return m.id; });
+      if (aiSettings.model && !known.includes(aiSettings.model)) {
+        modelChoices.unshift({ id: aiSettings.model, label: aiSettings.model, description: '' });
+      }
+      modelSelect.innerHTML = modelChoices.map(function (m) {
+        return '<option value="' + esc(m.id) + '"' + (m.id === aiSettings.model ? ' selected' : '') + '>' + esc(m.label || m.id) + '</option>';
+      }).join('');
+      const updateModelHint = function () {
+        const found = modelChoices.find(function (m) { return m.id === modelSelect.value; });
+        const hint = $('ai-model-hint');
+        if (hint) hint.textContent = found && found.description ? found.description : '';
+      };
+      updateModelHint();
+      modelSelect.onchange = updateModelHint;
+    }
+    if ($('ai-enabled')) $('ai-enabled').checked = aiSettings.enabled !== false;
+    if ($('ai-access-mode')) $('ai-access-mode').value = aiSettings.accessMode || 'all';
+    const usersData = await api('/api/admin/users');
+    const users = usersData.users || [];
+    const allowed = new Set(aiSettings.allowedUserIds || []);
+    const list = $('ai-users-list');
+    if (list) {
+      list.innerHTML = users.map(function (u) {
+        const label = (u.name || 'Asteria member') + (u.username ? ' (@' + u.username + ')' : '');
+        return '<label class="check-item"><input type="checkbox" data-ai-user="' + esc(u.id) + '"' + (allowed.has(u.id) ? ' checked' : '') + '>' +
+          '<span><span class="ci-name">' + esc(label) + '</span><span class="ci-desc">' + (u.points ? num.format(u.points) + ' pts' : '') + '</span></span></label>';
+      }).join('') || '<p class="small muted">No people yet.</p>';
+    }
+    function syncAiUsers() {
+      const wrap = $('ai-users-wrap');
+      if (wrap) wrap.classList.toggle('hidden', ($('ai-access-mode') || {}).value !== 'selected');
+    }
+    syncAiUsers();
+    const modeSelect = $('ai-access-mode');
+    if (modeSelect) modeSelect.onchange = syncAiUsers;
+    const saveAi = $('ai-save');
+    if (saveAi) saveAi.onclick = function () {
+      const status = $('ai-status');
+      const chosen = Array.from(document.querySelectorAll('[data-ai-user]')).filter(function (el) { return el.checked; }).map(function (el) { return el.dataset.aiUser; });
+      saveAi.disabled = true;
+      api('/api/admin/ai', {
+        method: 'POST',
+        body: JSON.stringify({
+          enabled: Boolean($('ai-enabled') && $('ai-enabled').checked),
+          model: $('ai-model') ? $('ai-model').value : 'qwen/qwen4-35b-a3b',
+          accessMode: $('ai-access-mode') ? $('ai-access-mode').value : 'all',
+          allowedUserIds: chosen,
+        }),
+      }).then(function () {
+        if (status) { status.textContent = 'saved'; status.classList.add('on'); setTimeout(function () { status.classList.remove('on'); }, 1600); }
+      }).catch(function (error) { if (status) status.textContent = (error && error.message) || 'failed'; })
+        .finally(function () { saveAi.disabled = false; });
+    };
+  } catch (error) {}
+
   // Manual points panel
   try {
     const usersData = await api('/api/admin/users');
@@ -2196,7 +2283,7 @@ async function initAdmin(){
     if (select) {
       const users = usersData.users || [];
       select.innerHTML = '<option value="">Pick a person</option>' + users.map(function (u) {
-        const label = (u.name || 'Orbit member') + (u.username ? ' (@' + u.username + ')' : '') + (u.points ? ' · ' + num.format(u.points) + ' pts' : '');
+        const label = (u.name || 'Asteria member') + (u.username ? ' (@' + u.username + ')' : '') + (u.points ? ' · ' + num.format(u.points) + ' pts' : '');
         return '<option value="' + esc(u.id) + '">' + esc(label) + '</option>';
       }).join('');
     }
@@ -2214,7 +2301,7 @@ async function initAdmin(){
               const avatar = row.avatarUrl
                 ? '<img class="av" src="' + esc(row.avatarUrl) + '" alt="">'
                 : '<span class="av">' + esc((row.userName || '?').slice(0, 2).toUpperCase()) + '</span>';
-              return '<tr><td data-label="Person"><span class="cell-person">' + avatar + '<span class="stack"><span class="name">' + esc(row.userName || 'Orbit member') + '</span></span></span></td>' +
+              return '<tr><td data-label="Person"><span class="cell-person">' + avatar + '<span class="stack"><span class="name">' + esc(row.userName || 'Asteria member') + '</span></span></span></td>' +
                 '<td data-label="Points" class="num">' + (row.points > 0 ? '+' : '') + num.format(row.points) + '</td>' +
                 '<td data-label="Reason">' + esc(row.reason || '') + '</td>' +
                 '<td data-label="When" class="small muted nowrap">' + esc(String(row.created_at || '').slice(0, 16)) + '</td></tr>';
@@ -2295,8 +2382,8 @@ async function initSettings(){
     if (!theme || theme === DEFAULT_THEME) document.documentElement.removeAttribute('data-theme');
     else document.documentElement.dataset.theme = theme;
     try {
-      if (!theme || theme === DEFAULT_THEME) localStorage.removeItem('orbit-theme');
-      else localStorage.setItem('orbit-theme', theme);
+      if (!theme || theme === DEFAULT_THEME) localStorage.removeItem('asteria-theme');
+      else localStorage.setItem('asteria-theme', theme);
     } catch (e) {}
     if (grid) grid.querySelectorAll('[data-theme-choice]').forEach(function (el) {
       el.setAttribute('aria-checked', el.dataset.themeChoice === theme ? 'true' : 'false');
@@ -2321,7 +2408,7 @@ async function initSettings(){
 
   api('/api/me/settings').then(function (data) {
     let local = '';
-    try { local = localStorage.getItem('orbit-theme') || ''; } catch (e) {}
+    try { local = localStorage.getItem('asteria-theme') || ''; } catch (e) {}
     apply(local || data.theme || DEFAULT_THEME);
 
     const account = $('settings-account');
@@ -2351,7 +2438,7 @@ async function initSettings(){
       if (profileLink) {
         profileLink.innerHTML = username
           ? (isPublic ? 'Your page: <a href="/@' + encodeURIComponent(username) + '" target="_blank" rel="noopener">/@' + esc(username) + '</a>' : 'Preview is private until you turn it on. Pick a username and flip the switch.')
-          : 'Choose a username to claim your Orbit page.';
+          : 'Choose a username to claim your Asteria page.';
       }
     }
     if (usernameInput && !usernameInput.value) usernameInput.value = data.username || data.slugSuggestion || '';
@@ -2394,10 +2481,10 @@ async function initSettings(){
     if (!channel || !joinBtn) {
       if (joinBtn) joinBtn.disabled = true;
       if (state) state.textContent = 'off';
-      if (copy) copy.textContent = 'No join channel is configured for Orbit.';
+      if (copy) copy.textContent = 'No join channel is configured for Asteria.';
       return;
     }
-    if (copy) copy.textContent = 'Orbit can add you to #' + channel.name + ' for huddle alerts and the daily chatter.';
+    if (copy) copy.textContent = 'Asteria can add you to #' + channel.name + ' for huddle alerts and the daily chatter.';
     joinBtn.textContent = 'Join #' + channel.name;
     if (state) {
       state.textContent = channel.promptDone ? 'answered' : 'not joined';
@@ -2418,7 +2505,7 @@ async function initSettings(){
           if (joinError) {
             joinError.textContent = (error && error.message && error.message !== 'request failed')
               ? error.message
-              : 'Orbit could not add you automatically. Open Slack and join there.';
+              : 'Asteria could not add you automatically. Open Slack and join there.';
             joinError.classList.remove('hidden');
           }
         });

@@ -154,7 +154,7 @@ describe('dashboard server', () => {
       assert.equal(landing.status, 200);
       assert.match(landing.headers.get('content-type'), /text\/html/);
       const landingHtml = await landing.text();
-      assert.match(landingHtml, /orbit/);
+      assert.match(landingHtml, /asteria/);
       assert.match(landingHtml, /<em>scored<\/em> and remembered/, 'the public page explains the product');
       assert.match(landingHtml, /--accent:#fabd2f/, 'the gruvbox yellow accent is used');
       assert.match(landingHtml, /color-scheme:dark/, 'everything is dark');

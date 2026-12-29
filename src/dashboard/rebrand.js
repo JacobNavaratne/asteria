@@ -1,7 +1,17 @@
 import { ORBIT_FAVICON, ORBIT_MARK_SVG } from './theme.js';
 import { BASE, CREDIT_LINE, FONT_FACES, THEME_BOOT, TOKENS } from './ui.js';
 
-const SITE = (process.env.ORBIT_SITE_URL || 'https://orbit.navaratne.uk').replace(/\/+$/, '');
+const SITE = (process.env.ASTERIA_SITE_URL || process.env.ORBIT_SITE_URL || 'https://asteria.navaratne.uk').replace(
+  /\/+$/,
+  '',
+);
+const MAIN_HOST = (() => {
+  try {
+    return new URL(SITE).hostname.toLowerCase();
+  } catch {
+    return 'asteria.navaratne.uk';
+  }
+})();
 
 /**
  * Hosts that used to be the product and now only carry the move notice.
@@ -9,10 +19,24 @@ const SITE = (process.env.ORBIT_SITE_URL || 'https://orbit.navaratne.uk').replac
  * defaulted to the name this bot actually answered on.
  */
 function legacyHosts() {
-  return (process.env.ORBIT_LEGACY_HOSTS || 'asteria.navaratne.uk')
+  return (
+    process.env.ASTERIA_LEGACY_HOSTS ||
+    process.env.ORBIT_LEGACY_HOSTS ||
+    'orbit.navaratne.uk,orbit.jacobn.xyz,asteria.jacobn.xyz'
+  )
     .split(',')
     .map((host) => host.trim().toLowerCase())
-    .filter(Boolean);
+    .filter((host) => host && host !== MAIN_HOST);
+}
+
+export function mainSiteUrl() {
+  return SITE;
+}
+
+export function legacyRedirectTarget({ path = '/', search = '' } = {}) {
+  const safePath = String(path || '/').startsWith('/') && !String(path).startsWith('//') ? String(path) : '/';
+  const safeSearch = String(search || '').startsWith('?') ? String(search) : '';
+  return `${SITE}${safePath}${safeSearch}`;
 }
 
 export function isLegacyHost(hostHeader) {
@@ -41,7 +65,7 @@ export function renderRebrandPage({ path = '/', search = '' } = {}) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>This site isn't here anymore · Jacob's Orbit</title>
+<title>This site isn't here anymore · Asteria</title>
 <meta name="robots" content="noindex,follow">
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
@@ -74,21 +98,21 @@ main p.small{margin:16px 0 0;font-size:13px;color:var(--muted)}
 </head>
 <body>
 <main>
-  <div class="brand"><span class="brand-mark" style="display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--accent-soft);color:var(--accent)">${ORBIT_MARK_SVG}</span>jacob's orbit</div>
+  <div class="brand"><span class="brand-mark" style="display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--accent-soft);color:var(--accent)">${ORBIT_MARK_SVG}</span>asteria</div>
   <div class="hero">
     <div>
       <p class="kicker">we moved</p>
       <h1>This site isn't <span>here</span> anymore.</h1>
-      <p>Jacob's Orbit has moved to <span class="host">${escapeAttr(host)}</span>. Same bot, same points, same sign in, new home.</p>
+      <p>Asteria has moved to <span class="host">${escapeAttr(host)}</span>. Same bot, same points, same sign in, new home.</p>
       <p>The button below takes you to the same page on the new site.</p>
     </div>
-    <img class="art" src="/assets/orbit-avatar.png" alt="">
+    <img class="art" src="/assets/asteria-avatar.png" alt="">
   </div>
   <div class="actions">
-    <a class="btn" href="${escapeAttr(target)}">Take me to Orbit</a>
+    <a class="btn" href="${escapeAttr(target)}">Take me to Asteria</a>
   </div>
   <p class="small">Taking you to <span class="host">${escapeAttr(host)}</span> in <span id="count">10</span> seconds.</p>
-  <span class="credit">${CREDIT_LINE} · built on the Hack Club design system</span>
+  <span class="credit">${CREDIT_LINE}</span>
 </main>
 <script>
 (function () {

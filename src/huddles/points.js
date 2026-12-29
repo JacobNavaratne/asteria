@@ -22,7 +22,7 @@ export const POINT_RULES = [
   {
     kind: 'minutes',
     label: 'Time in the huddle',
-    detail: '1 point for every minute, counting only the stretches Orbit can prove.',
+    detail: '1 point for every minute, counting only the stretches Asteria can prove.',
   },
   {
     kind: 'rank',
