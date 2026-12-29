@@ -3,16 +3,16 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import initSqlJs from 'sql.js';
 import { summariseAttendance } from '../huddles/attendance.js';
+import { parseParticipantHistory } from '../huddles/points.js';
+import { isSlackUserId } from '../permissions.js';
+import { DEFAULT_QUESTION_PROMPT } from '../services/ai.js';
+import { normalizeTimeValue } from '../utils/time.js';
 import {
   closeRemoteDatabase,
   loadRemoteSnapshot,
   remoteDatabaseConfigured,
   saveRemoteSnapshot,
 } from './remote-store.js';
-import { parseParticipantHistory } from '../huddles/points.js';
-import { isSlackUserId } from '../permissions.js';
-import { DEFAULT_QUESTION_PROMPT } from '../services/ai.js';
-import { normalizeTimeValue } from '../utils/time.js';
 
 const DEFAULT_SETTINGS = {
   personal_channel_owner_id: '',

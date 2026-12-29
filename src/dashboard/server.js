@@ -4,6 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DateTime } from 'luxon';
+import { loadRemoteAsset, remoteDatabaseConfigured, remoteDatabaseStats } from '../database/remote-store.js';
 import { describeHuddleChannels } from '../huddles/channels.js';
 import { awardItems, POINT_RULES } from '../huddles/points.js';
 import { createPermissions, isSlackUserId, parseOwnerIds } from '../permissions.js';
@@ -15,8 +16,8 @@ import { createDashboardAuth } from './auth.js';
 import { createCachetDirectory } from './cachet.js';
 import { createFlaronDirectory } from './flaron.js';
 import { renderHuddlePage } from './huddle-page.js';
+import { buildOrchardStats } from './orchard-stats.js';
 import { resolvePermissions } from './permissions.js';
-import { loadRemoteAsset, remoteDatabaseConfigured } from '../database/remote-store.js';
 import { buildPublicData } from './public-data.js';
 import { isLegacyHost, renderRebrandPage } from './rebrand.js';
 import { channelSlug, parseRecapLink, renderRecapPage } from './recap.js';
@@ -30,6 +31,7 @@ const SESSION_COOKIE = 'asteria_session';
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 const WRAPPED_AUDIO_PATH = path.join(repoRoot, 'assets/audio/wrapped.mp3');
 const STATIC_ASSETS = new Map([
+  ['/assets/allo.woff2', { file: 'assets/fonts/allo.woff2', type: 'font/woff2' }],
   ['/assets/archivo.woff2', { file: 'assets/fonts/archivo-latin.woff2', type: 'font/woff2' }],
   ['/assets/crimson-pro.woff2', { file: 'assets/fonts/crimson-pro.woff2', type: 'font/woff2' }],
   ['/assets/crimson-pro-italic.woff2', { file: 'assets/fonts/crimson-pro-italic.woff2', type: 'font/woff2' }],
@@ -69,6 +71,7 @@ export function createDashboardServer({
   cachet: injectedCachet = null,
   flaron: injectedFlaron = null,
 }) {
+  let requestCount = 0;
   const eventsFilePath = process.env.ASTERIA_STATUS_FILE || path.join(repoRoot, 'data', 'status-events.json');
   const cachet = injectedCachet || createCachetDirectory({ logger });
   const flaron = injectedFlaron || createFlaronDirectory({ logger });
@@ -637,6 +640,11 @@ export function createDashboardServer({
         'tracked but unconfigured': String([...configured].filter((id) => !inBot.includes(id)).length),
         names: inBot.map((id) => `#${names[id] || id}`).join(', ') || 'none',
       },
+      orchard: await buildOrchardStats({
+        startedAt,
+        requestCount,
+        databaseStats: remoteDatabaseStats,
+      }),
     };
   }
 
@@ -722,6 +730,7 @@ export function createDashboardServer({
   });
 
   async function handle(req, res) {
+    requestCount += 1;
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     const route = url.pathname.replace(/\/+$/, '') || '/';
     const method = req.method || 'GET';

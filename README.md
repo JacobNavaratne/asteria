@@ -301,7 +301,8 @@ Orbit uses the OpenAI-compatible Hack Club AI endpoint at `https://ai.hackclub.c
 
 ## Design credits
 
-The website's visual language is based on [hugs.gideon.zip](https://hugs.gideon.zip/) by
-Gideon ([heygideon/hugs-bot](https://github.com/heygideon/hugs-bot)): Crimson Pro and Platypi
-type, paper-noise background, neutral greys, a single rose accent, and the right-hand tab rail.
-The fonts are bundled under the SIL Open Font License (see `assets/fonts/OFL-*.txt`).
+The website's visual language takes heavy inspiration from [JacobNavaratne/xmas-notes](https://github.com/JacobNavaratne/xmas-notes)
+(Allo type, neutral light/dark surfaces, hairline cards, a single rose accent, compact admin shell,
+sticky mobile tab strip and card-style tables on phones). It also builds on the base site design
+from [hugs.gideon.zip](https://hugs.gideon.zip/) by Gideon ([heygideon/hugs-bot](https://github.com/heygideon/hugs-bot)).
+Allo and the other bundled fonts are under the SIL Open Font License (see `assets/fonts/OFL-*.txt`).

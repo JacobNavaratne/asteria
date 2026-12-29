@@ -223,14 +223,14 @@ export function renderHuddlePage(view) {
                 : 'var(--ink-3)';
       const reasons = reasonChips(participant.reasons || []);
       return `<tr${participant.longest || isLongest(participant) ? ' class="longest"' : ''}>
-<td class="rank" style="color:${medal}">${index + 1}</td>
-<td>${personCell(participant.name, participant.avatarUrl)}${reasons ? `<div class="reasons">${reasons}</div>` : ''}${
+<td data-label="#" class="rank" style="color:${medal}">${index + 1}</td>
+<td data-label="Person">${personCell(participant.name, participant.avatarUrl)}${reasons ? `<div class="reasons">${reasons}</div>` : ''}${
         longestStretch > 0
           ? `<div class="bar"><i style="width:${Math.max(2, Math.round(((participant.provableSeconds || 0) / longestStretch) * 100))}%"></i></div>`
           : ''
       }</td>
-<td class="num">${escapeHtml(timeLabel(participant))}</td>
-<td class="num">${participant.points ? `${participant.points}` : '<span class="muted">0</span>'}</td>
+<td data-label="In the call" class="num">${escapeHtml(timeLabel(participant))}</td>
+<td data-label="Points" class="num">${participant.points ? `${participant.points}` : '<span class="muted">0</span>'}</td>
 </tr>`;
     })
     .join('\n');

@@ -112,6 +112,22 @@ export async function loadRemoteAsset(name) {
   };
 }
 
+/** Size and round-trip latency of the Orchard Postgres snapshot database. */
+export async function remoteDatabaseStats() {
+  if (!remoteDatabaseConfigured()) {
+    return null;
+  }
+  await ensureSchema();
+  const startedAt = Date.now();
+  await getPool().query('SELECT 1');
+  const latencyMs = Date.now() - startedAt;
+  const result = await getPool().query('SELECT pg_database_size(current_database()) AS bytes');
+  return {
+    sizeBytes: Number(result.rows?.[0]?.bytes) || 0,
+    latencyMs,
+  };
+}
+
 export async function closeRemoteDatabase() {
   if (pool) {
     const active = pool;

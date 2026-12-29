@@ -163,8 +163,8 @@ describe('dashboard server', () => {
       const landingHtml = await landing.text();
       assert.match(landingHtml, /Orbit/);
       assert.match(landingHtml, /<em>scored<\/em> and remembered/, 'the public page explains the product');
-      assert.match(landingHtml, /--accent:#e11d48/, 'the rose accent comes from the hugs design');
-      assert.match(landingHtml, /color-scheme:light dark/, 'and it follows the system theme');
+      assert.match(landingHtml, /--accent:#e11d48/, 'the rose accent comes from xmas-notes');
+      assert.match(landingHtml, /prefers-color-scheme:dark/, 'and it follows the system theme');
       assert.match(landingHtml, /hugs\.gideon\.zip/, 'the design base is credited');
 
       const anonymous = await fetch(`${harness.base}/dashboard`, { redirect: 'manual' });
@@ -891,9 +891,9 @@ describe('the rebuilt site', () => {
     const html = renderLanding({}) + renderApp({ signedIn: true, role: 'owner', view: 'dashboard' });
     assert.match(html, /--accent:#e11d48/);
     assert.match(html, /--accent:#fb7185/, 'with a dark-mode rose too');
-    assert.match(html, /color-scheme:light dark/);
-    assert.match(html, /Crimson Pro/, 'uses the hugs body face');
-    assert.match(html, /Platypi/, 'and its display face');
+    assert.match(html, /prefers-color-scheme:dark/);
+    assert.match(html, /font-family:'Allo'/, 'uses the xmas-notes Allo face');
+    assert.match(html, /font-variation-settings:'ROND' 50/, 'with the rounded axis set like xmas-notes');
     assert.doesNotMatch(html, /\u2014/, 'no em dashes');
   });
 

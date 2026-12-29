@@ -4,72 +4,76 @@ import { ORBIT_FAVICON, ORBIT_MARK_SVG } from './theme.js';
 import { BASE, CREDIT_LINKS, escapeHtml, FONT_FACES, SHELL_STYLES, TOKENS } from './ui.js';
 
 const ADMIN_STYLES = `
-.breadcrumb{display:inline-flex;align-items:center;gap:6px;font-size:14px;color:var(--muted);margin-bottom:12px}
-.breadcrumb:hover{color:var(--text);text-decoration:none}
-.crumbs{margin-bottom:14px}
-.filter-form{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:18px}
+.breadcrumb{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text-muted);margin-bottom:8px}
+.breadcrumb:hover{color:var(--text-default);text-decoration:none}
+.crumbs{margin-bottom:8px}
+.filter-form{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:14px}
 .filter-form .field{gap:4px}
 .filter-form select,.filter-form input{min-width:170px}
 .filter-form input[type=search]{min-width:210px}
-.status-pill{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;border:1px solid var(--line);
-  border-radius:999px;font-size:12px;color:var(--muted);white-space:nowrap}
-.status-pill.active{color:var(--green);border-color:color-mix(in oklab,var(--green) 35%,transparent)}
-.status-pill.ended{color:var(--ink-2)}
-.status-pill.opted_out,.status-pill.unverified{color:var(--yellow);border-color:color-mix(in oklab,var(--yellow) 40%,transparent)}
+.status-pill{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;font-size:11.5px;
+  font-weight:600;background:var(--bg-sunken);color:var(--text-muted);white-space:nowrap}
 .status-pill i{width:6px;height:6px;border-radius:50%;background:currentColor}
+.status-pill.active{background:var(--green-soft);color:var(--green)}
+.status-pill.ended{background:var(--bg-sunken);color:var(--text-default)}
+.status-pill.opted_out,.status-pill.unverified{background:var(--amber-soft);color:var(--amber)}
 .huddle-list tbody tr{cursor:pointer}
-.huddle-list tbody tr:hover td{background:var(--hover)}
-.huddle-list a.rowlink{color:var(--text);font-family:var(--font-mono);font-size:13px}
+.huddle-list a.rowlink{color:var(--text-default);font-family:var(--font-mono);font-size:12.5px}
 .huddle-list a.rowlink:hover{color:var(--accent);text-decoration:underline}
-.pager{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;font-size:14px;color:var(--muted)}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;font-size:12.5px;color:var(--text-muted);flex-wrap:wrap}
 .pager .btns{display:flex;gap:8px}
-.detail-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:20px}
-.detail-head h1{font-family:var(--font-heading);font-size:clamp(28px,4vw,38px);line-height:1.1;letter-spacing:-.03em;font-weight:600;margin:0}
-.detail-head .sub{color:var(--muted);font-size:15.5px;margin-top:6px}
-.fact-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--line);border-radius:14px;
-  background:var(--panel);overflow:hidden;margin:0 0 22px}
-.fact-grid .cell{padding:14px 16px;border-left:1px solid var(--line)}
-.fact-grid .cell:first-child{border-left:0}
-.fact-grid .k{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:600}
-.fact-grid .v{font-family:var(--font-heading);font-size:22px;font-weight:600;line-height:1.15;margin-top:4px;letter-spacing:-.02em;overflow-wrap:anywhere}
-.fact-grid .v.small{font-size:16px;font-family:var(--font-mono);letter-spacing:0}
-@media (max-width:760px){.fact-grid{grid-template-columns:1fr 1fr}.fact-grid .cell:nth-child(3){border-left:0}.fact-grid .cell:nth-child(n+3){border-top:1px solid var(--line)}}
-.note{border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:10px;background:var(--panel);
-  padding:11px 14px;color:var(--ink-2);font-size:14.5px;margin:0 0 12px}
-.note.warn{border-left-color:var(--yellow)}
-.timeline{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
-.ev{display:grid;grid-template-columns:7.4rem 7.2rem minmax(0,1fr);gap:12px;align-items:start;padding:10px 2px;
-  border-bottom:1px solid var(--line);font-size:15px}
-.ev .when{font-family:var(--font-mono);font-size:12px;color:var(--muted);white-space:nowrap;padding-top:2px}
-.ev .rel{font-family:var(--font-mono);font-size:12px;color:var(--faint);white-space:nowrap;padding-top:2px}
-.ev .what{min-width:0;color:var(--ink-2);overflow-wrap:anywhere}
-.ev .what b{color:var(--text);font-weight:600}
-.ev .tagline{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-right:6px}
-.ev .who{font-family:var(--font-mono);font-size:12px;color:var(--muted)}
-.ev .detail{display:block;color:var(--muted);font-size:13.5px;margin-top:2px;font-family:var(--font-mono);overflow-wrap:anywhere}
-.ev .dotmark{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--muted);margin-right:5px;vertical-align:middle}
+.detail-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:16px}
+.detail-head h1{font-size:24px;line-height:1.1;letter-spacing:-.018em;font-weight:650;margin:0}
+.detail-head .sub{color:var(--text-muted);font-size:12.5px;margin-top:4px}
+.fact-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 12px}
+.fact-grid .cell{background:var(--bg-surface);border-radius:var(--radius-card);box-shadow:var(--shadow-card);padding:14px 16px}
+.fact-grid .k{font-size:12px;color:var(--text-muted);font-weight:550}
+.fact-grid .v{margin-top:6px;font-size:22px;font-weight:650;line-height:1.1;letter-spacing:-.02em;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.fact-grid .v.small{font-size:14px;font-family:var(--font-mono);letter-spacing:0}
+@media (max-width:820px){.fact-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.note{border-radius:12px;background:var(--bg-surface);box-shadow:var(--shadow-card);border-left:3px solid var(--accent);
+  padding:11px 14px;color:var(--text-muted);font-size:13px;margin:0 0 10px}
+.note.warn{border-left-color:var(--amber)}
+.timeline{list-style:none;margin:0;padding:0;border-top:1px solid var(--border-default)}
+.ev{display:grid;grid-template-columns:7.4rem 6.5rem minmax(0,1fr);gap:12px;align-items:start;padding:10px 2px;
+  border-bottom:1px solid var(--border-default);font-size:13px}
+.ev .when{font-family:var(--font-mono);font-size:11.5px;color:var(--text-muted);white-space:nowrap;padding-top:2px}
+.ev .rel{font-family:var(--font-mono);font-size:11.5px;color:var(--text-faint);white-space:nowrap;padding-top:2px}
+.ev .what{min-width:0;color:var(--text-muted);overflow-wrap:anywhere}
+.ev .what b{color:var(--text-default);font-weight:600}
+.ev .who{font-family:var(--font-mono);font-size:11.5px;color:var(--text-muted)}
+.ev .detail{display:block;color:var(--text-muted);font-size:12px;margin-top:2px;font-family:var(--font-mono);overflow-wrap:anywhere}
+.ev .dotmark{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--text-faint);margin-right:5px;vertical-align:middle}
 .ev.join .dotmark{background:var(--green)}
 .ev.leave .dotmark{background:var(--blue)}
-.ev.warn{background:var(--tint);border-left:2px solid var(--yellow);padding-left:8px}
-.ev.err{background:var(--red-tint);border-left:2px solid var(--red);padding-left:8px}
+.ev.warn{background:var(--amber-soft);border-left:2px solid var(--amber);padding-left:8px}
+.ev.err{background:var(--crimson-soft);border-left:2px solid var(--crimson);padding-left:8px}
 .ev.end .dotmark,.ev.start .dotmark{background:var(--accent)}
+.people-table .pname{font-family:var(--font-mono);font-size:12px}
+.reason{display:inline-block;font-family:var(--font-mono);font-size:11px;color:var(--text-muted);background:var(--bg-sunken);
+  border-radius:999px;padding:2px 7px;margin:2px 4px 0 0}
+.section-title{font-size:16px;font-weight:600;margin:20px 0 8px;display:flex;align-items:center;gap:10px}
+.section-title .count{font-family:var(--font-mono);font-size:12px;font-weight:450;color:var(--text-muted)}
+.empty-box{border-radius:12px;background:var(--bg-surface);box-shadow:var(--shadow-card);padding:24px 16px;text-align:center;color:var(--text-muted);font-size:13px}
 @media (max-width:700px){
+  .filter-form{flex-direction:column;align-items:stretch}
+  .filter-form .field{width:100%}
+  .filter-form select,.filter-form input{width:100%;min-width:0;min-height:44px;font-size:16px}
+  .filter-form .btn{min-height:44px}
   .ev{grid-template-columns:1fr;gap:2px;padding:10px 2px}
   .ev .when,.ev .rel{display:inline;padding:0}
   .ev .rel{margin-left:8px}
+  .fact-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .fact-grid .cell{padding:12px}
+  .fact-grid .v{font-size:19px}
+  .detail-head h1{font-size:20px}
+  .pager .btn{min-height:44px}
 }
-.people-table td .who{display:flex;align-items:center;gap:8px}
-.people-table .pname{font-family:var(--font-mono);font-size:13px}
-.reason{display:inline-block;font-family:var(--font-mono);font-size:11px;color:var(--ink-2);background:var(--sunken);
-  border:1px solid var(--line);border-radius:999px;padding:1px 7px;margin:2px 4px 0 0}
-.section-title{font-family:var(--font-heading);font-size:18px;font-weight:600;margin:26px 0 10px;display:flex;align-items:center;gap:10px}
-.section-title .count{font-family:var(--font-mono);font-size:12px;color:var(--muted)}
-.empty-box{border:1px dashed var(--line-2);border-radius:12px;padding:26px 16px;text-align:center;color:var(--muted);font-size:15px}
 `;
 
 function shell({ active = 'huddles', title, body }) {
-  const link = (id, href, label) =>
-    `<a class="navlink${id === active ? ' on' : ''}" href="${href}"${id === active ? ' aria-current="page"' : ''}>${label}</a>`;
+  const link = (id, href, label, icon) =>
+    `<a class="nav-item${id === active ? ' on' : ''}" href="${href}"${id === active ? ' aria-current="page"' : ''}><span class="nav-icon">${icon}</span><span>${label}</span></a>`;
   return `<!doctype html>
 <html lang="en" data-view="admin">
 <head>
@@ -81,20 +85,21 @@ function shell({ active = 'huddles', title, body }) {
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
 <style>${FONT_FACES}${TOKENS}${BASE}${SHELL_STYLES}${ADMIN_STYLES}</style>
 </head>
-<body>
-<div class="shell">
-<aside class="side">
-  <a class="brand" href="/admin"><span class="mark">${ORBIT_MARK_SVG}</span>Orbit Admin</a>
-  <nav class="side-nav" aria-label="Admin sections">
-    ${link('admin', '/admin', 'Admin')}
-    ${link('huddles', '/admin/huddles', 'Huddles')}
-    ${link('dashboard', '/dashboard', 'App')}
-  </nav>
-  <div class="side-foot">
-    <div class="credit">${CREDIT_LINKS}</div>
-  </div>
-</aside>
-<main class="main"><div class="page">${body}</div></main>
+<body class="admin-body">
+<div class="admin-shell">
+  <aside class="sidebar">
+    <a class="brand" href="/admin"><img src="/assets/neocat-heart.png" alt="" class="brand-emoji"><span>Orbit Admin</span></a>
+    <div class="sidebar-label">Admin</div>
+    <nav class="side-nav" aria-label="Admin sections">
+      ${link('admin', '/admin', 'Admin', '⚙️')}
+      ${link('huddles', '/admin/huddles', 'Huddles', '🎧')}
+      ${link('dashboard', '/dashboard', 'App', '📊')}
+    </nav>
+    <div class="sidebar-foot">
+      <div class="admin-credit">${CREDIT_LINKS}</div>
+    </div>
+  </aside>
+  <main class="admin-main"><div class="content"><div class="page">${body}</div></div></main>
 </div>
 </body>
 </html>`;
@@ -303,13 +308,13 @@ export function renderAdminHuddlesIndex({
         : Math.max(0, now - Number(huddle.started_at || 0));
       const link = `/admin/huddles/${encodeURIComponent(huddle.call_id)}`;
       return `<tr data-href="${escapeHtml(link)}">
-  <td class="nowrap"><a class="rowlink" href="${escapeHtml(link)}">${escapeHtml(huddle.call_id)}</a><div class="sub">${escapeHtml(huddle.started_at ? formatWhen(huddle.started_at, timezone) : 'unknown')}</div></td>
-  <td>${escapeHtml(huddle.channel_name ? `#${huddle.channel_name}` : huddle.channel_id || 'no channel')}</td>
-  <td><span class="status-pill ${escapeHtml(status)}"><i></i>${escapeHtml(status.replace(/_/g, ' '))}</span></td>
-  <td class="num">${escapeHtml(huddle.ended_at ? formatHuddleLength(duration) : huddle.started_at ? `${formatHuddleLength(duration)} live` : 'unknown')}</td>
-  <td class="num">${Number(huddle.members) || 0}</td>
-  <td class="num">${huddle.points ? Number(huddle.points) : '-'}</td>
-  <td class="act">${huddle.errors ? `<span class="tag bad">${Number(huddle.errors)} error${Number(huddle.errors) === 1 ? '' : 's'}</span> ` : ''}<a class="btn ghost tiny" href="${escapeHtml(link)}">Timeline</a></td>
+  <td data-label="Huddle" class="nowrap"><a class="rowlink" href="${escapeHtml(link)}">${escapeHtml(huddle.call_id)}</a><div class="sub">${escapeHtml(huddle.started_at ? formatWhen(huddle.started_at, timezone) : 'unknown')}</div></td>
+  <td data-label="Channel">${escapeHtml(huddle.channel_name ? `#${huddle.channel_name}` : huddle.channel_id || 'no channel')}</td>
+  <td data-label="Status"><span class="status-pill ${escapeHtml(status)}"><i></i>${escapeHtml(status.replace(/_/g, ' '))}</span></td>
+  <td data-label="Length" class="num">${escapeHtml(huddle.ended_at ? formatHuddleLength(duration) : huddle.started_at ? `${formatHuddleLength(duration)} live` : 'unknown')}</td>
+  <td data-label="People" class="num">${Number(huddle.members) || 0}</td>
+  <td data-label="Points" class="num">${huddle.points ? Number(huddle.points) : '-'}</td>
+  <td data-label="" class="act">${huddle.errors ? `<span class="tag bad">${Number(huddle.errors)} error${Number(huddle.errors) === 1 ? '' : 's'}</span> ` : ''}<a class="btn ghost tiny" href="${escapeHtml(link)}">Timeline</a></td>
 </tr>`;
     })
     .join('');
@@ -392,11 +397,11 @@ export function renderAdminHuddleDetail({
             .map((reason) => `<span class="reason">${escapeHtml(reason)}</span>`)
             .join('');
           return `<tr>
-  <td><span class="pname">${escapeHtml(person.userId)}</span>${person.name && person.name !== person.userId ? `<div class="sub">${escapeHtml(person.name)}</div>` : ''}</td>
-  <td class="num">${person.intervals}</td>
-  <td class="num">${escapeHtml(person.seconds ? formatHuddleLength(person.seconds) : '0m')}${person.partial ? ' +' : ''}</td>
-  <td class="num">${person.points || 0}</td>
-  <td>${reasons || '<span class="muted">-</span>'}</td>
+  <td data-label="Person"><span class="pname">${escapeHtml(person.userId)}</span>${person.name && person.name !== person.userId ? `<div class="sub">${escapeHtml(person.name)}</div>` : ''}</td>
+  <td data-label="Intervals" class="num">${person.intervals}</td>
+  <td data-label="Recorded time" class="num">${escapeHtml(person.seconds ? formatHuddleLength(person.seconds) : '0m')}${person.partial ? ' +' : ''}</td>
+  <td data-label="Points" class="num">${person.points || 0}</td>
+  <td data-label="Reasons">${reasons || '<span class="muted">-</span>'}</td>
 </tr>`;
         })
         .join('')

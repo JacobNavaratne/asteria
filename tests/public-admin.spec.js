@@ -170,6 +170,37 @@ describe('public side', () => {
   });
 });
 
+describe('admin Orchard stats', () => {
+  it('returns Orchard runtime stats on the admin endpoint and renders the panel', async () => {
+    const harness = await createSeededServer({
+      seedStore(store) {
+        store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
+      },
+    });
+    try {
+      const owner = harness.cookieFor('UOWNER');
+      const res = await fetch(`${harness.base}/api/admin`, { headers: { cookie: owner } });
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.equal(data.orchard.status, 'Running');
+      assert.equal(data.orchard.deployment, 'orbit');
+      assert.equal(typeof data.orchard.memoryMB, 'number');
+      assert.equal(typeof data.orchard.memoryLimitMB, 'number');
+      assert.equal(typeof data.orchard.requestsSinceStart, 'number');
+      assert.equal(typeof data.orchard.dbSizeMB, 'number');
+      const anon = await fetch(`${harness.base}/api/admin`);
+      assert.equal(anon.status, 403);
+      const page = await fetch(`${harness.base}/admin`, { headers: { cookie: owner } });
+      const html = await page.text();
+      assert(html.includes('id="orchard-memory"'), 'the panel has memory stats');
+      assert(html.includes('id="orchard-details"'), 'and the runtime detail list');
+      assert(html.includes('Orchard runtime'));
+    } finally {
+      await harness.stop();
+    }
+  });
+});
+
 describe('admin huddle timeline pages', () => {
   const CALL = 'R0ADMIN12345';
 

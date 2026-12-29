@@ -1,4 +1,4 @@
-import { CTP, ORBIT_FAVICON, ORBIT_MARK_SVG } from './theme.js';
+import { ORBIT_FAVICON, ORBIT_MARK_SVG } from './theme.js';
 import {
   BASE,
   CREDIT_LINE,
@@ -22,69 +22,86 @@ import {
  */
 
 const PUBLIC_STYLES = `
-.home{padding-top:8px}
+.public-body{font-size:16px;line-height:1.5;font-weight:450;background:var(--bg-app);color:var(--text-default);font-variation-settings:'ROND' 50;overflow-x:hidden}
+.public-shell{display:flex;min-height:100vh}
+.public-main{flex:1;min-width:0;padding:2rem}
+.public-main>*{max-width:46rem;min-width:0}
+.public-side{display:none}
+.tabs{display:flex;gap:1.5rem}
+.tab{text-decoration:none;color:var(--muted);font-weight:500;white-space:nowrap;transition:color 180ms ease}
+.tab:hover{color:var(--text-default)}
+.tab.active{color:var(--accent);font-weight:650}
+.tabs-mobile{margin-bottom:1.75rem;padding-bottom:.65rem;border-bottom:1px solid var(--line);flex-wrap:wrap;font-size:1.4rem;line-height:1.2;letter-spacing:-.02em;gap:.15rem 1.15rem}
+.tabs-mobile .tab{display:inline-flex;align-items:center;min-height:2.75rem;padding:.35rem .1rem;position:relative;z-index:1}
+.public-foot{display:flex;flex-wrap:wrap;gap:.75rem 1.5rem;margin-top:2rem;font-size:1.1rem;color:var(--muted)}
+.public-foot a{color:var(--text-muted);text-decoration:none}
+.public-foot a:hover{color:var(--text-default);text-decoration:underline;text-underline-offset:2px}
+@media (min-width:1024px){
+  .public-main{padding:3rem}
+  .tabs-mobile,.foot-mobile{display:none}
+  .public-side{display:flex;flex-direction:column;width:17rem;flex:none;margin:3rem 3rem 3rem 0;padding-left:1.5rem;border-left:1px solid var(--line)}
+  .tabs-side{flex-direction:column;gap:.75rem;flex:1}
+  .tabs-side .tab{font-size:1.875rem;letter-spacing:-.02em;line-height:1.2;position:relative}
+  .tabs-side .tab.active::before{content:'';position:absolute;left:-1.56rem;top:.3rem;width:3px;height:1.5rem;border-radius:1px;background:var(--accent)}
+  .public-side .public-foot{flex-direction:column;gap:.5rem;margin-top:1.5rem;font-size:1.25rem}
+}
 .emoji{width:64px;height:64px;object-fit:contain;transform:rotate(6deg);animation:bob 1.4s ease-in-out infinite alternate}
 @keyframes bob{to{transform:rotate(6deg) translateY(-4px)}}
 @media (prefers-reduced-motion:reduce){.emoji{animation:none}}
-.home h1{margin:.35rem 0 0;font-size:clamp(2.7rem,7vw,3.6rem);line-height:1.02;font-weight:600;letter-spacing:-.035em}
-.home .subtitle{margin:1rem 0 0;font-size:clamp(1.3rem,2.4vw,1.55rem);color:var(--muted);line-height:1.35;max-width:38ch}
+.home h1{margin:.5rem 0 0;font-size:clamp(2.5rem,6vw,3rem);line-height:1.05;font-weight:600;letter-spacing:-.025em}
+.home .subtitle{margin:1rem 0 0;font-size:1.5rem;color:var(--muted);line-height:1.35}
 .home .subtitle em{font-style:normal;color:var(--accent)}
-.notice{margin:0 0 20px;padding:10px 14px;border:1px solid var(--red-ring);border-radius:10px;background:var(--red-tint);font-size:15px}
-.commands{margin-top:2rem;border-top:1px solid var(--line);display:grid;grid-template-columns:1fr;column-gap:1.25rem}
-@media (min-width:900px){.commands{grid-template-columns:1fr 1fr}}
+.notice{margin:0 0 1.25rem;padding:.75rem .9rem;border:1px solid var(--line);border-radius:.5rem;background:var(--panel);color:var(--text-default);font-size:.95rem}
+.commands{margin-top:2rem;border-top:1px solid var(--line);display:grid;grid-template-columns:1fr;column-gap:1rem}
+@media (min-width:1100px){.commands{grid-template-columns:1fr 1fr}}
 .command{padding:1rem 0 1.25rem;border-bottom:1px solid var(--line)}
-.command-label{margin:0;font-size:1.15rem;font-weight:600;font-family:var(--font-body)}
-.codebox{display:inline-flex;align-items:center;gap:.5rem;min-height:2.5rem;margin-top:.5rem;padding:0 .4rem 0 .8rem;
-  border:1px solid var(--line);border-radius:8px;background:var(--panel);box-shadow:0 1px 2px rgba(0,0,0,.04);
-  font-family:var(--font-mono);font-size:.92rem}
+.command-label{margin:0;font-size:1.25rem;font-weight:600}
+.codebox{display:inline-flex;align-items:center;gap:.5rem;height:2.5rem;margin-top:.5rem;padding:0 .375rem 0 .75rem;border:1px solid var(--line);border-radius:.375rem;background:var(--panel);box-shadow:0 1px 2px rgb(0 0 0 / .04);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.95rem}
 .codebox .accent{color:var(--accent)}
-.copy-btn{display:grid;place-items:center;width:1.9rem;height:1.9rem;border:0;border-radius:6px;background:transparent;
-  color:var(--muted);cursor:pointer;transition:background .15s,color .15s}
-.copy-btn:hover{background:var(--hover);color:var(--text)}
+.copy-btn{display:grid;place-items:center;width:1.75rem;height:1.75rem;border:0;border-radius:4px;background:transparent;color:var(--muted);cursor:pointer}
+.copy-btn:hover{background:var(--line);color:var(--text-default)}
 .copy-btn.copied{color:var(--accent)}
-.copy-btn.copy-failed{opacity:.55}
-.link-line{margin:1.6rem 0 0;font-size:1.25rem;color:var(--muted);line-height:1.4}
-.link-line a.inline{color:var(--accent);font-weight:600;display:inline-flex;align-items:center;gap:4px}
-.link-line a.inline:hover{text-decoration:underline}
-.home-cta{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:1.5rem}
-.home-notes{margin-top:2.6rem;border-top:1px solid var(--line)}
-.home-notes .note-row{display:grid;grid-template-columns:minmax(0,12rem) minmax(0,1fr);gap:1rem;padding:.85rem 0;border-bottom:1px solid var(--line)}
-.home-notes b{font-size:1.05rem;font-weight:600}
-.home-notes span{color:var(--muted);font-size:1rem}
-@media (max-width:560px){.home-notes .note-row{grid-template-columns:1fr;gap:2px}}
-.public-board{margin-top:2.6rem}
-.public-board h2{font-family:var(--font-heading);font-size:1.45rem;font-weight:600;margin-bottom:.35rem}
-.public-board .lede{color:var(--muted);font-size:1.05rem;margin-bottom:1rem}
-.stat-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:1rem 0 1.6rem}
-.stat-strip .cell{padding:.9rem .8rem .9rem 0}
-.stat-strip .cell+.cell{padding-left:.9rem;border-left:1px solid var(--line)}
-.stat-strip .k{font-size:11px;letter-spacing:.11em;text-transform:uppercase;color:var(--muted);font-weight:600}
-.stat-strip .v{font-family:var(--font-heading);font-size:clamp(1.7rem,3vw,2.2rem);font-weight:600;line-height:1.1;margin-top:.25rem;font-variant-numeric:tabular-nums}
-.stat-strip .n{font-size:12.5px;color:var(--muted);margin-top:2px}
-@media (max-width:620px){.stat-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .stat-strip .cell:nth-child(3){border-left:0}
-  .stat-strip .cell:nth-child(n+3){border-top:1px solid var(--line)}
-  .stat-strip .cell:nth-child(3),.stat-strip .cell:nth-child(4){padding-top:.9rem}}
-.lb-box{border-top:1px solid var(--line)}
-.lb-row{display:grid;grid-template-columns:1.7rem 2.2rem minmax(0,1fr) auto;align-items:center;gap:.7rem;
-  min-height:3.4rem;padding:.4rem 0;border-bottom:1px solid var(--line)}
-.lb-rank{color:var(--muted);font-family:var(--font-mono);font-size:.85rem;text-align:right}
-.lb-row:nth-child(1) .lb-rank{color:var(--yellow)}
-.lb-row:nth-child(2) .lb-rank{color:var(--orange)}
-.lb-row:nth-child(3) .lb-rank{color:var(--ink-2)}
-.lb-avatar{width:2rem;height:2rem;border-radius:50%;object-fit:cover;border:1px solid var(--line);background:var(--sunken);display:grid;place-items:center;font-size:.75rem;color:var(--muted);font-family:var(--font-mono)}
-.lb-name{font-size:1.15rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.lb-name a{color:inherit}
-.lb-points{font-family:var(--font-heading);font-size:1.15rem;font-weight:600;font-variant-numeric:tabular-nums}
-.lb-empty{padding:1.2rem 0;border-bottom:1px solid var(--line);color:var(--muted);font-style:italic}
-.public-channels{margin-top:2rem}
-.public-channels h2{font-family:var(--font-heading);font-size:1.3rem;margin-bottom:.5rem}
-.public-channels .ch-row{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,auto);gap:1.5rem;padding:.65rem 0;border-bottom:1px solid var(--line);font-size:1rem}
-.public-channels .ch-row.head{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);border-top:1px solid var(--line)}
-.public-channels .num{font-family:var(--font-mono);font-variant-numeric:tabular-nums;text-align:right}
-@media (max-width:560px){.public-channels .ch-row{grid-template-columns:minmax(0,1fr) auto auto;gap:.75rem}.public-channels .ch-row .hide-sm{display:none}}
-.public-page h1{margin:.3rem 0 0;font-family:var(--font-heading);font-size:clamp(2.4rem,5vw,3.2rem);line-height:1.05;font-weight:600;letter-spacing:-.03em}
-.public-page .lede{margin-top:.75rem;color:var(--muted);font-size:1.2rem;max-width:52ch}
+.copy-btn.copy-failed{color:var(--muted);opacity:.6}
+.copy-btn svg{width:15px;height:15px}
+.link-line{margin:1.5rem 0 0;font-size:1.25rem;color:var(--muted);line-height:1.4}
+.link-line a.inline{color:var(--accent);font-weight:600;text-decoration:none}
+.link-line a.inline:hover{color:var(--accent-hover);text-decoration:underline;text-underline-offset:2px}
+.public-board{margin-top:2.25rem;border-top:1px solid var(--line);padding-top:1.25rem}
+.public-board h2{margin:0;font-size:1.3rem;font-weight:600;letter-spacing:-.015em}
+.public-board .lede{margin:.35rem 0 0;color:var(--muted);font-size:1rem;line-height:1.5}
+.rows{margin-top:1.25rem;border-top:1px solid var(--line)}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:1.5rem;padding:.8rem 0;border-bottom:1px solid var(--line);font-size:1.125rem}
+.row .k{color:var(--muted);flex:0 0 auto}
+.row .v{font-weight:600;text-align:right;font-variant-numeric:tabular-nums;min-width:0;overflow-wrap:anywhere;word-break:break-word}
+.lb{margin-top:1.25rem;border-top:1px solid var(--line)}
+.lb-row{display:grid;grid-template-columns:1.5rem 2.3rem minmax(0,1fr) auto;align-items:center;gap:.75rem;padding:.75rem 0;border-bottom:1px solid var(--line)}
+.lb-rank{color:var(--muted);font-weight:600;font-variant-numeric:tabular-nums;font-size:.95rem}
+.lb-rank.top{color:var(--accent)}
+.lb-avatar-wrap{position:relative;width:2.3rem;height:2.3rem;display:grid;place-items:center;overflow:hidden;border-radius:50%;border:1px solid var(--line);background:var(--panel)}
+.lb-initial{color:var(--muted);font-size:.85rem;font-weight:650}
+.lb-avatar{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.lb-avatar.broken{display:none}
+.lb-person{display:flex;flex-direction:column;min-width:0}
+.lb-name{font-size:1.05rem;font-weight:600;overflow-wrap:anywhere}
+.lb-sub{color:var(--muted);font-size:.9rem}
+.lb-total{display:flex;flex-direction:column;align-items:flex-end;font-weight:650;font-variant-numeric:tabular-nums}
+.lb-total-label{color:var(--muted);font-size:.78rem;font-weight:450}
+.lb-empty{padding:.85rem 0;border-bottom:1px solid var(--line);color:var(--muted);font-size:1rem;font-style:italic}
+.public-page h1{margin:.5rem 0 0;font-size:clamp(2.5rem,6vw,3rem);line-height:1.05;font-weight:600;letter-spacing:-.025em}
+.public-page .lede{margin:1rem 0 0;color:var(--muted);font-size:1.25rem;line-height:1.4}
+.public-channels{margin-top:1.75rem}
+.public-channels h2{margin:0;font-size:1.2rem;font-weight:600}
+@media (max-width:640px){
+  .public-main{padding:1.25rem}
+  .tabs-mobile{margin-bottom:1.25rem;padding-bottom:.5rem;font-size:1.25rem;gap:.1rem 1rem}
+  .tabs-mobile .tab{min-height:2.6rem}
+  .row{font-size:1rem;gap:1rem}
+  .lb-row{grid-template-columns:1.25rem 2.1rem minmax(0,1fr) auto;gap:.6rem}
+  .lb-avatar-wrap{width:2.1rem;height:2.1rem}
+  .lb-name{font-size:1rem}
+  .public-foot{font-size:1rem;gap:.5rem 1rem}
+  .link-line{font-size:1.15rem}
+}
 `;
 
 const PUBLIC_NAV = [
@@ -92,23 +109,22 @@ const PUBLIC_NAV = [
   ['leaderboard', 'Leaderboard', '/leaderboard'],
 ];
 
-function publicRail(active, signedIn) {
-  const links = PUBLIC_NAV.map(
+function publicTabs(active, cls) {
+  return PUBLIC_NAV.map(
     ([id, label, href]) =>
-      `<a class="navlink${id === active ? ' on' : ''}" href="${href}"${id === active ? ' aria-current="page"' : ''}>${label}</a>`,
+      `<a class="tab${id === active ? ' active' : ''}" href="${href}"${
+        id === active ? ' aria-current="page"' : ''
+      }>${label}</a>`,
   ).join('');
-  return `<aside class="side">
-  <a class="brand" href="/"><span class="mark">${ORBIT_MARK_SVG}</span>Orbit</a>
-  <nav class="side-nav" aria-label="Site">${links}</nav>
-  <div class="side-foot">
-    <div class="credit">${CREDIT_LINKS}</div>
-    ${
-      signedIn
-        ? '<a class="btn tiny" href="/dashboard">Open Orbit</a>'
-        : '<a class="btn tiny" href="/login">Sign in with Slack</a>'
-    }
-  </div>
-</aside>`;
+}
+
+function publicFooter(signedIn) {
+  return `
+    ${signedIn ? '<a href="/dashboard">open dashboard</a>' : '<a href="/login">sign in with Slack</a>'}
+    <a href="/leaderboard">leaderboard</a>
+    <a href="/health">status</a>
+    <a href="https://github.com/JacobNavaratne/asteria" target="_blank" rel="noopener">source</a>
+    <a href="https://hugs.gideon.zip/" target="_blank" rel="noopener">design from hugs.gideon.zip</a>`;
 }
 
 const PUBLIC_SCRIPT = `
@@ -135,44 +151,51 @@ async function loadPublic(){
     if (!res.ok) throw new Error('request failed');
     data = await res.json();
   } catch (error) {
-    board.innerHTML = '<p class="lb-empty">Live numbers are unavailable right now. Try again in a moment.</p>';
+    const fallback = $('public-leaderboard');
+    if (fallback) fallback.innerHTML = '<p class="lb-empty">Live numbers are unavailable right now. Try again in a moment.</p>';
     return;
   }
   const t = data.totals || {};
-  const strip = $('public-stats');
-  if (strip) {
-    strip.innerHTML =
-      '<div class="cell"><div class="k">Huddles</div><div class="v">' + num.format(t.huddles || 0) + '</div><div class="n">in public channels</div></div>' +
-      '<div class="cell"><div class="k">Hours in huddles</div><div class="v">' + esc(hours(t.seconds)) + '</div><div class="n">proven time</div></div>' +
-      '<div class="cell"><div class="k">People</div><div class="v">' + num.format(t.people || 0) + '</div><div class="n">who joined in</div></div>' +
-      '<div class="cell"><div class="k">Channels</div><div class="v">' + num.format(t.channels || 0) + '</div><div class="n">public, tracked</div></div>';
+  const stats = $('public-stats');
+  if (stats) {
+    stats.innerHTML = [
+      ['Huddles tracked', num.format(t.huddles || 0)],
+      ['Hours in huddles', esc(hours(t.seconds))],
+      ['People', num.format(t.people || 0)],
+      ['Public channels', num.format(t.channels || 0)],
+    ].map(function (row) {
+      return '<div class="row"><span class="k">' + row[0] + '</span><span class="v">' + row[1] + '</span></div>';
+    }).join('');
   }
   const rows = data.leaderboard || [];
   const list = $('public-leaderboard');
   if (list) {
-    list.innerHTML = rows.length
-      ? rows.map(function (row) {
-          const img = row.avatarUrl
-            ? '<img class="lb-avatar" src="' + esc(row.avatarUrl) + '" alt="" loading="lazy" onerror="this.classList.add('broken');this.replaceWith(Object.assign(document.createElement('span'),{className:'lb-avatar',textContent:'?'}))">'
-            : '<span class="lb-avatar">' + esc((row.name || '?').slice(0, 1).toUpperCase()) + '</span>';
-          return '<div class="lb-row">' +
-            '<span class="lb-rank">#' + num.format(row.rank) + '</span>' +
-            img +
-            '<span class="lb-name">' + esc(row.name) + '</span>' +
-            '<span class="lb-points">' + num.format(row.points) + '</span>' +
-          '</div>';
-        }).join('')
-      : '<p class="lb-empty">No points scored in public channels yet.</p>';
+    if (!rows.length) {
+      list.innerHTML = '<p class="lb-empty">No points scored in public channels yet.</p>';
+    } else {
+      list.innerHTML = rows.map(function (row) {
+        const initial = esc((row.name || '?').slice(0, 1).toUpperCase());
+        const img = row.avatarUrl
+          ? '<span class="lb-avatar-wrap"><span class="lb-initial">' + initial + '</span><img class="lb-avatar" src="' + esc(row.avatarUrl) + '" alt="" loading="lazy" onerror="this.classList.add(\\'broken\\')"></span>'
+          : '<span class="lb-avatar-wrap"><span class="lb-initial">' + initial + '</span></span>';
+        return '<div class="lb-row">' +
+          '<span class="lb-rank' + (row.rank <= 3 ? ' top' : '') + '">' + num.format(row.rank) + '</span>' +
+          img +
+          '<span class="lb-person"><span class="lb-name">' + esc(row.name) + '</span></span>' +
+          '<span class="lb-total">' + num.format(row.points) + '<span class="lb-total-label">points</span></span>' +
+        '</div>';
+      }).join('');
+    }
   }
   const ch = $('public-channels');
   if (ch) {
     const channels = data.channels || [];
     ch.innerHTML = channels.length
-      ? '<div class="ch-row head"><span>Channel</span><span class="num">Huddles</span><span class="num hide-sm">Hours</span><span class="num">People</span></div>' +
-        channels.map(function (c) {
-          return '<div class="ch-row"><span>#' + esc(c.name) + '</span><span class="num">' + num.format(c.huddles || 0) + '</span><span class="num hide-sm">' + esc(hours(c.seconds)) + '</span><span class="num">' + num.format(c.people || 0) + '</span></div>';
+      ? channels.map(function (c) {
+          return '<div class="row"><span class="k">#' + esc(c.name) + '</span><span class="v">' +
+            num.format(c.huddles || 0) + ' huddles · ' + esc(hours(c.seconds)) + 'h · ' + num.format(c.people || 0) + ' people</span></div>';
         }).join('')
-      : '<p class="lb-empty">No public channels have huddles yet.</p>';
+      : '<div class="row"><span class="k">No public channels have huddles yet.</span><span class="v"></span></div>';
   }
 }
 document.addEventListener('click', function (event) {
@@ -206,68 +229,54 @@ export const LANDING_NOTICES = {
 
 export function renderLanding({ signedIn = false, notice = '' } = {}) {
   const noticeHtml = notice ? `<p class="notice" role="status">${escapeHtml(notice)}</p>` : '';
+  const foot = publicFooter(signedIn);
   return `<!doctype html>
 <html lang="en" data-view="landing">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Orbit, huddles scored and remembered</title>
+<title>orbit, huddles scored and remembered</title>
 <meta name="description" content="Orbit tracks huddles in Hack Club Slack, keeps the public leaderboard, and collects opt-in recaps. No audio and no scraping.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
-<style>${FONT_FACES}${TOKENS}${BASE}${SHELL_STYLES}${PUBLIC_STYLES}</style>
+<style>${FONT_FACES}${TOKENS}${BASE}${PUBLIC_STYLES}</style>
 </head>
-<body>
-<div class="shell">
-${publicRail('home', signedIn)}
-<main class="main">
-  <section class="home">
-  ${noticeHtml}
-  <img class="emoji" src="/assets/neocat-heart.png" alt="" width="64" height="64">
-  <p class="kicker">jacob's orbit</p>
-  <h1>Orbit</h1>
-  <p class="subtitle">Huddles in the Hack Club Slack, <em>scored</em> and remembered.</p>
-
-  <div class="commands">
-    <div class="command">
-      <p class="command-label">see a huddle's stats</p>
-      <div class="codebox"><span><span class="accent">@Orbit</span> stats</span>
-        <button class="copy-btn" type="button" data-copy="@Orbit stats" aria-label="Copy @Orbit stats">${ICON_COPY}</button></div>
-    </div>
-    <div class="command">
-      <p class="command-label">open your dashboard</p>
-      <div class="codebox"><span>DM Orbit: <span class="accent">dashboard</span></span>
-        <button class="copy-btn" type="button" data-copy="dashboard" aria-label="Copy dashboard">${ICON_COPY}</button></div>
-    </div>
-  </div>
-
-  <p class="link-line">points follow the minutes you actually spent in a call. See who is leading on
-    <a class="inline" href="/leaderboard">the leaderboard ${ICON_ARROW}</a></p>
-
-  <div class="home-cta">
-    ${signedIn ? '<a class="btn" href="/dashboard">Open your dashboard</a>' : '<a class="btn" href="/login">Sign in with Slack</a>'}
-    <a class="btn ghost" href="/leaderboard">Public leaderboard</a>
-  </div>
-
-  <section class="public-board" id="public-board" aria-live="polite">
-    <h2>Live from the public channels</h2>
-    <p class="lede">Only public channels, only opted-in names, nothing private and never message content.</p>
-    <div class="stat-strip" id="public-stats"><div class="cell"><div class="k">Huddles</div><div class="v"><span class="skel" style="width:40px"></span></div></div><div class="cell"><div class="k">Hours</div><div class="v"><span class="skel" style="width:50px"></span></div></div><div class="cell"><div class="k">People</div><div class="v"><span class="skel" style="width:32px"></span></div></div><div class="cell"><div class="k">Channels</div><div class="v"><span class="skel" style="width:28px"></span></div></div></div>
-    <div class="lb-box" id="public-leaderboard"><div class="lb-empty">Loading the board...</div></div>
-  </section>
-
-  <section class="home-notes">
-    <div class="note-row"><b>Every huddle</b><span>Join to leave, with the gaps kept. Each huddle has its own page for whoever was in it.</span></div>
-    <div class="note-row"><b>Real minutes</b><span>Points follow provable time, not guesses. Opt out of the board at any time.</span></div>
-    <div class="note-row"><b>Recaps, opt in</b><span>Moments people choose to submit, with an explicit policy and a stored tick.</span></div>
-    <div class="note-row"><b>No audio</b><span>Orbit never joins the call and never records anything said in it.</span></div>
-  </section>
-  </section>
-  <footer class="foot">
-    <span>Orbit. ${CREDIT_LINE}</span>
-    <span><a href="/health">health</a> · <a href="/rss.xml">rss</a> · <a href="/login">sign in</a></span>
-  </footer>
-</main>
+<body class="public-body">
+<div class="public-shell">
+  <main class="public-main">
+    <nav class="tabs tabs-mobile" aria-label="Site">${publicTabs('home', 'mobile')}</nav>
+    <section class="home" id="view-home">
+      ${noticeHtml}
+      <img class="emoji" src="/assets/neocat-heart.png" alt="" width="64" height="64">
+      <h1>orbit</h1>
+      <p class="subtitle">Huddles in the Hack Club Slack, <em>scored</em> and remembered.</p>
+      <div class="commands">
+        <div class="command">
+          <p class="command-label">see a huddle's stats</p>
+          <div class="codebox"><span><span class="accent">@Orbit</span> stats</span>
+            <button class="copy-btn" type="button" data-copy="@Orbit stats" aria-label="Copy @Orbit stats">${ICON_COPY}</button></div>
+        </div>
+        <div class="command">
+          <p class="command-label">open your dashboard</p>
+          <div class="codebox"><span>DM Orbit: <span class="accent">dashboard</span></span>
+            <button class="copy-btn" type="button" data-copy="dashboard" aria-label="Copy dashboard">${ICON_COPY}</button></div>
+        </div>
+      </div>
+      <p class="link-line">see who is leading the huddle board on <a class="inline" href="/leaderboard">the leaderboard ${ICON_ARROW}</a></p>
+      <p class="link-line">${signedIn ? '<a class="inline" href="/dashboard">open your dashboard →</a>' : '<a class="inline" href="/login">Sign in with Slack →</a>'}</p>
+      <section class="public-board" id="public-board" aria-live="polite">
+        <h2>Live from the public channels</h2>
+        <p class="lede">Only public channels, only opted-in names, nothing private and never message content.</p>
+        <div class="rows" id="public-stats"><div class="row"><span class="k">Loading…</span><span class="v"></span></div></div>
+        <div class="lb" id="public-leaderboard"><p class="lb-empty">Loading the board…</p></div>
+      </section>
+      <div class="foot foot-mobile">${foot}</div>
+    </section>
+  </main>
+  <aside class="public-side">
+    <nav class="tabs tabs-side" aria-label="Site">${publicTabs('home', 'side')}</nav>
+    <div class="public-foot">${foot}</div>
+  </aside>
 </div>
 <script>${PUBLIC_SCRIPT}</script>
 </body>
@@ -277,35 +286,36 @@ ${publicRail('home', signedIn)}
 /** The public leaderboard page. Same data as the landing preview, full list. */
 export function renderPublicLeaderboard({ signedIn = false, notice = '' } = {}) {
   const noticeHtml = notice ? `<p class="notice" role="status">${escapeHtml(notice)}</p>` : '';
+  const foot = publicFooter(signedIn);
   return `<!doctype html>
 <html lang="en" data-view="leaderboard">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Leaderboard · Orbit</title>
+<title>leaderboard · orbit</title>
 <meta name="description" content="Public huddle leaderboard for Orbit. Public channels and opted-in members only.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
-<style>${FONT_FACES}${TOKENS}${BASE}${SHELL_STYLES}${PUBLIC_STYLES}</style>
+<style>${FONT_FACES}${TOKENS}${BASE}${PUBLIC_STYLES}</style>
 </head>
-<body>
-<div class="shell">
-${publicRail('leaderboard', signedIn)}
-<main class="main">
-  <section class="public-page" id="public-board" aria-live="polite">
-    ${noticeHtml}
-    <p class="kicker">orbit</p>
-    <h1>leaderboard</h1>
-    <p class="lede">Points from huddles in public channels. One point a minute for proven time, plus small bonuses for starting and ranking.</p>
-    <div class="stat-strip" id="public-stats"><div class="cell"><div class="k">Huddles</div><div class="v"><span class="skel" style="width:40px"></span></div></div><div class="cell"><div class="k">Hours</div><div class="v"><span class="skel" style="width:50px"></span></div></div><div class="cell"><div class="k">People</div><div class="v"><span class="skel" style="width:32px"></span></div></div><div class="cell"><div class="k">Channels</div><div class="v"><span class="skel" style="width:28px"></span></div></div></div>
-    <div class="lb-box" id="public-leaderboard"><div class="lb-empty">Loading the board...</div></div>
-    <section class="public-channels" id="public-channels"></section>
-  </section>
-  <footer class="foot">
-    <span>Orbit. ${CREDIT_LINE}</span>
-    <span><a href="/">home</a> · <a href="/health">health</a> · <a href="/login">sign in</a></span>
-  </footer>
-</main>
+<body class="public-body">
+<div class="public-shell">
+  <main class="public-main">
+    <nav class="tabs tabs-mobile" aria-label="Site">${publicTabs('leaderboard', 'mobile')}</nav>
+    <section class="public-page" id="public-board" aria-live="polite">
+      ${noticeHtml}
+      <h1>leaderboard</h1>
+      <p class="lede">Points from huddles in public channels. One point a minute for proven time, plus small bonuses for starting and ranking.</p>
+      <div class="rows" id="public-stats"><div class="row"><span class="k">Loading…</span><span class="v"></span></div></div>
+      <div class="lb" id="public-leaderboard"><p class="lb-empty">Loading the board…</p></div>
+      <section class="public-channels"><h2>Public channels</h2><div class="rows" id="public-channels"></div></section>
+    </section>
+    <div class="foot foot-mobile">${foot}</div>
+  </main>
+  <aside class="public-side">
+    <nav class="tabs tabs-side" aria-label="Site">${publicTabs('leaderboard', 'side')}</nav>
+    <div class="public-foot">${foot}</div>
+  </aside>
 </div>
 <script>${PUBLIC_SCRIPT}</script>
 </body>
@@ -328,11 +338,11 @@ export function renderErrorPage({ title = 'Not found', heading, body = '', statu
 <style>${FONT_FACES}${TOKENS}${BASE}
 body{min-height:100vh;display:grid;place-items:center;padding:24px;text-align:center}
 .err-card{max-width:460px;display:grid;gap:10px;justify-items:center}
-.code{font-family:var(--font-mono);font-size:12px;letter-spacing:.14em;color:var(--muted)}
-.err-card h1{font-size:32px}
-.err-card p{color:var(--ink-2);font-size:17px}
+.code{font-family:var(--font-mono);font-size:12px;letter-spacing:.14em;color:var(--text-muted)}
+.err-card h1{font-size:24px}
+.err-card p{color:var(--text-muted);font-size:14px}
 .err-card .mark{color:var(--accent);margin-bottom:2px}
-.err-foot{margin-top:18px;font-size:13px;color:var(--muted)}
+.err-foot{margin-top:18px;font-size:12px;color:var(--text-faint)}
 </style>
 </head>
 <body>
@@ -361,6 +371,19 @@ const TITLES = {
   forbidden: 'No access',
 };
 
+const NAV_ICONS = {
+  dashboard: '📊',
+  wrapped: '🎬',
+  huddles: '🎧',
+  channels: '#️⃣',
+  recaps: '📝',
+  'j-log': '📣',
+  opencode: '🪙',
+  users: '👥',
+  messages: '✉️',
+  admin: '⚙️',
+};
+
 function navItems(view, { role, isAdminViewer }) {
   const owner = role === 'owner';
   const manager = role === 'manager' || owner;
@@ -381,9 +404,9 @@ function navItems(view, { role, isAdminViewer }) {
     .filter(([, , allowed]) => allowed)
     .map(
       ([id, label, allowed]) =>
-        `<a class="navlink${id === view ? ' on' : ''}" href="/${id === 'dashboard' ? 'dashboard' : id}"${
+        `<a class="nav-item${id === view ? ' on' : ''}" href="/${id === 'dashboard' ? 'dashboard' : id}"${
           id === view ? ' aria-current="page"' : ''
-        }>${label}</a>`,
+        }><span class="nav-icon">${NAV_ICONS[id] || '•'}</span><span>${label}</span></a>`,
     )
     .join('');
 }
@@ -397,7 +420,6 @@ export function renderApp({
   view = 'dashboard',
 } = {}) {
   const body = VIEWS[view] ? VIEWS[view]({ role, isAdminViewer }) : VIEWS.dashboard();
-  const nav = navItems(view, { role, isAdminViewer });
   return `<!doctype html>
 <html lang="en" data-view="${escapeAttr(view)}">
 <head>
@@ -409,23 +431,28 @@ export function renderApp({
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
 <style>${FONT_FACES}${TOKENS}${BASE}${SHELL_STYLES}${APP_STYLES}</style>
 </head>
-<body>
-<div class="shell">
-<aside class="side">
-  <a class="brand" href="/dashboard"><span class="mark">${ORBIT_MARK_SVG}</span>Orbit</a>
-  <nav class="side-nav" aria-label="Sections">${nav}</nav>
-  <div class="side-foot">
-    <div class="account">
-      <div class="account-row">
-        <span class="state" id="state-pill"><span class="dot" id="state-dot"></span><span id="state-text">live</span></span>
-        <span class="who" id="who">${escapeHtml(displayRole || role || 'member')}</span>
+<body class="admin-body">
+<div class="admin-shell">
+  <aside class="sidebar">
+    <a class="brand" href="/dashboard"><img src="/assets/neocat-heart.png" alt="" class="brand-emoji"><span>Orbit</span></a>
+    <div class="sidebar-label">Orbit</div>
+    <nav class="side-nav" aria-label="Sections">${navItems(view, { role, isAdminViewer })}</nav>
+    <div class="sidebar-foot">
+      <div class="user-chip">
+        <span class="avatar-dot">${ORBIT_MARK_SVG}</span>
+        <div>
+          <div class="user-name" id="who">${escapeHtml(displayRole || role || 'member')}</div>
+          <div class="user-role"><span class="dot" id="state-dot"></span><span id="state-text">live</span></div>
+        </div>
       </div>
-      <form method="post" action="/logout"><button class="btn ghost tiny" type="submit">Sign out</button></form>
+      <form method="post" action="/logout"><button class="btn ghost tiny btn-block" type="submit">Sign out</button></form>
+      <div class="admin-credit">${CREDIT_LINKS}</div>
     </div>
-    <div class="credit">${CREDIT_LINKS}</div>
-  </div>
-</aside>
-<main class="main"><div class="page">${body}</div></main>
+  </aside>
+  <main class="admin-main">
+    <div id="content" class="content"><div class="page">${body}</div></div>
+  </main>
+</div>
 <div class="sike hidden" id="sike" role="alert"><div><b>SIKE!</b><span>You get view, but not real.</span></div></div>
 <script>${APP_SCRIPT}</script>
 </body>
@@ -433,16 +460,31 @@ export function renderApp({
 }
 
 const APP_STYLES = `
-.wrapped-callout{display:flex;align-items:center;gap:16px;margin:18px 0 0;padding:16px 18px;
-  border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:12px;background:var(--panel)}
-.wrapped-callout:hover{text-decoration:none;border-color:var(--line-2)}
+.btn-block{width:100%}
+.wrapped-callout{display:flex;align-items:center;gap:14px;margin:12px 0 0;padding:14px 16px;
+  border-radius:var(--radius-card);background:var(--bg-surface);box-shadow:var(--shadow-card);
+  border-left:3px solid var(--accent)}
+.wrapped-callout:hover{text-decoration:none;color:var(--text-default)}
 .wrapped-callout .mark{width:34px;height:34px;flex:none;color:var(--accent)}
-.wrapped-callout h2{margin:0 0 2px;font-family:var(--font-heading);font-size:19px;letter-spacing:-.02em}
-.wrapped-callout p{margin:0;font-size:14.5px;color:var(--muted)}
+.wrapped-callout h2{margin:0 0 2px;font-size:15px;letter-spacing:-.01em;font-weight:600}
+.wrapped-callout p{margin:0;font-size:12.5px;color:var(--text-muted)}
 .wrapped-callout .btn{margin-left:auto;flex:none}
+.kv-list{display:grid;grid-template-columns:minmax(130px,.55fr) minmax(0,1fr);font-size:12.5px}
+.kv-list>div{padding:8px 0;border-top:1px solid var(--border-default)}
+.kv-list>div:nth-child(-n+2){border-top:0}
+.kv-list .k{color:var(--text-muted)}
+.kv-list .v{font-weight:550;word-break:break-word}
+.panel-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 @media (max-width:560px){
-  .wrapped-callout{flex-wrap:wrap}
-  .wrapped-callout .btn{margin-left:0;width:100%;justify-content:center}
+  .wrapped-callout{flex-wrap:wrap;padding:12px 14px}
+  .wrapped-callout .btn{margin-left:0;width:100%;justify-content:center;min-height:44px}
+}
+@media (max-width:700px){
+  .kv-list{grid-template-columns:1fr}
+  .kv-list>div{padding:6px 0;border-top:1px solid var(--border-default)}
+  .kv-list>div:nth-child(-n+2){border-top:1px solid var(--border-default)}
+  .kv-list>div:first-child{border-top:0}
+  .panel-actions .btn{flex:1 1 auto}
 }
 `;
 
@@ -617,6 +659,18 @@ const VIEWS = {
     </div>
     <div class="actions"><a class="btn" href="/admin/huddles">Huddle timelines</a></div>
   </div>
+  <div class="section">
+    <div class="section-head"><h2>Orchard runtime</h2><span class="tag" id="orchard-status">loading</span></div>
+    <div class="kpis four">
+      <div class="kpi"><div class="k">Memory</div><div class="v" id="orchard-memory">…</div><div class="h" id="orchard-memory-sub">of limit</div></div>
+      <div class="kpi"><div class="k">CPU</div><div class="v" id="orchard-cpu">…</div><div class="h" id="orchard-cpu-sub">request</div></div>
+      <div class="kpi"><div class="k">Postgres</div><div class="v" id="orchard-postgres">…</div><div class="h" id="orchard-postgres-sub">query</div></div>
+      <div class="kpi"><div class="k">Uptime</div><div class="v" id="orchard-uptime">…</div><div class="h" id="orchard-node">process</div></div>
+    </div>
+    <div class="panel"><div class="kv-list" id="orchard-details"></div>
+      <div class="panel-actions"><button class="btn ghost tiny" type="button" onclick="initAdmin()">Refresh stats</button></div>
+    </div>
+  </div>
   <div class="section"><div class="section-head"><h2>Slack permissions</h2></div>
     <div class="panel flush"><div class="table-wrap"><table>
       <thead><tr><th>Permission</th><th>Status</th><th>Detail</th></tr></thead>
@@ -781,12 +835,12 @@ function huddleRows(rows){
   return rows.map(function (h) {
     const length = dur(h.durationSeconds) + (h.isLive ? ' live' : '');
     return '<tr>' +
-      '<td class="nowrap"><a href="' + esc(h.url) + '">' + when(h.startedAt) + '</a></td>' +
-      '<td class="nowrap">' + esc(h.channelName || h.channelId) + '</td>' +
-      '<td class="num">' + length + '</td>' +
-      '<td class="num">' + num.format(h.members) + '</td>' +
-      '<td class="num">' + (h.points ? num.format(h.points) : '&mdash;') + '</td>' +
-      '<td class="act"><a class="btn ghost tiny" href="' + esc(h.url) + '">Open</a></td>' +
+      '<td data-label="When" class="nowrap"><a href="' + esc(h.url) + '">' + when(h.startedAt) + '</a></td>' +
+      '<td data-label="Channel" class="nowrap">' + esc(h.channelName || h.channelId) + '</td>' +
+      '<td data-label="Length" class="num">' + length + '</td>' +
+      '<td data-label="People" class="num">' + num.format(h.members) + '</td>' +
+      '<td data-label="Points" class="num">' + (h.points ? num.format(h.points) : '&mdash;') + '</td>' +
+      '<td data-label="" class="act"><a class="btn ghost tiny" href="' + esc(h.url) + '">Open</a></td>' +
     '</tr>';
   }).join('');
 }
@@ -810,12 +864,12 @@ function channelRows(channels){
     const dotClass = c.locked ? '' : c.paused ? 'warn' : c.enabled ? 'on' : '';
     const stats = c.stats || {};
     return '<tr>' +
-      '<td><button class="linkish" data-channel="' + esc(c.id) + '">' + esc(c.name) + '</button></td>' +
-      '<td><span class="tag"><span class="dot ' + dotClass + '"></span>' + state + '</span></td>' +
-      '<td class="num">' + (c.locked ? '&mdash;' : num.format(stats.total || 0)) + '</td>' +
-      '<td class="num">' + (c.locked ? '&mdash;' : num.format(stats.members || 0)) + '</td>' +
-      '<td class="num">' + (c.locked ? '&mdash;' : num.format(c.managerCount || 0)) + '</td>' +
-      '<td class="act"><a class="btn ghost tiny" href="/channels">Manage</a></td>' +
+      '<td data-label="Channel"><button class="linkish" data-channel="' + esc(c.id) + '">' + esc(c.name) + '</button></td>' +
+      '<td data-label="State"><span class="tag"><span class="dot ' + dotClass + '"></span>' + state + '</span></td>' +
+      '<td data-label="Huddles" class="num">' + (c.locked ? '&mdash;' : num.format(stats.total || 0)) + '</td>' +
+      '<td data-label="People" class="num">' + (c.locked ? '&mdash;' : num.format(stats.members || 0)) + '</td>' +
+      '<td data-label="Managers" class="num">' + (c.locked ? '&mdash;' : num.format(c.managerCount || 0)) + '</td>' +
+      '<td data-label="" class="act"><a class="btn ghost tiny" href="/channels">Manage</a></td>' +
     '</tr>';
   }).join('');
 }
@@ -999,15 +1053,15 @@ async function initChannels(){
           '<button type="button" data-remove="' + esc(c.channelId) + ':' + esc(o.id) + '" aria-label="Remove manager">&times;</button></span>';
       }).join('');
       return '<tr data-channel="' + esc(c.channelId) + '">' +
-        '<td><div class="stack"><span class="name">' + esc(c.name || c.channelId) + '</span><span class="sub mono">' + esc(c.channelId) + '</span></div></td>' +
+        '<td data-label="Channel"><div class="stack"><span class="name">' + esc(c.name || c.channelId) + '</span><span class="sub mono">' + esc(c.channelId) + '</span></div></td>' +
         Object.keys(FLAG_LABELS).map(function (flag) {
           const checked = flag === 'paused' ? c.paused : c[flag] === true || c[flag] === 1 || c[flag] === '1' || c[flag];
           // A bare switch with no name is a mystery to a screen reader.
-          return '<td><label class="sw"><input type="checkbox" data-flag="' + flag + '" aria-label="' +
+          return '<td data-label="' + esc(FLAG_LABELS[flag]) + '"><label class="sw"><input type="checkbox" data-flag="' + flag + '" aria-label="' +
             esc((c.name || c.channelId) + ': ' + FLAG_LABELS[flag]) + '"' + (checked ? ' checked' : '') + '><i></i></label></td>';
         }).join('') +
-        '<td><div class="chips">' + managers +
-          '<input class="input" style="width:96px;height:24px;font-size:11px" placeholder="U0ABC123" data-add="' + esc(c.channelId) + '"></div></td>' +
+        '<td data-label="Managers"><div class="chips">' + managers +
+          '<input class="input" style="width:110px" placeholder="U0ABC123" data-add="' + esc(c.channelId) + '"></div></td>' +
       '</tr>';
     }).join('');
     $('channels-config').innerHTML = rows || '<tr><td colspan="7" class="empty-cell">No channels configured.</td></tr>';
@@ -1019,7 +1073,7 @@ async function initChannels(){
         ? '<div class="section-head"><h2>Not tracked yet</h2><span class="tag">' + available.length + '</span></div>' +
           '<div class="panel flush"><div class="table-wrap"><table><thead><tr><th>Channel</th><th></th></tr></thead><tbody>' +
           available.map(function (c) {
-            return '<tr><td>' + esc(c.name || c.channelId) + '</td><td class="act"><button class="btn ghost tiny" data-track="' + esc(c.channelId) + '">Track</button></td></tr>';
+            return '<tr><td data-label="Channel">' + esc(c.name || c.channelId) + '</td><td data-label="" class="act"><button class="btn ghost tiny" data-track="' + esc(c.channelId) + '">Track</button></td></tr>';
           }).join('') + '</tbody></table></div></div>'
         : '';
     }
@@ -1074,10 +1128,10 @@ async function initRecaps(){
   const data = await api('/api/huddles/config');
   $('recap-channels').innerHTML = data.channels.map(function (c) {
     const s = slug(c.name || c.channelId) || c.channelId;
-    return '<tr><td><div class="stack"><span class="name">' + esc(c.name || c.channelId) + '</span><span class="sub mono">/' + esc(s) + '/recaps</span></div></td>' +
-      '<td class="num">' + num.format(c.recapCount || 0) + '</td>' +
-      '<td><a class="linkish small" href="/' + encodeURIComponent(s) + '/recaps" target="_blank" rel="noopener">Open page</a></td>' +
-      '<td class="act"><button class="btn ghost tiny" data-view="' + esc(c.channelId) + '" data-name="' + esc(c.name || c.channelId) + '">Review</button></td></tr>';
+    return '<tr><td data-label="Channel"><div class="stack"><span class="name">' + esc(c.name || c.channelId) + '</span><span class="sub mono">/' + esc(s) + '/recaps</span></div></td>' +
+      '<td data-label="Submissions" class="num">' + num.format(c.recapCount || 0) + '</td>' +
+      '<td data-label="Page"><a class="linkish small" href="/' + encodeURIComponent(s) + '/recaps" target="_blank" rel="noopener">Open page</a></td>' +
+      '<td data-label="" class="act"><button class="btn ghost tiny" data-view="' + esc(c.channelId) + '" data-name="' + esc(c.name || c.channelId) + '">Review</button></td></tr>';
   }).join('') || '<tr><td colspan="4" class="empty-cell">No channels yet.</td></tr>';
 
   $('recap-channels').addEventListener('click', async function (event) {
@@ -1091,10 +1145,10 @@ async function initRecaps(){
       const submissions = await api('/api/recaps?channelId=' + encodeURIComponent(channelId));
       $('recap-view').innerHTML = submissions.recaps.length
         ? submissions.recaps.map(function (entry) {
-            return '<tr><td class="nowrap">' + esc(String(entry.created_at || '').slice(0, 16)) + '</td>' +
-              '<td class="mono small">' + esc(entry.user_id) + '</td>' +
-              '<td style="white-space:normal">' + esc(entry.body) + '</td>' +
-              '<td class="small">' + (entry.links || []).map(function (link) {
+            return '<tr><td data-label="When" class="nowrap">' + esc(String(entry.created_at || '').slice(0, 16)) + '</td>' +
+              '<td data-label="Who" class="mono small">' + esc(entry.user_id) + '</td>' +
+              '<td data-label="Moment" style="white-space:normal">' + esc(entry.body) + '</td>' +
+              '<td data-label="Links" class="small">' + (entry.links || []).map(function (link) {
                 return '<a href="' + esc(link) + '" target="_blank" rel="noopener">' + esc(link.replace(/^https:\\/\\//, '')) + '</a>';
               }).join('<br>') + '</td></tr>';
           }).join('')
@@ -1114,11 +1168,11 @@ async function initUsers(){
   $('u-total').textContent = data.users.length;
   $('users-body').innerHTML = data.users.map(function (user) {
     return '<tr>' +
-      '<td>' + personCell(user.name, '/avatar?u=' + encodeURIComponent(user.id), user.id) + '</td>' +
-      '<td><span class="tag' + (user.role === 'owner' ? ' ok' : '') + '">' + esc(user.role) + '</span></td>' +
-      '<td class="nowrap small muted">' + (user.lastLoginAt ? esc(String(user.lastLoginAt).slice(0, 16)) : 'never') + '</td>' +
-      '<td>' + (user.optedIn ? 'on' : 'off') + '</td>' +
-      '<td class="act"><button class="btn ghost tiny" data-fake="' + esc(user.id) + '" data-on="' + (user.fakeAdmin ? '1' : '0') + '">Admin: ' + (user.fakeAdmin ? 'on' : 'off') + '</button></td>' +
+      '<td data-label="Person">' + personCell(user.name, '/avatar?u=' + encodeURIComponent(user.id), user.id) + '</td>' +
+      '<td data-label="Role"><span class="tag' + (user.role === 'owner' ? ' ok' : '') + '">' + esc(user.role) + '</span></td>' +
+      '<td data-label="Last sign in" class="nowrap small muted">' + (user.lastLoginAt ? esc(String(user.lastLoginAt).slice(0, 16)) : 'never') + '</td>' +
+      '<td data-label="Leaderboard">' + (user.optedIn ? 'on' : 'off') + '</td>' +
+      '<td data-label="" class="act"><button class="btn ghost tiny" data-fake="' + esc(user.id) + '" data-on="' + (user.fakeAdmin ? '1' : '0') + '">Admin: ' + (user.fakeAdmin ? 'on' : 'off') + '</button></td>' +
     '</tr>';
   }).join('') || '<tr><td colspan="5" class="empty-cell">No users.</td></tr>';
 
@@ -1161,13 +1215,44 @@ async function initMessages(){
 
 async function initAdmin(){
   const data = await api('/api/admin');
+  const orc = data.orchard || {};
+  const statusEl = $('orchard-status');
+  if (statusEl) {
+    statusEl.textContent = orc.status || 'unknown';
+    statusEl.className = 'tag ' + ((orc.status || '').toLowerCase() === 'running' ? 'ok' : '');
+  }
+  $('orchard-memory').textContent = (orc.memoryMB || 0) + ' / ' + (orc.memoryLimitMB || 0) + ' MB';
+  $('orchard-memory-sub').textContent = (orc.memoryPct || 0) + '% of limit';
+  $('orchard-cpu').textContent = (orc.cpuPct || 0) + '%';
+  $('orchard-cpu-sub').textContent = 'request ' + (orc.cpuRequestMilli || 0) + 'm';
+  $('orchard-postgres').textContent = orc.postgres ? (orc.dbSizeMB || 0) + ' MB' : 'local sqlite';
+  $('orchard-postgres-sub').textContent = orc.postgres ? (orc.dbLatencyMs || 0) + ' ms query' : 'not on Orchard Postgres';
+  $('orchard-uptime').textContent = dur(orc.uptimeSeconds || 0);
+  $('orchard-node').textContent = orc.node || 'node';
+  const details = [
+    ['Deployment', esc(orc.deployment || 'orbit')],
+    ['Status', esc(orc.status || 'unknown')],
+    ['Build tag', '<span class="mono">' + esc(orc.buildTag || 'dev') + '</span>'],
+    ['Pod', '<span class="mono">' + esc(orc.pod || '') + '</span>'],
+    ['Node', '<span class="mono">' + esc(orc.node || '') + '</span>'],
+    ['Process uptime', esc(dur(orc.uptimeSeconds || 0))],
+    ['Requests since start', num.format(orc.requestsSinceStart || 0)],
+    ['Postgres connected', orc.postgres ? 'yes' : 'no (local sqlite)'],
+    ['Database size', orc.postgres ? esc(String(orc.dbSizeMB || 0)) + ' MB' : 'n/a'],
+    ['DB query latency', orc.postgres ? esc(String(orc.dbLatencyMs || 0)) + ' ms' : 'n/a'],
+    ['Health endpoint', '<a href="/health" target="_blank" rel="noopener">/health ↗</a>'],
+  ];
+  const det = $('orchard-details');
+  if (det) det.innerHTML = details.map(function (row) {
+    return '<div class="k">' + row[0] + '</div><div class="v">' + row[1] + '</div>';
+  }).join('');
   $('admin-permissions').innerHTML = data.permissions.map(function (p) {
-    return '<tr><td>' + esc(p.label) + '</td><td><span class="tag ' + (p.granted ? 'ok' : 'bad') + '">' + (p.granted ? 'granted' : 'missing') + '</span></td><td class="small muted">' + esc(p.detail) + '</td></tr>';
+    return '<tr><td data-label="Permission">' + esc(p.label) + '</td><td data-label="Status"><span class="tag ' + (p.granted ? 'ok' : 'bad') + '">' + (p.granted ? 'granted' : 'missing') + '</span></td><td data-label="Detail" class="small muted">' + esc(p.detail) + '</td></tr>';
   }).join('');
   const o = data.orphans;
-  $('admin-orphans').innerHTML = '<tr><td class="num">' + o.total + '</td><td class="num">' + o.noChannel + '</td><td class="num">' + o.noThread + '</td><td class="num">' + o.active + '</td><td class="num">' + o.ended + '</td></tr>';
+  $('admin-orphans').innerHTML = '<tr><td data-label="Total" class="num">' + o.total + '</td><td data-label="No channel" class="num">' + o.noChannel + '</td><td data-label="No thread" class="num">' + o.noThread + '</td><td data-label="Active" class="num">' + o.active + '</td><td data-label="Ended" class="num">' + o.ended + '</td></tr>';
   $('admin-membership').innerHTML = Object.keys(data.membership).map(function (key) {
-    return '<tr><td>' + esc(key) + '</td><td class="small muted" style="white-space:normal">' + esc(data.membership[key]) + '</td></tr>';
+    return '<tr><td data-label="Item">' + esc(key) + '</td><td data-label="Value" class="small muted" style="white-space:normal">' + esc(data.membership[key]) + '</td></tr>';
   }).join('');
 }
 
@@ -1225,13 +1310,13 @@ async function initOpencode(){
         ? events.map(function (e) {
             const at = new Date(e.occurredAt);
             const when = isNaN(at.getTime()) ? e.occurredAt : at.toISOString().replace('T', ' ').slice(0, 16) + 'Z';
-            return '<tr><td class="nowrap small">' + esc(when) + '</td><td class="nowrap">' + esc(e.day) + '</td><td class="small muted">' + esc(e.model || '') + '</td><td class="num">' + money(e.amountUsd) + '</td><td class="num muted">' + money(e.dayTotalUsd) + '</td></tr>';
+            return '<tr><td data-label="When" class="nowrap small">' + esc(when) + '</td><td data-label="Day" class="nowrap">' + esc(e.day) + '</td><td data-label="Model" class="small muted">' + esc(e.model || '') + '</td><td data-label="Added" class="num">' + money(e.amountUsd) + '</td><td data-label="Day total" class="num muted">' + money(e.dayTotalUsd) + '</td></tr>';
           }).join('')
         : '<tr><td colspan="5" class="empty-cell">No spend recorded yet. It appears here as OpenCode spends.</td></tr>';
       const days = data.days || [];
       $('oc-days').innerHTML = days.length
         ? days.map(function (d) {
-            return '<tr><td class="nowrap">' + esc(d.day) + '</td><td class="num">' + money(d.costUsd) + '</td><td class="num muted">' + num.format(d.sessions || 0) + '</td></tr>';
+            return '<tr><td data-label="Day" class="nowrap">' + esc(d.day) + '</td><td data-label="Spent" class="num">' + money(d.costUsd) + '</td><td data-label="Sessions" class="num muted">' + num.format(d.sessions || 0) + '</td></tr>';
           }).join('')
         : '<tr><td colspan="3" class="empty-cell">Nothing yet.</td></tr>';
     } catch (error) {}
