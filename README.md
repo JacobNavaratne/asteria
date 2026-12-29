@@ -298,3 +298,10 @@ Orbit uses the OpenAI-compatible Hack Club AI endpoint at `https://ai.hackclub.c
 - [deploy/asteria-status.service](deploy/asteria-status.service) — example systemd unit for the status RSS server.
 - [scripts/record-status.js](scripts/record-status.js) — records up/down events for the status feed.
 - [app.js](app.js) — entry point.
+
+## Design credits
+
+The website's visual language is based on [hugs.gideon.zip](https://hugs.gideon.zip/) by
+Gideon ([heygideon/hugs-bot](https://github.com/heygideon/hugs-bot)): Crimson Pro and Platypi
+type, paper-noise background, neutral greys, a single rose accent, and the right-hand tab rail.
+The fonts are bundled under the SIL Open Font License (see `assets/fonts/OFL-*.txt`).

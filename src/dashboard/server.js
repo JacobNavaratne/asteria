@@ -9,15 +9,17 @@ import { awardItems, POINT_RULES } from '../huddles/points.js';
 import { createPermissions, isSlackUserId, parseOwnerIds } from '../permissions.js';
 import { buildStatusRss, readStatusEvents } from '../status/status-core.js';
 import { getLocalDateKey } from '../utils/time.js';
+import { buildHuddleTimeline, renderAdminHuddleDetail, renderAdminHuddlesIndex } from './admin-huddles.js';
 import { RECAP_AGREEMENT, RECAP_AGREEMENT_VERSION } from './agreement.js';
 import { createDashboardAuth } from './auth.js';
 import { createCachetDirectory } from './cachet.js';
 import { createFlaronDirectory } from './flaron.js';
 import { renderHuddlePage } from './huddle-page.js';
 import { resolvePermissions } from './permissions.js';
+import { buildPublicData } from './public-data.js';
 import { isLegacyHost, renderRebrandPage } from './rebrand.js';
 import { channelSlug, parseRecapLink, renderRecapPage } from './recap.js';
-import { LANDING_NOTICES, renderApp, renderErrorPage, renderLanding } from './site.js';
+import { LANDING_NOTICES, renderApp, renderErrorPage, renderLanding, renderPublicLeaderboard } from './site.js';
 import { buildDashboardStats } from './stats.js';
 import { renderWrappedPage } from './wrapped.js';
 import { buildWrappedReport } from './wrapped-data.js';
@@ -25,9 +27,17 @@ import { buildWrappedReport } from './wrapped-data.js';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const SESSION_COOKIE = 'asteria_session';
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
-const WRAPPED_FONT_PATH = path.join(repoRoot, 'assets/fonts/archivo-latin.woff2');
 const WRAPPED_AUDIO_PATH = path.join(repoRoot, 'assets/audio/wrapped.mp3');
-let wrappedFontCache = null;
+const STATIC_ASSETS = new Map([
+  ['/assets/archivo.woff2', { file: 'assets/fonts/archivo-latin.woff2', type: 'font/woff2' }],
+  ['/assets/crimson-pro.woff2', { file: 'assets/fonts/crimson-pro.woff2', type: 'font/woff2' }],
+  ['/assets/crimson-pro-italic.woff2', { file: 'assets/fonts/crimson-pro-italic.woff2', type: 'font/woff2' }],
+  ['/assets/platypi.woff2', { file: 'assets/fonts/platypi.woff2', type: 'font/woff2' }],
+  ['/assets/noise.png', { file: 'assets/noise.png', type: 'image/png' }],
+  ['/assets/neocat-heart.png', { file: 'assets/images/neocat-heart.png', type: 'image/png' }],
+  ['/assets/neocat-pat.png', { file: 'assets/images/neocat-pat.png', type: 'image/png' }],
+]);
+const staticAssetCache = new Map();
 let wrappedAudioCache = null;
 const PAGES = {
   '/dashboard': 'dashboard',
@@ -81,7 +91,21 @@ export function createDashboardServer({
   const STATS_TTL_MS = 15_000;
   const STATS_CACHE_MAX = 120;
   const viewerKey = (session) => `${session?.session?.slack_user_id || 'anon'}:${session?.permissions?.role || 'none'}`;
-  const invalidateStats = () => statsCache.clear();
+  const publicDataCache = { at: 0, body: null };
+  const invalidateStats = () => {
+    statsCache.clear();
+    publicDataCache.at = 0;
+    publicDataCache.body = null;
+  };
+  async function publicData() {
+    if (publicDataCache.body && Date.now() - publicDataCache.at < 20_000) {
+      return publicDataCache.body;
+    }
+    const body = await buildPublicData({ store, botChannels, cachet });
+    publicDataCache.at = Date.now();
+    publicDataCache.body = body;
+    return body;
+  }
 
   /**
    * The leaderboard on its own.
@@ -921,6 +945,15 @@ export function createDashboardServer({
       return;
     }
 
+    // The public side: aggregate numbers and a leaderboard for public channels
+    // only, with opted-out people excluded and no private channel or member
+    // detail in the payload. No session is needed.
+    if (route === '/api/public' && method === 'GET') {
+      const data = await publicData();
+      sendJson(res, 200, data, { 'cache-control': 'public, max-age=20' });
+      return;
+    }
+
     if (route === '/api/stats' && method === 'GET') {
       if (!auth_) {
         sendJson(res, 401, { error: 'Sign in with Slack to see the dashboard.' });
@@ -1155,26 +1188,29 @@ export function createDashboardServer({
       return;
     }
 
-    // The Wrapped display face. Bundled rather than fetched from a font CDN so
-    // the page has no third-party request in it and works with the strict CSP.
-    if (route === '/assets/archivo.woff2' && method === 'GET') {
-      if (!wrappedFontCache) {
+    // Bundled fonts and images, served locally so every page works with the
+    // strict CSP and makes no third party request.
+    if (STATIC_ASSETS.has(route) && method === 'GET') {
+      const asset = STATIC_ASSETS.get(route);
+      let bytes = staticAssetCache.get(route);
+      if (!bytes) {
         try {
-          wrappedFontCache = fs.readFileSync(WRAPPED_FONT_PATH);
+          bytes = fs.readFileSync(path.join(repoRoot, asset.file));
+          staticAssetCache.set(route, bytes);
         } catch (error) {
-          logger.warn?.(`[wrapped] font missing: ${error.message}`);
+          logger.warn?.(`[assets] ${asset.file} missing: ${error.message}`);
           sendJson(res, 404, { error: 'No such asset' });
           return;
         }
       }
       res.writeHead(200, {
-        'content-type': 'font/woff2',
-        'content-length': wrappedFontCache.length,
+        'content-type': asset.type,
+        'content-length': bytes.length,
         'cache-control': 'public, max-age=31536000, immutable',
         'x-content-type-options': 'nosniff',
         'access-control-allow-origin': '*',
       });
-      res.end(wrappedFontCache);
+      res.end(bytes);
       return;
     }
 
@@ -1300,6 +1336,11 @@ export function createDashboardServer({
       // instead of dropping the person back on a page that looks untouched.
       const code = url.searchParams.get('notice') || url.searchParams.get('error') || '';
       sendHtml(res, 200, renderLanding({ signedIn: Boolean(auth_), notice: LANDING_NOTICES[code] || '' }));
+      return;
+    }
+
+    if (route === '/leaderboard' && method === 'GET') {
+      sendHtml(res, 200, renderPublicLeaderboard({ signedIn: Boolean(auth_) }));
       return;
     }
 
@@ -1487,6 +1528,157 @@ export function createDashboardServer({
         renderWrappedPage({
           report,
           viewer: { name: viewerName, avatarUrl: viewerProfile?.imageUrl || '' },
+        }),
+      );
+      return;
+    }
+
+    // Admin huddle browser and per-huddle timeline. Viewers with the admin
+    // (owner or fake admin) role can read them; they are read-only pages, with
+    // no write route here, so a fake admin can look but not touch.
+    const adminHuddleMatch = /^\/admin\/huddles(?:\/([^/]+))?$/.exec(route);
+    if (adminHuddleMatch && method === 'GET') {
+      if (!auth_) {
+        redirect(res, `/login?next=${encodeURIComponent(route)}`);
+        return;
+      }
+      if (!isAdminViewer(auth_)) {
+        sendHtml(
+          res,
+          403,
+          renderErrorPage({
+            title: 'Admin only',
+            heading: 'Not for this account',
+            body: '<p>Huddle timelines are only visible to Orbit admins.</p>',
+            status: 403,
+          }),
+        );
+        return;
+      }
+      const timezone = store.getSettings().timezone || 'UTC';
+      const requestedCallId = adminHuddleMatch[1] ? decodeURIComponent(adminHuddleMatch[1]) : '';
+      if (requestedCallId) {
+        const huddle = store.getHuddle(requestedCallId);
+        if (!huddle) {
+          sendHtml(res, 404, renderErrorPage({ title: 'No such huddle', heading: 'No such huddle', status: 404 }));
+          return;
+        }
+        const attendanceRows = store.listHuddleAttendance(requestedCallId);
+        const triggerLog = store.listHuddleTriggerLog(requestedCallId);
+        const members = store.listHuddleMembers(requestedCallId);
+        const awards = store.listHuddleAwards(requestedCallId);
+        const summary = store.computeHuddleAttendance(requestedCallId, {
+          startedAt: huddle.started_at,
+          endedAt: huddle.ended_at,
+        });
+        const summaryByUser = new Map((summary.participants || []).map((entry) => [entry.userId, entry]));
+        const intervalsByUser = new Map();
+        for (const row of attendanceRows) {
+          intervalsByUser.set(row.user_id, (intervalsByUser.get(row.user_id) || 0) + 1);
+        }
+        const awardsByUser = new Map(awards.map((award) => [award.userId, award]));
+        const displayNames = new Map(
+          store.listDashboardUsers().map((row) => [row.slack_user_id, row.display_name || '']),
+        );
+        const userIds = new Set([
+          ...members.map((member) => member.user_id),
+          ...attendanceRows.map((row) => row.user_id),
+          ...awards.map((award) => award.userId),
+          ...summaryByUser.keys(),
+        ]);
+        const people = [...userIds]
+          .filter(Boolean)
+          .map((userId) => {
+            const entry = summaryByUser.get(userId);
+            const award = awardsByUser.get(userId);
+            return {
+              userId,
+              name: displayNames.get(userId) || '',
+              intervals: intervalsByUser.get(userId) || 0,
+              seconds: Number(entry?.seconds) || 0,
+              partial: Boolean(entry?.partial),
+              points: Number(award?.points) || 0,
+              reasons: awardItems(award?.reasons || []).map(
+                (item) => `${item.label}${item.points ? ` +${item.points}` : ''}`,
+              ),
+            };
+          })
+          .sort(
+            (a, b) => b.points - a.points || b.seconds - a.seconds || String(a.userId).localeCompare(String(b.userId)),
+          );
+        const channelRow = store.getHuddleChannel(huddle.channel_id || '');
+        let channelName = huddle.channel_name || channelRow?.name || '';
+        if (!channelName && huddle.channel_id && typeof botChannels.names === 'function') {
+          const names = await botChannels.names([huddle.channel_id]).catch(() => ({}));
+          channelName = names[huddle.channel_id] || '';
+        }
+        const timeline = buildHuddleTimeline({
+          huddle,
+          attendance: attendanceRows,
+          triggerLog,
+          timezone,
+        });
+        sendHtml(
+          res,
+          200,
+          renderAdminHuddleDetail({
+            huddle,
+            channelName,
+            timeline,
+            people,
+            target: store.getHuddleTarget?.(requestedCallId) || null,
+            timezone,
+          }),
+        );
+        return;
+      }
+
+      // Index: filter and page in memory. There are at most a few hundred
+      // huddles, and resolving per-row counts from the store is cheap.
+      const filters = {
+        channel: String(url.searchParams.get('channel') || ''),
+        status: String(url.searchParams.get('status') || ''),
+        q: String(url.searchParams.get('q') || '').trim(),
+      };
+      const page = Math.max(1, Number.parseInt(url.searchParams.get('page') || '1', 10) || 1);
+      const pageSize = 40;
+      const channelNames = new Map(store.listHuddleChannels().map((row) => [row.channel_id, row.name || '']));
+      const allHuddles = store.listHuddles().map((huddle) => {
+        const members = store.listHuddleMembers(huddle.call_id);
+        const points = store
+          .listHuddleAwards(huddle.call_id)
+          .reduce((total, award) => total + (Number(award.points) || 0), 0);
+        return {
+          ...huddle,
+          channel_name: huddle.channel_name || channelNames.get(huddle.channel_id) || '',
+          members: members.length,
+          points,
+        };
+      });
+      const channelOptions = [...new Set(allHuddles.map((huddle) => huddle.channel_id).filter(Boolean))].map((id) => ({
+        id,
+        name: channelNames.get(id) || '',
+      }));
+      const filtered = allHuddles.filter((huddle) => {
+        if (filters.channel && huddle.channel_id !== filters.channel) return false;
+        if (filters.status && huddle.status !== filters.status) return false;
+        if (filters.q && !String(huddle.call_id).toLowerCase().includes(filters.q.toLowerCase())) return false;
+        return true;
+      });
+      const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+      const safePage = Math.min(page, totalPages);
+      const pageRows = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+      sendHtml(
+        res,
+        200,
+        renderAdminHuddlesIndex({
+          huddles: pageRows,
+          channels: channelOptions,
+          filters,
+          page: safePage,
+          totalPages,
+          total: filtered.length,
+          timezone,
         }),
       );
       return;

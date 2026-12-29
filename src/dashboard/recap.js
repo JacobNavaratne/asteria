@@ -1,4 +1,5 @@
-import { ORBIT_FAVICON, ORBIT_MARK_SVG, THEME_TOKENS } from './theme.js';
+import { ORBIT_FAVICON, ORBIT_MARK_SVG } from './theme.js';
+import { BASE, CREDIT_LINE, FONT_FACES, TOKENS } from './ui.js';
 
 export const RECAP_POLICY = (channelName) =>
   `I allow this message to be recorded and stored by Orbit, shown to the admins of #${channelName}, and used in a recap. I confirm it is my own message and that linking it is fine.`;
@@ -51,51 +52,54 @@ export function renderRecapPage({ channel, submissions = [], error = '', notice 
 <title>Recaps · #${escapeHtml(channel.name || channel.id)} · Jacob's Orbit</title>
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
 <style>
-${THEME_TOKENS}
-*{box-sizing:border-box}
-body{margin:0;min-height:100vh;color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55;
-  background:radial-gradient(900px 420px at 60% -10%,var(--glow),transparent 65%),var(--bg)}
-.topbar{display:flex;align-items:center;gap:10px;padding:16px clamp(16px,4vw,32px);border-bottom:1px solid var(--hair)}
-.brand{display:flex;align-items:center;gap:10px;color:var(--ink);font-weight:680;text-decoration:none}
-.mark{display:grid;place-items:center;width:32px;height:32px;border-radius:10px;color:var(--accent);
-  background:var(--tint);box-shadow:inset 0 0 0 1px var(--ring)}
-main{max-width:760px;margin:0 auto;padding:clamp(22px,4vw,40px) clamp(16px,4vw,32px) 64px}
-.kicker{margin:0 0 8px;font-size:9.5px;letter-spacing:.22em;text-transform:uppercase;color:var(--accent);font-weight:750}
-h1{margin:0 0 8px;font-size:clamp(26px,4vw,38px);letter-spacing:-.03em;line-height:1.05}
-.lede{color:var(--ink-3);margin:0 0 22px;max-width:60ch}
-.panel{background:linear-gradient(170deg,var(--stage-top),var(--stage-bottom));border-radius:18px;
-  box-shadow:inset 0 0 0 1px var(--hair),var(--lift);padding:20px}
-label{display:block;font-size:12px;font-weight:650;color:var(--ink-2);margin:0 0 6px}
-textarea,input[type=text]{width:100%;background:var(--bg);color:var(--ink);border:1px solid var(--hair);
-  border-radius:10px;padding:10px 12px;font:inherit;font-size:14px}
-textarea{min-height:120px;resize:vertical;font-family:var(--mono);font-size:13px}
-textarea:focus,input[type=text]:focus{outline:none;border-color:var(--accent)}
+${FONT_FACES}${TOKENS}${BASE}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 clamp(16px,4vw,32px);
+  height:60px;border-bottom:1px solid var(--line);background:var(--glass);backdrop-filter:blur(12px);position:sticky;top:0;z-index:2}
+.brand{display:flex;align-items:center;gap:10px;color:var(--text);font-family:var(--font-heading);font-weight:600;font-size:18px;text-decoration:none}
+.mark{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;color:var(--accent);
+  background:var(--panel);border:1px solid var(--line)}
+.topbar .credit{font-size:13px;color:var(--muted)}
+.topbar .credit a{color:inherit}
+@media (max-width:560px){.topbar .credit{display:none}}
+main{max-width:820px;margin:0 auto;padding:clamp(26px,4vw,44px) clamp(16px,4vw,32px) 64px}
+.kicker{margin:0 0 8px;font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--accent);font-weight:600}
+h1{margin:0 0 8px;font-family:var(--font-heading);font-size:clamp(30px,5vw,44px);letter-spacing:-.03em;line-height:1.05;font-weight:600}
+.lede{color:var(--muted);margin:0 0 24px;max-width:60ch;font-size:17px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px;box-shadow:0 1px 2px rgba(0,0,0,.03)}
+label{display:block;font-size:11px;letter-spacing:.1em;text-transform:uppercase;font-weight:600;color:var(--muted);margin:0 0 6px}
+textarea,input[type=text]{width:100%;background:var(--panel);color:var(--text);border:1px solid var(--line);
+  border-radius:8px;padding:10px 12px;font:inherit;font-size:15px}
+textarea{min-height:126px;resize:vertical;font-family:var(--font-mono);font-size:13.5px}
+textarea:focus,input[type=text]:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--tint)}
 .field{margin-bottom:16px}
-.hint{display:block;margin-top:6px;font-size:11.5px;color:var(--ink-3)}
-.policy{display:flex;gap:10px;align-items:flex-start;background:var(--raised);border-radius:12px;padding:12px 14px;
-  font-size:12.5px;color:var(--ink-2);margin-bottom:16px}
+.hint{display:block;margin-top:6px;font-size:13px;color:var(--muted);letter-spacing:0;text-transform:none;font-weight:400}
+.policy{display:flex;gap:10px;align-items:flex-start;background:var(--sunken);border:1px solid var(--line);border-radius:10px;padding:12px 14px;
+  font-size:14.5px;color:var(--ink-2);margin-bottom:16px;letter-spacing:0;text-transform:none;font-weight:400}
 .policy input{margin-top:3px}
-.btn{display:inline-flex;align-items:center;justify-content:center;font:inherit;font-size:14px;font-weight:680;
-  color:var(--ctp-crust);background:var(--accent);border:0;border-radius:999px;padding:10px 18px;cursor:pointer}
-.btn:hover{background:var(--accent-bright)}
+.btn{display:inline-flex;align-items:center;justify-content:center;font:inherit;font-size:15px;font-weight:600;
+  color:var(--on-accent);background:var(--accent);border:0;border-radius:8px;padding:10px 18px;cursor:pointer}
+.btn:hover{background:var(--accent-hover)}
 .btn[disabled]{opacity:.5;cursor:not-allowed}
-.status{margin-left:10px;font-size:12.5px;color:var(--ink-3)}
-.err{background:var(--red-tint);box-shadow:inset 0 0 0 1px var(--red-ring);color:var(--ink);border-radius:12px;
-  padding:12px 14px;font-size:13px;margin-bottom:16px}
-.notice{background:var(--tint);box-shadow:inset 0 0 0 1px var(--ring);border-radius:12px;padding:12px 14px;
-  font-size:13px;margin-bottom:16px}
-h2{font-size:10px;letter-spacing:.17em;text-transform:uppercase;color:var(--ink-3);margin:26px 0 10px;font-weight:750}
-.list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
-.moment{background:var(--surface);box-shadow:inset 0 0 0 1px var(--hair);border-radius:12px;padding:12px 14px}
-.moment p{margin:0 0 6px;font-size:13.5px}
-.moment .lnk{display:inline-block;font-family:var(--mono);font-size:11.5px;color:var(--accent-bright);margin-right:8px}
-.moment .when{display:block;font-size:11px;color:var(--ink-3);margin-top:6px}
-.none{color:var(--ink-3);font-size:13px}
+.status{margin-left:10px;font-size:14px;color:var(--muted)}
+.err{background:var(--red-tint);border:1px solid var(--red-ring);color:var(--text);border-radius:10px;
+  padding:12px 14px;font-size:15px;margin-bottom:16px}
+.notice{background:var(--tint);border:1px solid var(--ring);border-radius:10px;padding:12px 14px;
+  font-size:15px;margin-bottom:16px}
+h2{font-family:var(--font-heading);font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:28px 0 10px;font-weight:600}
+.list{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.moment{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.moment p{margin:0 0 6px;font-size:16px}
+.moment .lnk{display:inline-block;font-family:var(--font-mono);font-size:12px;color:var(--accent);margin-right:8px}
+.moment .when{display:block;font-size:12px;color:var(--muted);margin-top:6px}
+.none{color:var(--muted);font-size:15px}
+.foot{margin-top:34px;padding-top:16px;border-top:1px solid var(--line);color:var(--muted);font-size:13.5px}
+.foot a{color:inherit}
 </style>
 </head>
 <body>
 <header class="topbar">
   <a class="brand" href="/"><span class="mark">${ORBIT_MARK_SVG}</span><span>Jacob's Orbit</span></a>
+  <span class="credit">${CREDIT_LINE}</span>
 </header>
 <main>
   <p class="kicker">orbit recaps</p>
@@ -125,6 +129,7 @@ h2{font-size:10px;letter-spacing:.17em;text-transform:uppercase;color:var(--ink-
   </section>
   <h2>Your submissions</h2>
   <ul class="list" id="recap-list">${items}</ul>
+  <p class="foot">${CREDIT_LINE}</p>
 </main>
 <script>
 (function () {

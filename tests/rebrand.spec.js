@@ -24,9 +24,10 @@ describe('old host notice', () => {
 
   it('says what happened and keeps the path it was asked for', () => {
     const html = renderRebrandPage({ path: '/R0C8JLTL3QW', search: '?from=slack' });
-    assert(html.includes('We have rebranded to'));
+    assert(html.includes("This site isn't here anymore"));
     assert(html.includes('https://orbit.navaratne.uk/R0C8JLTL3QW?from=slack'));
-    assert(html.includes('points and access have been moved over'));
+    assert(html.includes('same points, same sign in'));
+    assert(html.includes('hugs.gideon.zip'), 'credits the design base');
     assert(!html.includes('—'), 'no em dashes, as requested');
   });
 });
@@ -57,7 +58,7 @@ describe('serving the notice', () => {
     // way to exercise host based routing in a test.
     const page = await request(base, '/', 'asteria.navaratne.uk');
     assert.equal(page.status, 200);
-    assert(page.body.includes('rebranded to'), 'the notice is served');
+    assert(page.body.includes("isn't here anymore"), 'the notice is served');
 
     const health = await request(base, '/health', 'asteria.navaratne.uk');
     assert.equal(health.status, 200);

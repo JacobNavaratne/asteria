@@ -1,282 +1,197 @@
-import { CTP, ORBIT_FAVICON, ORBIT_MARK_SVG, THEME_TOKENS } from './theme.js';
+import { CTP, ORBIT_FAVICON, ORBIT_MARK_SVG } from './theme.js';
+import {
+  BASE,
+  CREDIT_LINE,
+  CREDIT_LINKS,
+  FONT_FACES,
+  ICON_ARROW,
+  ICON_CHECK,
+  ICON_COPY,
+  SHELL_STYLES,
+  TOKENS,
+} from './ui.js';
 
 /**
- * Orbit's entire website: the public landing page and the signed-in app.
+ * Orbit's website: the public landing, the public leaderboard and the
+ * signed-in app.
  *
- * This replaces the old dashboard wholesale. The backend endpoints are the same
- * ones the bot and the tracker maintain; only the presentation and the client
- * were rebuilt.
+ * The visual language lives in ui.js and is modelled on hugs.gideon.zip:
+ * Crimson Pro + Platypi, paper noise, neutral greys, one rose accent and the
+ * tall right-hand tab rail. The client script and endpoint contracts are the
+ * same ones the bot and tracker maintain; this is a re-presentation.
  */
 
-const TOKENS = `${THEME_TOKENS}
-:root{
-  /* Aliases so the site and the huddle page speak the same palette. The site
-     used to define its own near-black token set, which made the two halves of
-     the product look like different apps. Everything here resolves to a
-     Catppuccin role above. */
-  --bg-2:${CTP.crust};--hover:${CTP.surface1};--line-2:${CTP.surface1};
-  --muted:${CTP.subtext0};--accent-2:var(--accent-bright);
-  --yellow:${CTP.yellow};--orange:${CTP.peach};
-  --radius:var(--r);--radius-lg:var(--r-lg);
-}`;
-
-const BASE = `
-*{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.55;
-  -webkit-font-smoothing:antialiased}
-a{color:var(--accent-2);text-decoration:none}
-a:hover{text-decoration:underline}
-h1,h2,h3,h4{margin:0;font-weight:640;letter-spacing:-.02em}
-p{margin:0}
-button,input,select,textarea{font:inherit;color:inherit}
-svg{display:block}
-.hidden{display:none !important}
-.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
-.muted{color:var(--muted)}
-.small{font-size:12px}
-.nowrap{white-space:nowrap}
-
-/* buttons */
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 12px;
-  border:1px solid transparent;border-radius:var(--radius);background:var(--accent);color:var(--ctp-crust);
-  font-size:12.5px;font-weight:650;cursor:pointer;white-space:nowrap}
-.btn:hover{background:var(--accent-2);text-decoration:none}
-.btn:active{transform:translateY(1px)}
-.btn:focus-visible{outline:2px solid var(--accent-2);outline-offset:2px}
-.btn.ghost{background:transparent;border-color:var(--line-2);color:var(--ink-2)}
-.btn.ghost:hover{background:var(--hover);color:var(--ink)}
-.btn.danger{background:transparent;border-color:var(--red);color:var(--red)}
-.btn.tiny{height:26px;padding:0 9px;font-size:11.5px}
-.btn[disabled]{opacity:.45;cursor:not-allowed}
-.linkish{background:none;border:0;padding:0;font:inherit;color:var(--accent-2);cursor:pointer}
-.linkish:hover{text-decoration:underline}
-
-/* inputs */
-.field{display:grid;gap:5px}
-.field label,.label{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:650}
-.input,.field input,.field textarea,.field select{width:100%;background:var(--bg-2);border:1px solid var(--line-2);
-  border-radius:var(--radius);padding:8px 10px;font-size:13px;color:var(--ink)}
-.input:focus,.field input:focus,.field textarea:focus,.field select:focus{outline:none;border-color:var(--accent)}
-textarea{resize:vertical;min-height:90px;font-family:var(--mono);font-size:12.5px;line-height:1.5}
-.hint{font-size:11.5px;color:var(--muted);line-height:1.5}
-
-/* switches */
-.sw{position:relative;display:inline-block;width:34px;height:19px;flex:none}
-.sw input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
-.sw i{position:absolute;inset:0;background:var(--raised);border:1px solid var(--line-2);border-radius:99px;transition:background .12s}
-.sw i::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:var(--muted);transition:transform .12s,background .12s}
-.sw input:checked+i{background:rgba(203,166,247,.28);border-color:var(--accent)}
-.sw input:checked+i::after{transform:translateX(15px);background:var(--accent)}
-.sw input:focus-visible+i{outline:2px solid var(--accent-2);outline-offset:2px}
-/* Phones get real touch targets. The desktop sizes are deliberately compact. */
-@media (pointer:coarse){
-  .btn{height:44px;padding:0 16px;font-size:13.5px}
-  .btn.tiny{height:38px;padding:0 12px;font-size:12px}
-  .sw{width:46px;height:26px}
-  .sw i::after{width:19px;height:19px;top:2px;left:2px}
-  .sw input:checked+i::after{transform:translateX(20px)}
-}
-
-/* tags */
-.tag{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px;border:1px solid var(--line-2);
-  border-radius:5px;font-size:10.5px;font-weight:600;color:var(--muted);white-space:nowrap}
-.tag.ok{color:var(--green);border-color:rgba(166,227,161,.35)}
-.tag.warn{color:var(--yellow);border-color:rgba(249,226,175,.35)}
-.tag.bad{color:var(--red);border-color:rgba(243,139,168,.35)}
-.dot{width:5px;height:5px;border-radius:50%;background:var(--muted);flex:none}
-.dot.on{background:var(--green)}
-.dot.warn{background:var(--yellow)}
-
-/* tables */
-.table-wrap{overflow-x:auto}
-table{width:100%;border-collapse:collapse;font-size:13px}
-thead th{text-align:left;font-size:9.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);
-  font-weight:650;padding:0 10px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
-tbody td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}
-tbody tr:last-child td{border-bottom:0}
-tbody tr:hover td{background:var(--bg-2)}
-td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
-td.act{text-align:right;white-space:nowrap}
-.empty-cell{text-align:center;color:var(--muted);padding:32px 10px !important}
-.optin-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding-bottom:10px;
-  margin-bottom:4px;border-bottom:1px solid var(--line)}
-.sub{color:var(--muted);font-size:11.5px}
-.stack{display:grid;gap:2px;min-width:0}
-.stack .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-
-/* avatars */
-.av{width:26px;height:26px;border-radius:50%;background:var(--raised);object-fit:cover;flex:none;
-  display:inline-grid;place-items:center;font-size:10px;font-weight:700;color:var(--muted)}
-.cell-person{display:flex;align-items:center;gap:9px;min-width:0}
-
-/* layout */
-.page{max-width:1200px;margin:0 auto;padding:26px 24px 64px}
-.page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:22px;flex-wrap:wrap}
-.page-head h1{font-size:24px;line-height:1.15}
-.page-head .desc{margin-top:4px;color:var(--muted);font-size:13px;max-width:70ch}
-.page-head .actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.kicker{font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--accent);font-weight:650;margin-bottom:6px}
-.section{margin-bottom:26px}
-.section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
-.section-head h2{font-size:13px;font-weight:640}
-.section-head .tag{color:var(--muted)}
-.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg);padding:14px 14px 6px}
-.panel.flush{padding:0}
-.grid-2{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:16px;align-items:start}
-@media (max-width:980px){.grid-2{grid-template-columns:1fr}}
-.split{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:24px}
-@media (max-width:900px){.split{grid-template-columns:1fr}}
-
-/* kpis */
-.kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border:1px solid var(--line);
-  border-radius:var(--radius-lg);background:var(--surface);margin-bottom:22px;overflow:hidden}
-.kpi{padding:12px 14px}
-.kpi+.kpi{border-left:1px solid var(--line)}
-.kpi .k{font-size:9.5px;letter-spacing:.11em;text-transform:uppercase;color:var(--muted);font-weight:650}
-.kpi .v{font-family:var(--mono);font-size:22px;line-height:1.1;margin-top:6px;letter-spacing:-.03em}
-.kpi .h{font-size:10.5px;color:var(--muted);margin-top:2px}
-.kpis.four{grid-template-columns:repeat(4,minmax(0,1fr))}
-@media (max-width:820px){.kpis{grid-template-columns:repeat(3,1fr)}
-  /* The Users row has four cards, so it reflows on its own rather than
-     inheriting the five card breakpoints. */
-  .kpis.four{grid-template-columns:repeat(2,1fr)}
-  .kpis.four .kpi:nth-child(3){border-left:0}
-  .kpis.four .kpi:nth-child(n+3){border-top:1px solid var(--line)}
-  .kpi:nth-child(4){border-left:0;border-top:1px solid var(--line)}
-  .kpi:nth-child(5){border-top:1px solid var(--line)}
-  .kpi:nth-child(n+4){padding-top:12px}}
-@media (max-width:520px){.kpis{grid-template-columns:repeat(2,1fr)}
-  /* A lone last card would sit in half the row with an empty gap beside it. */
-  .kpis .kpi:last-child:nth-child(odd){grid-column:1 / -1;border-left:0}
-  .kpi:nth-child(odd){border-left:0}
-  .kpi:nth-child(3){border-top:1px solid var(--line)}
-  .kpi:nth-child(4){border-top:1px solid var(--line)}
-  .kpi:nth-child(5){border-top:1px solid var(--line)}}
-
-/* leaderboard */
-.lead{list-style:none;margin:0;padding:0}
-.lead li{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:9px;align-items:center;
-  padding:8px 2px;border-bottom:1px solid var(--line)}
-/* The failure message is a plain sentence, not a row of three columns. */
-.lead li.empty-cell{display:block;text-align:center;padding:24px 10px;border-bottom:0}
-.lead li:last-child{border-bottom:0}
-.lead .r{font-family:var(--mono);font-size:11px;color:var(--muted);text-align:right}
-.lead li:nth-child(1) .r{color:var(--yellow)}
-.lead li:nth-child(2) .r{color:var(--orange)}
-.lead li:nth-child(3) .r{color:var(--ink-2)}
-.lead .n{font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.lead .p{font-family:var(--mono);font-size:12px;color:var(--ink-2)}
-.lead li.me{background:rgba(203,166,247,.07)}
-.mine{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
-.mine .label{margin-bottom:6px}
-.mine-list{list-style:none;margin:0;padding:0;display:grid;gap:4px}
-.mine-list li{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:var(--ink-2)}
-.mine-list li .mono{color:var(--ink)}
-
-/* the one question */
-.agree-wrap{margin-bottom:18px}
-.agree{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:18px;align-items:center;
-  border:1px solid var(--line-2);border-left:2px solid var(--accent);border-radius:var(--radius-lg);
-  background:var(--surface);padding:14px 16px}
-.agree h2{font-size:14px;margin:2px 0 4px}
-.agree .agree-body{font-size:12.5px;color:var(--ink-2);max-width:74ch}
-.agree .hint{margin-top:4px;max-width:74ch}
-.agree .agree-actions{display:flex;gap:8px;flex:none}
-.agree-row{display:flex;align-items:center;gap:8px;padding:8px 2px;border-bottom:1px solid var(--line);
-  font-size:12px;color:var(--muted)}
-@media (max-width:700px){.agree{grid-template-columns:1fr}.agree .agree-actions{justify-content:flex-start}}
-
-/* misc */
-.filters{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:14px}
-.filters .field{gap:4px}
-.filters select,.filters input{min-width:150px}
-.empty{padding:28px 16px;text-align:center;color:var(--muted);font-size:13px}
-.skel{display:inline-block;height:10px;border-radius:4px;background:var(--raised);animation:skel 1.4s ease infinite}
-@keyframes skel{0%,100%{opacity:.55}50%{opacity:1}}
-.foot{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:var(--muted);font-size:11.5px;
-  border-top:1px solid var(--line);margin-top:32px;padding-top:14px}
-.chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
-.chip{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 6px;border:1px solid var(--line-2);
-  border-radius:5px;font-size:11px;color:var(--ink-2)}
-.chip img{width:16px;height:16px;border-radius:50%}
-.chip button{background:none;border:0;color:var(--muted);cursor:pointer;padding:0 1px;font-size:12px}
-.chip button:hover{color:var(--red)}
-.saved{font-size:11.5px;color:var(--green);opacity:0;transition:opacity .2s}
-.saved.on{opacity:1}
-.sike{position:fixed;inset:0;z-index:100;display:grid;place-items:center;text-align:center;padding:24px;
-  background:rgba(11,13,16,.95)}
-.sike.hidden{display:none}
-.sike b{display:block;font-size:clamp(56px,15vw,140px);line-height:.9;font-weight:800;letter-spacing:-.05em;color:var(--accent)}
-.sike span{display:block;margin-top:14px;color:var(--ink-2);font-size:16px}
-@media (prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important}}
+const PUBLIC_STYLES = `
+.home{padding-top:8px}
+.emoji{width:64px;height:64px;object-fit:contain;transform:rotate(6deg);animation:bob 1.4s ease-in-out infinite alternate}
+@keyframes bob{to{transform:rotate(6deg) translateY(-4px)}}
+@media (prefers-reduced-motion:reduce){.emoji{animation:none}}
+.home h1{margin:.35rem 0 0;font-size:clamp(2.7rem,7vw,3.6rem);line-height:1.02;font-weight:600;letter-spacing:-.035em}
+.home .subtitle{margin:1rem 0 0;font-size:clamp(1.3rem,2.4vw,1.55rem);color:var(--muted);line-height:1.35;max-width:38ch}
+.home .subtitle em{font-style:normal;color:var(--accent)}
+.notice{margin:0 0 20px;padding:10px 14px;border:1px solid var(--red-ring);border-radius:10px;background:var(--red-tint);font-size:15px}
+.commands{margin-top:2rem;border-top:1px solid var(--line);display:grid;grid-template-columns:1fr;column-gap:1.25rem}
+@media (min-width:900px){.commands{grid-template-columns:1fr 1fr}}
+.command{padding:1rem 0 1.25rem;border-bottom:1px solid var(--line)}
+.command-label{margin:0;font-size:1.15rem;font-weight:600;font-family:var(--font-body)}
+.codebox{display:inline-flex;align-items:center;gap:.5rem;min-height:2.5rem;margin-top:.5rem;padding:0 .4rem 0 .8rem;
+  border:1px solid var(--line);border-radius:8px;background:var(--panel);box-shadow:0 1px 2px rgba(0,0,0,.04);
+  font-family:var(--font-mono);font-size:.92rem}
+.codebox .accent{color:var(--accent)}
+.copy-btn{display:grid;place-items:center;width:1.9rem;height:1.9rem;border:0;border-radius:6px;background:transparent;
+  color:var(--muted);cursor:pointer;transition:background .15s,color .15s}
+.copy-btn:hover{background:var(--hover);color:var(--text)}
+.copy-btn.copied{color:var(--accent)}
+.copy-btn.copy-failed{opacity:.55}
+.link-line{margin:1.6rem 0 0;font-size:1.25rem;color:var(--muted);line-height:1.4}
+.link-line a.inline{color:var(--accent);font-weight:600;display:inline-flex;align-items:center;gap:4px}
+.link-line a.inline:hover{text-decoration:underline}
+.home-cta{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:1.5rem}
+.home-notes{margin-top:2.6rem;border-top:1px solid var(--line)}
+.home-notes .note-row{display:grid;grid-template-columns:minmax(0,12rem) minmax(0,1fr);gap:1rem;padding:.85rem 0;border-bottom:1px solid var(--line)}
+.home-notes b{font-size:1.05rem;font-weight:600}
+.home-notes span{color:var(--muted);font-size:1rem}
+@media (max-width:560px){.home-notes .note-row{grid-template-columns:1fr;gap:2px}}
+.public-board{margin-top:2.6rem}
+.public-board h2{font-family:var(--font-heading);font-size:1.45rem;font-weight:600;margin-bottom:.35rem}
+.public-board .lede{color:var(--muted);font-size:1.05rem;margin-bottom:1rem}
+.stat-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:1rem 0 1.6rem}
+.stat-strip .cell{padding:.9rem .8rem .9rem 0}
+.stat-strip .cell+.cell{padding-left:.9rem;border-left:1px solid var(--line)}
+.stat-strip .k{font-size:11px;letter-spacing:.11em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.stat-strip .v{font-family:var(--font-heading);font-size:clamp(1.7rem,3vw,2.2rem);font-weight:600;line-height:1.1;margin-top:.25rem;font-variant-numeric:tabular-nums}
+.stat-strip .n{font-size:12.5px;color:var(--muted);margin-top:2px}
+@media (max-width:620px){.stat-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .stat-strip .cell:nth-child(3){border-left:0}
+  .stat-strip .cell:nth-child(n+3){border-top:1px solid var(--line)}
+  .stat-strip .cell:nth-child(3),.stat-strip .cell:nth-child(4){padding-top:.9rem}}
+.lb-box{border-top:1px solid var(--line)}
+.lb-row{display:grid;grid-template-columns:1.7rem 2.2rem minmax(0,1fr) auto;align-items:center;gap:.7rem;
+  min-height:3.4rem;padding:.4rem 0;border-bottom:1px solid var(--line)}
+.lb-rank{color:var(--muted);font-family:var(--font-mono);font-size:.85rem;text-align:right}
+.lb-row:nth-child(1) .lb-rank{color:var(--yellow)}
+.lb-row:nth-child(2) .lb-rank{color:var(--orange)}
+.lb-row:nth-child(3) .lb-rank{color:var(--ink-2)}
+.lb-avatar{width:2rem;height:2rem;border-radius:50%;object-fit:cover;border:1px solid var(--line);background:var(--sunken);display:grid;place-items:center;font-size:.75rem;color:var(--muted);font-family:var(--font-mono)}
+.lb-name{font-size:1.15rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lb-name a{color:inherit}
+.lb-points{font-family:var(--font-heading);font-size:1.15rem;font-weight:600;font-variant-numeric:tabular-nums}
+.lb-empty{padding:1.2rem 0;border-bottom:1px solid var(--line);color:var(--muted);font-style:italic}
+.public-channels{margin-top:2rem}
+.public-channels h2{font-family:var(--font-heading);font-size:1.3rem;margin-bottom:.5rem}
+.public-channels .ch-row{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,auto);gap:1.5rem;padding:.65rem 0;border-bottom:1px solid var(--line);font-size:1rem}
+.public-channels .ch-row.head{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);border-top:1px solid var(--line)}
+.public-channels .num{font-family:var(--font-mono);font-variant-numeric:tabular-nums;text-align:right}
+@media (max-width:560px){.public-channels .ch-row{grid-template-columns:minmax(0,1fr) auto auto;gap:.75rem}.public-channels .ch-row .hide-sm{display:none}}
+.public-page h1{margin:.3rem 0 0;font-family:var(--font-heading);font-size:clamp(2.4rem,5vw,3.2rem);line-height:1.05;font-weight:600;letter-spacing:-.03em}
+.public-page .lede{margin-top:.75rem;color:var(--muted);font-size:1.2rem;max-width:52ch}
 `;
 
-const LANDING_STYLES = `
-.lnav{position:sticky;top:0;z-index:20;background:rgba(11,13,16,.88);backdrop-filter:blur(10px);
-  border-bottom:1px solid var(--line)}
-.lnav .in{max-width:1120px;margin:0 auto;padding:0 24px;height:56px;display:flex;align-items:center;gap:20px}
-.brand{display:flex;align-items:center;gap:9px;color:var(--ink);font-weight:650;letter-spacing:-.02em;font-size:14px}
-.brand:hover{text-decoration:none}
-.brand .mark{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;color:var(--accent);
-  border:1px solid var(--line-2);background:var(--surface)}
-.lnav .links{display:flex;gap:2px;margin-left:6px}
-.lnav .links a{color:var(--muted);font-size:12.5px;font-weight:550;padding:6px 9px;border-radius:6px}
-.lnav .links a:hover{color:var(--ink);background:var(--surface);text-decoration:none}
-.lnav .sp{flex:1}
-.notice{max-width:1120px;margin:18px auto 0;padding:10px 14px;border:1px solid var(--red-ring);
-  border-radius:var(--radius);background:var(--red-tint);color:var(--ink);font-size:13px}
-.notice[role]{max-width:calc(1120px - 48px)}
-.hero{max-width:1120px;margin:0 auto;padding:68px 24px 48px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);
-  gap:48px;align-items:center}
-@media (max-width:920px){.hero{grid-template-columns:1fr;padding-top:48px;gap:34px}}
-.hero h1{font-size:clamp(34px,4.6vw,52px);line-height:1.03;letter-spacing:-.04em;font-weight:700;margin:0 0 14px}
-.hero h1 em{font-style:normal;color:var(--accent)}
-.hero .lede{color:var(--ink-2);font-size:16px;max-width:48ch;margin-bottom:22px}
-.hero .row{display:flex;gap:8px;flex-wrap:wrap}
-.hero .note{margin-top:14px;font-size:12px;color:var(--muted)}
-.pv{border:1px solid var(--line);border-radius:12px;background:var(--surface);overflow:hidden}
-.pv .bar{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line);
-  background:var(--bg-2);font-size:11px;color:var(--muted)}
-.pv .bar i{width:6px;height:6px;border-radius:50%;background:var(--line-2)}
-.pv .body{padding:12px}
-.pv .kpirow{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-bottom:10px}
-.pv .kp{padding:9px 10px}
-.pv .kp+.kp{border-left:1px solid var(--line)}
-.pv .kp small{display:block;font-size:8.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
-.pv .kp b{display:block;font-family:var(--mono);font-size:18px;margin-top:3px}
-.pv table{font-size:12px}
-.pv td{padding:7px 6px}
-.claims{border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
-.claims .in{max-width:1120px;margin:0 auto;padding:18px 24px;display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
-@media (max-width:820px){.claims .in{grid-template-columns:1fr 1fr}}
-.claims b{display:block;font-size:12.5px;margin-bottom:2px}
-.claims span{font-size:11.5px;color:var(--muted)}
-.block{max-width:1120px;margin:0 auto;padding:56px 24px}
-.block h2{font-size:clamp(22px,3vw,30px);letter-spacing:-.03em;margin-bottom:8px}
-.block .intro{color:var(--muted);max-width:60ch;margin-bottom:26px;font-size:13.5px}
-.features{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden}
-@media (max-width:900px){.features{grid-template-columns:1fr}}
-.feature{background:var(--surface);padding:18px}
-.feature h3{font-size:13px;display:flex;align-items:center;gap:7px;margin-bottom:5px}
-.feature .ico{color:var(--accent)}
-.feature p{font-size:12.5px;color:var(--muted)}
-.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
-@media (max-width:900px){.steps{grid-template-columns:1fr}}
-.step{border-left:2px solid var(--line-2);padding-left:14px}
-.step .n{font-family:var(--mono);font-size:11px;color:var(--accent)}
-.step h3{font-size:13px;margin:3px 0 4px}
-.step p{font-size:12.5px;color:var(--muted)}
-.privacy{border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:22px}
-.privacy ul{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:8px 24px}
-@media (max-width:760px){.privacy ul{grid-template-columns:1fr}}
-.privacy li{font-size:12.5px;color:var(--ink-2);padding-left:14px;position:relative}
-.privacy li::before{content:"";position:absolute;left:0;top:7px;width:4px;height:4px;border-radius:50%;background:var(--accent)}
-.cta{border:1px solid var(--line);border-radius:10px;padding:26px;display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap;background:var(--surface)}
-.cta h2{font-size:22px}
-.cta p{color:var(--muted);font-size:12.5px;margin-top:3px}
-footer{border-top:1px solid var(--line);margin-top:40px}
-footer .in{max-width:1120px;margin:0 auto;padding:20px 24px 34px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:var(--muted);font-size:11.5px}
+const PUBLIC_NAV = [
+  ['home', 'Home', '/'],
+  ['leaderboard', 'Leaderboard', '/leaderboard'],
+];
+
+function publicRail(active, signedIn) {
+  const links = PUBLIC_NAV.map(
+    ([id, label, href]) =>
+      `<a class="navlink${id === active ? ' on' : ''}" href="${href}"${id === active ? ' aria-current="page"' : ''}>${label}</a>`,
+  ).join('');
+  return `<aside class="side">
+  <a class="brand" href="/"><span class="mark">${ORBIT_MARK_SVG}</span>Orbit</a>
+  <nav class="side-nav" aria-label="Site">${links}</nav>
+  <div class="side-foot">
+    <div class="credit">${CREDIT_LINKS}</div>
+    ${
+      signedIn
+        ? '<a class="btn tiny" href="/dashboard">Open Orbit</a>'
+        : '<a class="btn tiny" href="/login">Sign in with Slack</a>'
+    }
+  </div>
+</aside>`;
+}
+
+const PUBLIC_SCRIPT = `
+const $ = (id) => document.getElementById(id);
+const num = new Intl.NumberFormat();
+function esc(value){
+  return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+  });
+}
+function hours(seconds){
+  const h = (Number(seconds) || 0) / 3600;
+  if (h >= 100) return num.format(Math.round(h));
+  if (h >= 10) return h.toFixed(0);
+  if (h >= 1) return h.toFixed(1);
+  return (Math.round(h * 10) / 10).toString();
+}
+async function loadPublic(){
+  const board = $('public-board');
+  if (!board) return;
+  let data;
+  try {
+    const res = await fetch('/api/public', { headers: { accept: 'application/json' } });
+    if (!res.ok) throw new Error('request failed');
+    data = await res.json();
+  } catch (error) {
+    board.innerHTML = '<p class="lb-empty">Live numbers are unavailable right now. Try again in a moment.</p>';
+    return;
+  }
+  const t = data.totals || {};
+  const strip = $('public-stats');
+  if (strip) {
+    strip.innerHTML =
+      '<div class="cell"><div class="k">Huddles</div><div class="v">' + num.format(t.huddles || 0) + '</div><div class="n">in public channels</div></div>' +
+      '<div class="cell"><div class="k">Hours in huddles</div><div class="v">' + esc(hours(t.seconds)) + '</div><div class="n">proven time</div></div>' +
+      '<div class="cell"><div class="k">People</div><div class="v">' + num.format(t.people || 0) + '</div><div class="n">who joined in</div></div>' +
+      '<div class="cell"><div class="k">Channels</div><div class="v">' + num.format(t.channels || 0) + '</div><div class="n">public, tracked</div></div>';
+  }
+  const rows = data.leaderboard || [];
+  const list = $('public-leaderboard');
+  if (list) {
+    list.innerHTML = rows.length
+      ? rows.map(function (row) {
+          const img = row.avatarUrl
+            ? '<img class="lb-avatar" src="' + esc(row.avatarUrl) + '" alt="" loading="lazy" onerror="this.classList.add('broken');this.replaceWith(Object.assign(document.createElement('span'),{className:'lb-avatar',textContent:'?'}))">'
+            : '<span class="lb-avatar">' + esc((row.name || '?').slice(0, 1).toUpperCase()) + '</span>';
+          return '<div class="lb-row">' +
+            '<span class="lb-rank">#' + num.format(row.rank) + '</span>' +
+            img +
+            '<span class="lb-name">' + esc(row.name) + '</span>' +
+            '<span class="lb-points">' + num.format(row.points) + '</span>' +
+          '</div>';
+        }).join('')
+      : '<p class="lb-empty">No points scored in public channels yet.</p>';
+  }
+  const ch = $('public-channels');
+  if (ch) {
+    const channels = data.channels || [];
+    ch.innerHTML = channels.length
+      ? '<div class="ch-row head"><span>Channel</span><span class="num">Huddles</span><span class="num hide-sm">Hours</span><span class="num">People</span></div>' +
+        channels.map(function (c) {
+          return '<div class="ch-row"><span>#' + esc(c.name) + '</span><span class="num">' + num.format(c.huddles || 0) + '</span><span class="num hide-sm">' + esc(hours(c.seconds)) + '</span><span class="num">' + num.format(c.people || 0) + '</span></div>';
+        }).join('')
+      : '<p class="lb-empty">No public channels have huddles yet.</p>';
+  }
+}
+document.addEventListener('click', function (event) {
+  const btn = event.target.closest && event.target.closest('[data-copy]');
+  if (!btn) return;
+  const text = btn.getAttribute('data-copy') || '';
+  const done = function(){ btn.classList.add('copied'); btn.innerHTML = ${JSON.stringify(ICON_CHECK)}; setTimeout(function(){ btn.classList.remove('copied'); btn.innerHTML = ${JSON.stringify(ICON_COPY)}; }, 1400); };
+  const fallback = function(){
+    const area = document.createElement('textarea');
+    area.value = text; area.style.position = 'fixed'; area.style.opacity = '0'; document.body.appendChild(area); area.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+    area.remove();
+    if (ok) { done(); return; }
+    btn.classList.add('copy-failed'); setTimeout(function(){ btn.classList.remove('copy-failed'); }, 1400);
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(fallback);
+  else fallback();
+});
+loadPublic();
 `;
 
 /**
@@ -290,9 +205,6 @@ export const LANDING_NOTICES = {
 };
 
 export function renderLanding({ signedIn = false, notice = '' } = {}) {
-  const cta = signedIn
-    ? '<a class="btn" href="/dashboard">Open Orbit</a>'
-    : '<a class="btn" href="/login">Sign in with Slack</a>';
   const noticeHtml = notice ? `<p class="notice" role="status">${escapeHtml(notice)}</p>` : '';
   return `<!doctype html>
 <html lang="en" data-view="landing">
@@ -300,133 +212,108 @@ export function renderLanding({ signedIn = false, notice = '' } = {}) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Orbit, huddles scored and remembered</title>
-<meta name="description" content="Orbit tracks huddles in your Hack Club Slack, keeps the leaderboard, and collects the funny bits. No audio, no scraping, no public data.">
-<meta name="color-scheme" content="dark">
+<meta name="description" content="Orbit tracks huddles in Hack Club Slack, keeps the public leaderboard, and collects opt-in recaps. No audio and no scraping.">
+<meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
-<style>${TOKENS}${BASE}${LANDING_STYLES}</style>
+<style>${FONT_FACES}${TOKENS}${BASE}${SHELL_STYLES}${PUBLIC_STYLES}</style>
 </head>
 <body>
-<nav class="lnav"><div class="in">
-  <a class="brand" href="/"><span class="mark">${ORBIT_MARK_SVG}</span>Orbit</a>
-  <div class="links">
-    <a href="#features">Features</a>
-    <a href="#how">How it works</a>
-    <a href="#privacy">Privacy</a>
-  </div>
-  <span class="sp"></span>
-  ${cta}
-</div></nav>
-${noticeHtml}
+<div class="shell">
+${publicRail('home', signedIn)}
+<main class="main">
+  <section class="home">
+  ${noticeHtml}
+  <img class="emoji" src="/assets/neocat-heart.png" alt="" width="64" height="64">
+  <p class="kicker">jacob's orbit</p>
+  <h1>Orbit</h1>
+  <p class="subtitle">Huddles in the Hack Club Slack, <em>scored</em> and remembered.</p>
 
-<header class="hero">
-  <div>
-    <p class="kicker">for Hack Club Slack</p>
-    <h1>Huddles, <em>scored</em> and remembered.</h1>
-    <p class="lede">Orbit sits in your channels, tracks every huddle, keeps the leaderboard, and collects the
-      funny bits in recaps. It never joins the call and never records audio.</p>
-    <div class="row">
-      ${
-        signedIn
-          ? '<a class="btn" href="/dashboard">Open your dashboard</a><a class="btn ghost" href="#features">What it does</a>'
-          : '<a class="btn" href="/login">Sign in with Slack</a><a class="btn ghost" href="#how">How it works</a>'
-      }
+  <div class="commands">
+    <div class="command">
+      <p class="command-label">see a huddle's stats</p>
+      <div class="codebox"><span><span class="accent">@Orbit</span> stats</span>
+        <button class="copy-btn" type="button" data-copy="@Orbit stats" aria-label="Copy @Orbit stats">${ICON_COPY}</button></div>
     </div>
-    <p class="note">Slack sign in. Nothing about the leaderboard or huddle history is public.</p>
-  </div>
-
-  <div class="pv" aria-hidden="true">
-    <div class="bar"><i></i><i></i><i></i><span style="margin-left:6px">orbit.navaratne.uk/dashboard</span></div>
-    <div class="body">
-      <div class="kpirow">
-        <div class="kp"><small>Huddles</small><b>54</b></div>
-        <div class="kp"><small>Points</small><b>3,457</b></div>
-        <div class="kp"><small>People</small><b>18</b></div>
-      </div>
-      <table>
-        <thead><tr><th>#</th><th>Person</th><th class="num">Points</th></tr></thead>
-        <tbody>
-          <tr><td class="mono muted">1</td><td>FreeformWave</td><td class="num">706</td></tr>
-          <tr><td class="mono muted">2</td><td>Jacob N</td><td class="num">550</td></tr>
-          <tr><td class="mono muted">3</td><td>Trulle123</td><td class="num">493</td></tr>
-          <tr><td class="mono muted">4</td><td>Dragaroni</td><td class="num">460</td></tr>
-        </tbody>
-      </table>
+    <div class="command">
+      <p class="command-label">open your dashboard</p>
+      <div class="codebox"><span>DM Orbit: <span class="accent">dashboard</span></span>
+        <button class="copy-btn" type="button" data-copy="dashboard" aria-label="Copy dashboard">${ICON_COPY}</button></div>
     </div>
   </div>
-</header>
 
-<section class="claims"><div class="in">
-  <div><b>Every huddle</b><span>Join to leave, with the gaps kept.</span></div>
-  <div><b>Real minutes</b><span>Points follow provable time.</span></div>
-  <div><b>Recaps, opt in</b><span>Moments from people, not scraped chat.</span></div>
-  <div><b>No audio</b><span>Never in the call, never recording.</span></div>
-</div></section>
+  <p class="link-line">points follow the minutes you actually spent in a call. See who is leading on
+    <a class="inline" href="/leaderboard">the leaderboard ${ICON_ARROW}</a></p>
 
-<section class="block" id="features">
-  <p class="kicker">features</p>
-  <h2>Built around the huddle, not the dashboard.</h2>
-  <p class="intro">Huddle tracking, points, channel controls and recaps. All of it behind Slack sign in.</p>
-  <div class="features">
-    <article class="feature"><h3><span class="ico">${icon('users')}</span>Huddles</h3>
-      <p>Who joined, how long they stayed, the gaps in between. Each huddle has its own page with the full breakdown.</p></article>
-    <article class="feature"><h3><span class="ico">${icon('chart')}</span>Leaderboard</h3>
-      <p>Minutes become points, with small bonuses for rank, the person who started it and the targets. Opt out and you are not listed.</p></article>
-    <article class="feature"><h3><span class="ico">${icon('sliders')}</span>Channel controls</h3>
-      <p>Tracking, replies, managers-only triggers, condensed recaps and a pause switch, per channel.</p></article>
-    <article class="feature"><h3><span class="ico">${icon('pen')}</span>Recaps</h3>
-      <p>Share a channel page. People who have huddled there submit their own moments, with an explicit policy and a stored tick.</p></article>
-    <article class="feature"><h3><span class="ico">${icon('send')}</span>Messages</h3>
-      <p>The owner can DM anyone as Orbit, signed off with <b>from @jacob</b>. No hidden sender.</p></article>
-    <article class="feature"><h3><span class="ico">${icon('shield')}</span>Privacy</h3>
-      <p>Private channels need membership. Recaps need consent. The board is never public.</p></article>
+  <div class="home-cta">
+    ${signedIn ? '<a class="btn" href="/dashboard">Open your dashboard</a>' : '<a class="btn" href="/login">Sign in with Slack</a>'}
+    <a class="btn ghost" href="/leaderboard">Public leaderboard</a>
   </div>
-</section>
 
-<section class="block" id="how">
-  <p class="kicker">how it works</p>
-  <h2>Invite it, huddle, sign in.</h2>
-  <div class="steps">
-    <article class="step"><span class="n">01</span><h3>Invite Orbit</h3><p>Add the bot to a channel. It only sees conversations it is already in.</p></article>
-    <article class="step"><span class="n">02</span><h3>Huddle</h3><p>Orbit reads the roster Slack publishes and live presence events. No audio, no joining.</p></article>
-    <article class="step"><span class="n">03</span><h3>Sign in</h3><p>Open the dashboard with Slack, see the board, and read any huddle you were in.</p></article>
-  </div>
-</section>
+  <section class="public-board" id="public-board" aria-live="polite">
+    <h2>Live from the public channels</h2>
+    <p class="lede">Only public channels, only opted-in names, nothing private and never message content.</p>
+    <div class="stat-strip" id="public-stats"><div class="cell"><div class="k">Huddles</div><div class="v"><span class="skel" style="width:40px"></span></div></div><div class="cell"><div class="k">Hours</div><div class="v"><span class="skel" style="width:50px"></span></div></div><div class="cell"><div class="k">People</div><div class="v"><span class="skel" style="width:32px"></span></div></div><div class="cell"><div class="k">Channels</div><div class="v"><span class="skel" style="width:28px"></span></div></div></div>
+    <div class="lb-box" id="public-leaderboard"><div class="lb-empty">Loading the board...</div></div>
+  </section>
 
-<section class="block" id="privacy">
-  <p class="kicker">privacy</p>
-  <h2>What Orbit will never do.</h2>
-  <div class="privacy"><ul>
-    <li>Record audio or join a huddle.</li>
-    <li>Scrape message bodies. Live events and metadata only.</li>
-    <li>Publish the board, huddle pages or channel stats.</li>
-    <li>Show a private channel to anyone outside it.</li>
-    <li>DM people unprompted, apart from sign-in links.</li>
-    <li>Sell or share data.</li>
-  </ul></div>
-</section>
+  <section class="home-notes">
+    <div class="note-row"><b>Every huddle</b><span>Join to leave, with the gaps kept. Each huddle has its own page for whoever was in it.</span></div>
+    <div class="note-row"><b>Real minutes</b><span>Points follow provable time, not guesses. Opt out of the board at any time.</span></div>
+    <div class="note-row"><b>Recaps, opt in</b><span>Moments people choose to submit, with an explicit policy and a stored tick.</span></div>
+    <div class="note-row"><b>No audio</b><span>Orbit never joins the call and never records anything said in it.</span></div>
+  </section>
+  </section>
+  <footer class="foot">
+    <span>Orbit. ${CREDIT_LINE}</span>
+    <span><a href="/health">health</a> · <a href="/rss.xml">rss</a> · <a href="/login">sign in</a></span>
+  </footer>
+</main>
+</div>
+<script>${PUBLIC_SCRIPT}</script>
+</body>
+</html>`;
+}
 
-<section class="block">
-  <div class="cta">
-    <div><h2>${signedIn ? 'Pick up where you left off.' : 'See your huddles.'}</h2>
-      <p>Sign in with Slack. If you are in the workspace, that is all you need.</p></div>
-    ${signedIn ? '<a class="btn" href="/dashboard">Open Orbit</a>' : '<a class="btn" href="/login">Sign in with Slack</a>'}
-  </div>
-</section>
-
-<footer><div class="in">
-  <span>Orbit. Built for Hack Club, not affiliated with Slack.</span>
-  <span><a href="/health">health</a> · <a href="/rss.xml">rss</a> · <a href="/login">sign in</a></span>
-</div></footer>
+/** The public leaderboard page. Same data as the landing preview, full list. */
+export function renderPublicLeaderboard({ signedIn = false, notice = '' } = {}) {
+  const noticeHtml = notice ? `<p class="notice" role="status">${escapeHtml(notice)}</p>` : '';
+  return `<!doctype html>
+<html lang="en" data-view="leaderboard">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leaderboard · Orbit</title>
+<meta name="description" content="Public huddle leaderboard for Orbit. Public channels and opted-in members only.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
+<style>${FONT_FACES}${TOKENS}${BASE}${SHELL_STYLES}${PUBLIC_STYLES}</style>
+</head>
+<body>
+<div class="shell">
+${publicRail('leaderboard', signedIn)}
+<main class="main">
+  <section class="public-page" id="public-board" aria-live="polite">
+    ${noticeHtml}
+    <p class="kicker">orbit</p>
+    <h1>leaderboard</h1>
+    <p class="lede">Points from huddles in public channels. One point a minute for proven time, plus small bonuses for starting and ranking.</p>
+    <div class="stat-strip" id="public-stats"><div class="cell"><div class="k">Huddles</div><div class="v"><span class="skel" style="width:40px"></span></div></div><div class="cell"><div class="k">Hours</div><div class="v"><span class="skel" style="width:50px"></span></div></div><div class="cell"><div class="k">People</div><div class="v"><span class="skel" style="width:32px"></span></div></div><div class="cell"><div class="k">Channels</div><div class="v"><span class="skel" style="width:28px"></span></div></div></div>
+    <div class="lb-box" id="public-leaderboard"><div class="lb-empty">Loading the board...</div></div>
+    <section class="public-channels" id="public-channels"></section>
+  </section>
+  <footer class="foot">
+    <span>Orbit. ${CREDIT_LINE}</span>
+    <span><a href="/">home</a> · <a href="/health">health</a> · <a href="/login">sign in</a></span>
+  </footer>
+</main>
+</div>
+<script>${PUBLIC_SCRIPT}</script>
 </body>
 </html>`;
 }
 
 /**
  * A standalone page for the states that are not a view: 404, 403, 500.
- *
- * These used to be hand written in server.js with GitHub's dark hexes baked in,
- * so a missing page looked like a different website. They now share the same
- * tokens and type as everything else.
  */
 export function renderErrorPage({ title = 'Not found', heading, body = '', status = 404 } = {}) {
   return `<!doctype html>
@@ -436,64 +323,27 @@ export function renderErrorPage({ title = 'Not found', heading, body = '', statu
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)} · Orbit</title>
 <meta name="robots" content="noindex,nofollow,noarchive">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
-<style>${TOKENS}${BASE}
+<style>${FONT_FACES}${TOKENS}${BASE}
 body{min-height:100vh;display:grid;place-items:center;padding:24px;text-align:center}
-.card{max-width:420px;display:grid;gap:10px;justify-items:center}
-.code{font-family:var(--mono);font-size:12px;letter-spacing:.14em;color:var(--muted)}
-h1{font-size:20px}
-p{color:var(--ink-2);font-size:13.5px}
-.mark{color:var(--accent);margin-bottom:2px}
+.err-card{max-width:460px;display:grid;gap:10px;justify-items:center}
+.code{font-family:var(--font-mono);font-size:12px;letter-spacing:.14em;color:var(--muted)}
+.err-card h1{font-size:32px}
+.err-card p{color:var(--ink-2);font-size:17px}
+.err-card .mark{color:var(--accent);margin-bottom:2px}
+.err-foot{margin-top:18px;font-size:13px;color:var(--muted)}
 </style>
 </head>
 <body>
-<main class="card">
+<main class="err-card">
   <span class="mark">${ORBIT_MARK_SVG}</span>
   <span class="code">${escapeHtml(String(status))}</span>
   <h1>${escapeHtml(heading || title)}</h1>
   ${body}
   <p><a href="/dashboard">Back to Orbit</a></p>
+  <p class="err-foot">${CREDIT_LINE}</p>
 </main>
-</body>
-</html>`;
-}
-
-/** The signed-in application shell and pages. */
-export function renderApp({
-  signedIn = false,
-  role = null,
-  displayRole = null,
-  isAdminViewer = false,
-  view = 'dashboard',
-} = {}) {
-  const body = VIEWS[view] ? VIEWS[view]({ role, isAdminViewer }) : VIEWS.dashboard();
-  return `<!doctype html>
-<html lang="en" data-view="${escapeAttr(view)}">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(TITLES[view] || 'Orbit')} · Orbit</title>
-<meta name="robots" content="noindex,nofollow">
-<meta name="color-scheme" content="dark">
-<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
-<style>${TOKENS}${BASE}${APP_STYLES}</style>
-</head>
-<body>
-<header class="top">
-  <div class="in">
-    <a class="brand" href="/dashboard"><span class="mark">${ORBIT_MARK_SVG}</span>Orbit</a>
-    <nav class="nav" aria-label="Sections">${navItems(view, { role, isAdminViewer })}</nav>
-    <div class="account">
-      <span class="state" id="state-pill"><span class="dot" id="state-dot"></span><span id="state-text">live</span></span>
-      <span class="who" id="who">${escapeHtml(displayRole || role || 'member')}</span>
-      <form method="post" action="/logout"><button class="btn ghost tiny" type="submit">Sign out</button></form>
-    </div>
-  </div>
-</header>
-<main class="page">${body}</main>
-<div class="sike hidden" id="sike" role="alert"><div><b>SIKE!</b><span>You get view, but not real.</span></div></div>
-<script>${APP_SCRIPT}</script>
 </body>
 </html>`;
 }
@@ -518,8 +368,6 @@ function navItems(view, { role, isAdminViewer }) {
   const items = [
     ['dashboard', 'Dashboard', true],
     ['wrapped', 'Wrapped', true],
-    // Huddles is manager-only on the server, so showing the link to everyone
-    // meant a member's own nav sent them straight into a 403.
     ['huddles', 'Huddles', manager],
     ['channels', 'Channels', manager],
     ['recaps', 'Recaps', manager],
@@ -540,42 +388,57 @@ function navItems(view, { role, isAdminViewer }) {
     .join('');
 }
 
+/** The signed-in application shell and pages. */
+export function renderApp({
+  signedIn = false,
+  role = null,
+  displayRole = null,
+  isAdminViewer = false,
+  view = 'dashboard',
+} = {}) {
+  const body = VIEWS[view] ? VIEWS[view]({ role, isAdminViewer }) : VIEWS.dashboard();
+  const nav = navItems(view, { role, isAdminViewer });
+  return `<!doctype html>
+<html lang="en" data-view="${escapeAttr(view)}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(TITLES[view] || 'Orbit')} · Orbit</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
+<style>${FONT_FACES}${TOKENS}${BASE}${SHELL_STYLES}${APP_STYLES}</style>
+</head>
+<body>
+<div class="shell">
+<aside class="side">
+  <a class="brand" href="/dashboard"><span class="mark">${ORBIT_MARK_SVG}</span>Orbit</a>
+  <nav class="side-nav" aria-label="Sections">${nav}</nav>
+  <div class="side-foot">
+    <div class="account">
+      <div class="account-row">
+        <span class="state" id="state-pill"><span class="dot" id="state-dot"></span><span id="state-text">live</span></span>
+        <span class="who" id="who">${escapeHtml(displayRole || role || 'member')}</span>
+      </div>
+      <form method="post" action="/logout"><button class="btn ghost tiny" type="submit">Sign out</button></form>
+    </div>
+    <div class="credit">${CREDIT_LINKS}</div>
+  </div>
+</aside>
+<main class="main"><div class="page">${body}</div></main>
+<div class="sike hidden" id="sike" role="alert"><div><b>SIKE!</b><span>You get view, but not real.</span></div></div>
+<script>${APP_SCRIPT}</script>
+</body>
+</html>`;
+}
+
 const APP_STYLES = `
-.top{position:sticky;top:0;z-index:30;background:rgba(11,13,16,.9);backdrop-filter:blur(10px);
-  border-bottom:1px solid var(--line)}
-.top .in{max-width:1200px;margin:0 auto;padding:0 24px;height:52px;display:flex;align-items:center;gap:18px}
-.top .brand{display:flex;align-items:center;gap:8px;color:var(--ink);font-weight:650;font-size:13.5px}
-.top .brand:hover{text-decoration:none}
-.top .brand .mark{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;color:var(--accent);
-  border:1px solid var(--line-2);background:var(--surface)}
-.nav{display:flex;gap:1px;overflow-x:auto;scrollbar-width:none;min-width:0}
-.nav::-webkit-scrollbar{display:none}
-.navlink{display:inline-flex;align-items:center;height:52px;padding:0 10px;font-size:12.5px;font-weight:550;
-  color:var(--muted);border-bottom:2px solid transparent;white-space:nowrap}
-.navlink:hover{color:var(--ink);text-decoration:none}
-.navlink.on{color:var(--ink);border-bottom-color:var(--accent)}
-.account{display:flex;align-items:center;gap:8px;margin-left:auto;flex:none}
-.account .state{display:inline-flex;align-items:center;gap:5px;font-size:10px;letter-spacing:.1em;
-  text-transform:uppercase;color:var(--muted)}
-.account .who{font-family:var(--mono);font-size:10.5px;color:var(--accent-2);text-transform:lowercase}
-@media (max-width:1000px){
-  .navlink{padding:0 8px;font-size:12px}
-  .account .who{display:none}
-}
-@media (max-width:760px){
-  .top .in{height:auto;padding:8px 16px 0;flex-wrap:wrap;gap:4px}
-  .top .brand{height:32px}
-  .account{order:2;margin-left:auto;height:32px}
-  .nav{order:3;flex-basis:100%;border-top:1px solid var(--line);margin-top:4px}
-  .navlink{height:42px}
-}
-.wrapped-callout{display:flex;align-items:center;gap:16px;margin:18px 0 0;padding:16px 20px;
-  border:1px solid rgba(203,166,247,.28);border-radius:14px;
-  background:linear-gradient(115deg,rgba(203,166,247,.14),rgba(250,179,135,.07))}
-.wrapped-callout:hover{text-decoration:none;border-color:rgba(203,166,247,.5)}
+.wrapped-callout{display:flex;align-items:center;gap:16px;margin:18px 0 0;padding:16px 18px;
+  border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:12px;background:var(--panel)}
+.wrapped-callout:hover{text-decoration:none;border-color:var(--line-2)}
 .wrapped-callout .mark{width:34px;height:34px;flex:none;color:var(--accent)}
-.wrapped-callout h2{margin:0 0 2px;font-size:14.5px;letter-spacing:-.01em}
-.wrapped-callout p{margin:0;font-size:12.5px;color:var(--muted)}
+.wrapped-callout h2{margin:0 0 2px;font-family:var(--font-heading);font-size:19px;letter-spacing:-.02em}
+.wrapped-callout p{margin:0;font-size:14.5px;color:var(--muted)}
 .wrapped-callout .btn{margin-left:auto;flex:none}
 @media (max-width:560px){
   .wrapped-callout{flex-wrap:wrap}
@@ -752,6 +615,7 @@ const VIEWS = {
       <h1>Admin</h1>
       <div class="desc">What the integration can and cannot see.</div>
     </div>
+    <div class="actions"><a class="btn" href="/admin/huddles">Huddle timelines</a></div>
   </div>
   <div class="section"><div class="section-head"><h2>Slack permissions</h2></div>
     <div class="panel flush"><div class="table-wrap"><table>

@@ -146,6 +146,27 @@ export function createHuddleTracker({
   // than switched on for every tracker a test builds.
   bootBackfill = false,
 }) {
+  /**
+   * Record a failure against a huddle so the admin timeline shows what went
+   * wrong when it went wrong, rather than leaving it only in process logs.
+   */
+  function noteHuddleError(callId, stage, error, channelId = '') {
+    if (!callId) {
+      return;
+    }
+    const message = String(error?.data?.error || error?.message || error || 'unknown').slice(0, 180);
+    try {
+      store.recordTriggerLog({
+        userId: '',
+        action: 'huddle_error',
+        detail: `${callId}:${stage}:${message}`,
+        channelId,
+      });
+    } catch {
+      // Logging must never turn a recoverable Slack failure into a crash.
+    }
+  }
+
   function buildReviewPrompt(callId, duration) {
     return {
       text: 'Your huddle just ended. Want a huddle review?',
@@ -349,6 +370,7 @@ export function createHuddleTracker({
       });
     } catch (error) {
       logger.warn?.(`Could not post huddle tracking notice for ${huddle.call_id}`, error);
+      noteHuddleError(huddle.call_id, 'tracking_notice', error, huddle.channel_id);
     }
   }
 
@@ -368,6 +390,7 @@ export function createHuddleTracker({
       return true;
     } catch (error) {
       logger.warn?.(`Could not post to huddle thread for ${huddle.call_id}`, error);
+      noteHuddleError(huddle.call_id, 'thread_post', error, huddle.channel_id);
       return false;
     }
   }
@@ -411,6 +434,7 @@ export function createHuddleTracker({
           });
         } catch (error) {
           logger.warn?.(`Could not DM huddle subscriber ${sub.userId}`, error);
+          noteHuddleError(huddle.call_id, 'subscriber_dm', error, huddle.channel_id);
         }
       }
     }
@@ -432,6 +456,7 @@ export function createHuddleTracker({
       return true;
     } catch (error) {
       logger.warn?.(`Could not post huddle review prompt to thread for ${huddle.call_id}`, error);
+      noteHuddleError(huddle.call_id, 'review_prompt', error, huddle.channel_id);
       return false;
     }
   }
@@ -564,6 +589,7 @@ export function createHuddleTracker({
         });
       } catch (error) {
         logger.error(`Failed to resolve message stats for ${huddle.call_id}`, error);
+        noteHuddleError(huddle.call_id, 'message_stats', error, huddle.channel_id);
       }
     }
     // The huddle's target: whoever completed the target that was live when the

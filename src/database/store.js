@@ -2344,6 +2344,33 @@ export async function createStore(databasePath, options = {}) {
       );
     },
 
+    /**
+     * Everything logged about one huddle, oldest first, for the admin timeline.
+     * Some rows suffix detail with `:extra` (for example the partial-attendance
+     * count), so both exact and prefixed details match.
+     */
+    listHuddleTriggerLog(callId, limit = 500) {
+      const id = String(callId || '');
+      if (!id) {
+        return [];
+      }
+      return bindAndFetchAll(
+        database,
+        `
+        SELECT id, user_id, action, detail, channel_id, created_at
+        FROM trigger_log
+        WHERE detail = $call_id OR detail LIKE $prefix
+        ORDER BY id ASC
+        LIMIT $limit
+      `,
+        {
+          $call_id: id,
+          $prefix: `${id}:%`,
+          $limit: Math.max(1, Math.min(1000, Number(limit) || 500)),
+        },
+      );
+    },
+
     listTriggerLog(limit = 50, channelIds = null) {
       if (Array.isArray(channelIds)) {
         if (channelIds.length === 0) {

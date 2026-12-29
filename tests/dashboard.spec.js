@@ -162,9 +162,10 @@ describe('dashboard server', () => {
       assert.match(landing.headers.get('content-type'), /text\/html/);
       const landingHtml = await landing.text();
       assert.match(landingHtml, /Orbit/);
-      assert.match(landingHtml, /scored<\/em> and remembered/, 'the public page explains the product');
-      assert.match(landingHtml, /--accent:#cba6f7/, 'Catppuccin Mocha mauve is the product accent');
-      assert.match(landingHtml, /color-scheme:dark/);
+      assert.match(landingHtml, /<em>scored<\/em> and remembered/, 'the public page explains the product');
+      assert.match(landingHtml, /--accent:#e11d48/, 'the rose accent comes from the hugs design');
+      assert.match(landingHtml, /color-scheme:light dark/, 'and it follows the system theme');
+      assert.match(landingHtml, /hugs\.gideon\.zip/, 'the design base is credited');
 
       const anonymous = await fetch(`${harness.base}/dashboard`, { redirect: 'manual' });
       assert.equal(anonymous.status, 302, 'the dashboard needs a session');
@@ -863,12 +864,18 @@ describe('dashboard stats', () => {
 });
 
 describe('the rebuilt site', () => {
-  it('renders a landing page that asks for no data', () => {
+  it('renders a landing page that only asks for public data', () => {
     const landing = renderLanding({ signedIn: false });
-    assert.match(landing, /Huddles, <em>scored<\/em> and remembered/);
-    assert.doesNotMatch(landing, /api\/overview|api\/leaderboard|api\/huddles/, 'the public page fetches nothing');
+    assert.match(landing, /Huddles in the Hack Club Slack, <em>scored<\/em> and remembered/);
+    assert.match(landing, /\/api\/public/, 'the public page fetches the public board');
+    assert.doesNotMatch(
+      landing,
+      /api\/overview|api\/leaderboard|api\/huddles|api\/stats/,
+      'the public page never asks for signed in data',
+    );
     assert.doesNotMatch(landing, /U0[A-Z0-9]{7,}/, 'no real account ids on the public page');
     assert.match(landing, /Sign in with Slack/);
+    assert.match(landing, /hugs\.gideon\.zip/, 'credits the design base');
   });
 
   it('keeps the app behind a session and renders one page at a time', () => {
@@ -882,8 +889,11 @@ describe('the rebuilt site', () => {
 
   it('ships the design tokens and no em dashes', () => {
     const html = renderLanding({}) + renderApp({ signedIn: true, role: 'owner', view: 'dashboard' });
-    assert.match(html, /--accent:#cba6f7/);
-    assert.match(html, /color-scheme:dark/);
+    assert.match(html, /--accent:#e11d48/);
+    assert.match(html, /--accent:#fb7185/, 'with a dark-mode rose too');
+    assert.match(html, /color-scheme:light dark/);
+    assert.match(html, /Crimson Pro/, 'uses the hugs body face');
+    assert.match(html, /Platypi/, 'and its display face');
     assert.doesNotMatch(html, /\u2014/, 'no em dashes');
   });
 

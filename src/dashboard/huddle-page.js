@@ -10,99 +10,76 @@
  */
 
 import { awardItems } from '../huddles/points.js';
-import { ORBIT_FAVICON, ORBIT_MARK_SVG, THEME_TOKENS } from './theme.js';
+import { ORBIT_FAVICON, ORBIT_MARK_SVG } from './theme.js';
+import { BASE, CREDIT_LINE, FONT_FACES, TOKENS } from './ui.js';
 
 const STYLES = `
-${THEME_TOKENS}
-*{box-sizing:border-box}
-body{margin:0;min-height:100vh;color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.5;
-  background:radial-gradient(900px 400px at 50% -8%, var(--tint), transparent 70%),var(--bg);
-  -webkit-font-smoothing:antialiased}
-a{color:var(--accent-bright);text-decoration:none}
-a:hover{text-decoration:underline}
 .topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;
-  padding:0 clamp(16px,4vw,36px);height:56px;background:var(--glass);
-  backdrop-filter:saturate(140%) blur(10px);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:2}
-.brand{display:flex;align-items:center;gap:9px;color:var(--ink);font-weight:600}
+  padding:0 clamp(16px,4vw,36px);height:60px;background:var(--glass);backdrop-filter:blur(12px);
+  border-bottom:1px solid var(--line);position:sticky;top:0;z-index:2}
+.brand{display:flex;align-items:center;gap:10px;color:var(--text);font-family:var(--font-heading);font-weight:600;font-size:18px}
 .brand:hover{text-decoration:none}
-.mark{display:grid;place-items:center;width:28px;height:28px;border-radius:var(--r-sm);color:var(--accent-bright);
-  background:var(--surface);box-shadow:0 0 0 1px var(--line)}
-.brand-text{display:flex;flex-direction:column;line-height:1.2}
-.brand-text em{font-style:normal;font-size:9.5px;letter-spacing:.15em;text-transform:uppercase;color:var(--ink-3)}
-main{max-width:880px;margin:0 auto;padding:28px clamp(16px,4vw,28px) 64px}
-h1{font-size:24px;letter-spacing:-.01em;margin:0 0 4px}
-.sub{color:var(--ink-3);font-size:13px;margin:0 0 22px}
-.sub a{color:var(--ink-3)}
+.mark{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;color:var(--accent);
+  background:var(--panel);border:1px solid var(--line)}
+.brand-text{display:flex;flex-direction:column;line-height:1.15}
+.brand-text em{font-style:normal;font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-family:var(--font-body)}
+.topbar .credit{font-size:13px;color:var(--muted)}
+.topbar .credit a{color:inherit}
+@media (max-width:560px){.topbar .credit{display:none}}
+main{max-width:900px;margin:0 auto;padding:36px clamp(16px,4vw,28px) 64px}
+h1{font-family:var(--font-heading);font-size:clamp(30px,5vw,44px);letter-spacing:-.03em;margin:0 0 6px;font-weight:600;line-height:1.05}
+.sub{color:var(--muted);font-size:16px;margin:0 0 24px}
+.sub a{color:var(--muted)}
 .status{display:inline-flex;align-items:center;gap:7px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;
-  color:var(--ink-2);padding:4px 10px;border-radius:999px;box-shadow:0 0 0 1px var(--line);margin-left:8px;
-  vertical-align:middle}
-.status i{width:6px;height:6px;border-radius:50%;background:var(--ink-3)}
+  color:var(--ink-2);padding:4px 10px;border-radius:999px;border:1px solid var(--line);margin-left:11px;
+  vertical-align:middle;font-weight:600}
+.status i{width:6px;height:6px;border-radius:50%;background:var(--muted)}
 .status.live i{background:var(--green);animation:pulse 2.4s infinite}
-.status.ended i{background:var(--ink-3)}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
-.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:0 0 26px}
-.fact{background:var(--surface);border-radius:var(--r);padding:12px 14px;box-shadow:0 0 0 1px var(--line)}
-.fact dt{font-size:10.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--ink-3);margin:0 0 3px}
-.fact dd{margin:0;font-size:19px;font-weight:600;font-family:var(--mono);letter-spacing:-.01em}
-.fact dd small{font-size:11px;font-weight:400;color:var(--ink-3);font-family:var(--sans)}
-.kicker{margin:0 0 8px;font-size:9.5px;letter-spacing:.22em;text-transform:uppercase;color:var(--accent);font-weight:700}
-.bar{height:4px;border-radius:3px;background:var(--line);margin-top:7px;overflow:hidden;max-width:260px}
-.bar i{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,var(--accent),var(--accent-bright))}
-.stage{position:relative;overflow:hidden;margin:0 0 28px;padding:26px 26px 22px;border-radius:24px;
-  background:
-    radial-gradient(680px 300px at 90% -50%,var(--tint-2),transparent 70%),
-    linear-gradient(165deg,var(--stage-top),var(--stage-bottom));
-  box-shadow:inset 0 0 0 1px var(--hair),var(--lift)}
-.stage::after{content:"";position:absolute;right:-100px;top:-130px;width:420px;height:420px;pointer-events:none;
-  opacity:.5;transform:rotate(-18deg) scaleY(.5);
-  background:
-    radial-gradient(circle at 50% 50%,transparent 46.6%,var(--ring-strong) 47%,transparent 47.6%),
-    radial-gradient(circle at 50% 50%,transparent 62%,var(--hair-strong) 62.3%,transparent 62.9%)}
-.stage .facts{position:relative;z-index:1;display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));
-  gap:0;margin:24px 0 0;padding-top:20px;border-top:1px solid var(--hair)}
-.stage .fact{background:none;box-shadow:none;border-radius:0;padding:0 18px;border-left:1px solid var(--hair)}
-.stage .fact:first-child{padding-left:0;border-left:0}
-.fact dd{font-size:24px;letter-spacing:-.03em}
-@media (max-width:620px){
-  .stage{padding:20px 18px 18px;border-radius:20px}
-  .stage .facts{grid-template-columns:1fr 1fr;gap:18px 0}
-  .stage .fact:nth-child(odd){padding-left:0;border-left:0}
+.kicker{margin:0 0 10px;font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--accent);font-weight:600}
+.stage{margin:0 0 32px;padding:0 0 22px;border-bottom:1px solid var(--line)}
+.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin:24px 0 0;border:1px solid var(--line);border-radius:14px;background:var(--panel);overflow:hidden}
+.fact{padding:16px 18px;border-left:1px solid var(--line)}
+.fact:first-child{border-left:0}
+.fact dt{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:0 0 5px;font-weight:600}
+.fact dd{margin:0;font-size:24px;font-weight:600;font-family:var(--font-heading);letter-spacing:-.02em;line-height:1.15}
+.fact dd small{font-size:12px;font-weight:400;color:var(--muted);font-family:var(--font-body)}
+@media (max-width:680px){
+  .facts{grid-template-columns:1fr 1fr}
+  .fact:nth-child(3){border-left:0}
+  .fact:nth-child(n+3){border-top:1px solid var(--line)}
 }
-table{box-shadow:inset 0 0 0 1px var(--hair)}
+h2{font-family:var(--font-heading);font-size:14px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:30px 0 12px;font-weight:600}
+table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+th{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);text-align:left;padding:10px 14px;font-weight:600;background:var(--sunken)}
+td{padding:12px 14px;border-top:1px solid var(--line);vertical-align:top}
 tr.longest{background:var(--tint)}
-h2{font-size:12px;letter-spacing:.13em;text-transform:uppercase;color:var(--ink-3);margin:30px 0 10px;font-weight:600}
-table{width:100%;border-collapse:collapse;background:var(--surface);border-radius:var(--r);overflow:hidden;
-  box-shadow:0 0 0 1px var(--line)}
-th{font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3);text-align:left;
-  padding:10px 14px;font-weight:600;background:var(--raised)}
-td{padding:10px 14px;border-top:1px solid var(--line);vertical-align:top}
-td.num,th.num{text-align:right;font-family:var(--mono);font-size:13px;white-space:nowrap}
-.who-cell{display:flex;align-items:center;gap:9px}
-.avatar{width:24px;height:24px;border-radius:50%;background:var(--raised);flex:none}
-.reasons{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
-.reason{font-family:var(--mono);font-size:10.5px;color:var(--ink-2);background:var(--raised);
-  border-radius:999px;padding:2px 7px;box-shadow:0 0 0 1px var(--line)}
-.reason b{color:var(--accent-bright);font-weight:600;margin-left:4px}
-.muted{color:var(--ink-3)}
-/* On a phone the four columns do not fit, so the table tightens up and the
-   position column goes. The row order already says who placed where. */
+td.num,th.num{text-align:right;font-family:var(--font-mono);font-size:13.5px;white-space:nowrap}
+.who-cell{display:flex;align-items:center;gap:10px}
+.avatar{width:28px;height:28px;border-radius:50%;background:var(--sunken);flex:none;border:1px solid var(--line)}
+.reasons{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.reason{font-family:var(--font-mono);font-size:11px;color:var(--ink-2);background:var(--sunken);
+  border-radius:999px;padding:2px 8px;border:1px solid var(--line)}
+.reason b{color:var(--accent);font-weight:600;margin-left:4px}
+.muted{color:var(--muted)}
+.bar{height:4px;border-radius:3px;background:var(--line);margin-top:8px;overflow:hidden;max-width:260px}
+.bar i{display:block;height:100%;border-radius:3px;background:var(--accent)}
 @media (max-width:560px){
   th,td{padding:9px 10px}
-  table{font-size:13px}
+  table{font-size:14.5px}
   th.rank,td.rank{display:none}
-  .reason{font-size:10px}
+  .reason{font-size:10.5px}
 }
-/* The reason chips make this table wider than a phone. Scroll it rather than
-   letting the page itself scroll sideways. */
-.table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:var(--r)}
-.empty{background:var(--surface);border-radius:var(--r);padding:20px 16px;box-shadow:0 0 0 1px var(--line);
-  color:var(--ink-3);font-size:13.5px}
-.note{font-size:12.5px;color:var(--ink-3);background:var(--surface);border-radius:var(--r);padding:12px 14px;
-  box-shadow:0 0 0 1px var(--line);margin:0 0 20px}
+.table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:12px}
+.empty{background:var(--panel);border-radius:12px;padding:22px 16px;border:1px solid var(--line);color:var(--muted);font-size:15px}
+.note{font-size:15px;color:var(--ink-2);background:var(--panel);border-radius:12px;padding:12px 15px;border:1px solid var(--line);
+  border-left:3px solid var(--line-2);margin:0 0 14px}
+.note.target{border-left-color:var(--accent)}
 .starter{color:var(--ink-2)}
-.rank{font-family:var(--mono);color:var(--ink-3);font-size:12px;width:28px}
+.rank{font-family:var(--font-mono);color:var(--muted);font-size:12px;width:28px}
 tr.longest .reason{color:var(--gold)}
-.foot{color:var(--ink-3);font-size:12px;margin-top:30px;padding-top:16px;border-top:1px solid var(--line)}
+.foot{color:var(--muted);font-size:13.5px;margin-top:34px;padding-top:16px;border-top:1px solid var(--line);line-height:1.7}
+.foot a{color:inherit}
 `;
 
 function escapeHtml(value) {
@@ -266,7 +243,7 @@ export function renderHuddlePage(view) {
 <meta name="robots" content="noindex,nofollow,noarchive">
 <title>Huddle ${escapeHtml(huddle.call_id)} · Jacob's Orbit</title>
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
-<style>${STYLES}</style>
+<style>${FONT_FACES}${TOKENS}${BASE}${STYLES}</style>
 </head>
 <body>
 <header class="topbar">
@@ -274,6 +251,7 @@ export function renderHuddlePage(view) {
     <span class="mark">${ORBIT_MARK_SVG}</span>
     <span class="brand-text">Jacob's Orbit<em>huddle</em></span>
   </a>
+  <span class="credit">${CREDIT_LINE}</span>
 </header>
 
 <main>
@@ -338,7 +316,7 @@ ${rows}
 
   <p class="foot">This page is only visible to Orbit's owner and to people who were in this huddle. It is not
   listed anywhere. Huddle data is Orbit's own; where a channel is private, the numbers here are only ever shown
-  here.</p>
+  here.<br>${CREDIT_LINE}</p>
 </main>
 ${
   isLive
