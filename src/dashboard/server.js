@@ -1086,7 +1086,7 @@ export function createDashboardServer({
     // orbit.navaratne.uk redirects to asteria.navaratne.uk, keeping the path
     // and query. Auth callbacks stay reachable on the legacy host so a sign in
     // that started there can finish and land on the new domain.
-    if (method === 'GET' && isLegacyHost(req.headers.host) && !route.startsWith('/auth/')) {
+    if ((method === 'GET' || method === 'HEAD') && isLegacyHost(req.headers.host) && !route.startsWith('/auth/')) {
       res.writeHead(301, {
         location: legacyRedirectTarget({ path: url.pathname, search: url.search }),
         'cache-control': 'no-store',
