@@ -55,6 +55,29 @@ const ADMIN_STYLES = `
 .section-title{font-size:16px;font-weight:600;margin:20px 0 8px;display:flex;align-items:center;gap:10px}
 .section-title .count{font-family:var(--font-mono);font-size:12px;font-weight:450;color:var(--text-muted)}
 .empty-box{border-radius:12px;background:var(--bg-surface);box-shadow:var(--shadow-card);padding:24px 16px;text-align:center;color:var(--text-muted);font-size:13px}
+
+.ev{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:12px 2px;border-bottom:1px solid var(--border-default)}
+.ev-main{display:flex;align-items:flex-start;gap:10px;min-width:0}
+.ev-av{width:30px;height:30px;border-radius:50%;object-fit:cover;flex:none;background:var(--bg-sunken);border:1px solid var(--border-default)}
+.ev-initial{display:grid;place-items:center;font-size:12px;font-weight:600;color:var(--text-muted)}
+.ev-text{min-width:0}
+.ev-line{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:13.5px}
+.ev-line b{color:var(--text-default);font-weight:600}
+.ev-who{display:inline-flex;flex-direction:column;line-height:1.2}
+.ev-who b{font-weight:600;color:var(--text-default)}
+.ev-who em{font-style:normal;font-family:var(--font-mono);font-size:11px;color:var(--text-muted)}
+.ev-who-cell{display:flex;align-items:center;gap:10px}
+.ev-detail{color:var(--text-muted);font-size:12px}
+.ev-side{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none;text-align:right}
+.ev-side .when{font-family:var(--font-mono);font-size:11px;color:var(--text-muted);white-space:nowrap}
+.ev-points{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-family:var(--font-mono);font-size:11px;font-weight:600}
+.ev-points.negative{background:var(--crimson-soft);color:var(--crimson)}
+.ev.points .dotmark{display:none}
+.ev .dotmark{margin-top:11px;flex:none}
+.manual-points-form{display:grid;grid-template-columns:minmax(180px,1fr) 120px minmax(180px,1.4fr) auto;gap:10px;align-items:end}
+.manual-points-form .saved{grid-column:1/-1}
+@media (max-width:820px){.manual-points-form{grid-template-columns:1fr}.ev{flex-direction:column;gap:6px}.ev-side{flex-direction:row;align-items:center;gap:10px}}
+
 @media (max-width:700px){
   .filter-form{flex-direction:column;align-items:stretch}
   .filter-form .field{width:100%}
@@ -110,7 +133,7 @@ function formatWhen(epochSeconds, timezone) {
   if (!epochSeconds) {
     return 'unknown';
   }
-  return DateTime.fromSeconds(Number(epochSeconds), { zone: timezone || 'UTC' }).toFormat('d LLL HH:mm:ss');
+  return DateTime.fromSeconds(Number(epochSeconds), { zone: timezone || 'UTC' }).toFormat('d LLL yyyy, HH:mm:ss');
 }
 
 function relativeOffset(epochSeconds, startedAt) {
@@ -133,25 +156,28 @@ function sqlTimestampToEpoch(value) {
 }
 
 const ACTION_LABELS = {
-  huddle_join: 'joined (presence event)',
-  huddle_leave: 'left (presence event)',
-  huddle_join_observed: 'seen in the live roster',
-  huddle_leave_observed: 'gone from the live roster',
-  huddle_review_generated: 'huddle review generated',
+  huddle_started: 'started',
+  huddle_ended: 'ended',
+  huddle_join: 'joined',
+  huddle_leave: 'left',
+  huddle_join_observed: 'joined',
+  huddle_leave_observed: 'left',
+  huddle_review_generated: 'review generated',
   huddle_review_prompt_skipped: 'review prompt skipped',
   huddle_attendance_partial: 'attendance partially unproven',
-  huddle_tracking_disabled: 'tracking disabled mid-huddle',
-  huddle_tracking_paused: 'tracking paused mid-huddle',
-  huddle_opt_out: 'opted out of tracking',
-  huddle_stats_requested: 'stats requested in the thread',
-  huddle_review_denied: 'review request denied',
-  huddle_track_again: 'asked to track the huddle again',
-  huddle_track_again_denied: 'track again denied',
-  huddle_review_delivered_dm: 'review delivered by DM',
+  huddle_tracking_disabled: 'tracking disabled',
+  huddle_tracking_paused: 'tracking paused',
+  huddle_opt_out: 'opted out',
+  huddle_stats_requested: 'stats requested',
+  huddle_review_denied: 'not approved',
+  huddle_track_again: 'approved',
+  huddle_track_again_denied: 'not approved',
+  huddle_review_delivered_dm: 'review delivered',
   huddle_error: 'error',
-  silly_request: 'bot triggered in the thread',
-  silly_request_denied: 'bot trigger denied',
-  silly_request_silent: 'bot stayed silent (replies off)',
+  points_added: 'points added',
+  silly_request: 'triggered',
+  silly_request_denied: 'not approved',
+  silly_request_silent: 'ignored',
 };
 
 function normalizeAction(action) {
@@ -172,14 +198,32 @@ function isWarnAction(action) {
 
 function describeDetail(action, detail, callId) {
   const raw = String(detail || '');
+  const normalized = normalizeAction(action);
   const stripped = callId && raw.startsWith(`${callId}:`) ? raw.slice(callId.length + 1) : raw === callId ? '' : raw;
-  if (normalizeAction(action) === 'huddle_error') {
+  if (normalized === 'huddle_error') {
     return stripped;
   }
-  if (normalizeAction(action) === 'huddle_attendance_partial' && stripped) {
+  if (normalized === 'huddle_attendance_partial' && stripped) {
     return `${stripped} open attendance interval${stripped === '1' ? '' : 's'}`;
   }
+  if (normalized === 'huddle_join_observed' || normalized === 'huddle_leave_observed') {
+    return stripped || 'checked online';
+  }
+  if (normalized === 'huddle_track_again') {
+    return stripped || 'approved';
+  }
   return stripped;
+}
+
+function parsePointsDetail(action, detail) {
+  if (normalizeAction(action) !== 'points_added') {
+    return { points: null, reason: String(detail || '') };
+  }
+  const match = /^([+-]?\d+)\s*pts(?:\s*·\s*(.*))?$/i.exec(String(detail || '').trim());
+  if (!match) {
+    return { points: null, reason: String(detail || '') };
+  }
+  return { points: Number(match[1]), reason: String(match[2] || '').trim() };
 }
 
 /**
@@ -210,7 +254,8 @@ export function buildHuddleTimeline({ huddle, attendance = [], triggerLog = [], 
         action: 'attendance_join',
         who: interval.user_id || '',
         detail: '',
-        label: 'Joined (attendance interval)',
+        label: 'joined',
+        detail: 'attendance interval',
       });
     }
     if (interval.left_at != null && Number(interval.left_at) > 0) {
@@ -220,8 +265,8 @@ export function buildHuddleTimeline({ huddle, attendance = [], triggerLog = [], 
         kind: 'leave',
         action: 'attendance_leave',
         who: interval.user_id || '',
-        detail: Number(interval.inferred) === 1 ? 'leave time inferred' : '',
-        label: 'Left (attendance interval)',
+        detail: Number(interval.inferred) === 1 ? 'attendance interval · checked online' : 'attendance interval',
+        label: 'left',
       });
     }
   }
@@ -237,14 +282,17 @@ export function buildHuddleTimeline({ huddle, attendance = [], triggerLog = [], 
           : action.includes('leave')
             ? 'leave'
             : 'event';
+    const detail = describeDetail(action, row.detail, callId);
+    const parsed = parsePointsDetail(action, detail);
     events.push({
       ts,
       order: 2,
       id: Number(row.id) || 0,
-      kind,
+      kind: action === 'points_added' ? 'points' : kind,
       action,
       who: row.user_id || '',
-      detail: describeDetail(action, row.detail, callId),
+      detail: parsed.reason,
+      points: parsed.points,
       label: ACTION_LABELS[action] || action.replace(/_/g, ' '),
     });
   }
@@ -256,7 +304,7 @@ export function buildHuddleTimeline({ huddle, attendance = [], triggerLog = [], 
       action: 'huddle_ended',
       who: '',
       detail: '',
-      label: 'Huddle ended',
+      label: 'ended',
     });
   }
   events.sort((a, b) => a.ts - b.ts || a.order - b.order || (a.id || 0) - (b.id || 0));
@@ -287,7 +335,7 @@ export function renderAdminHuddlesIndex({
       )
       .join('');
   const channelOptions = options(
-    [['', 'All channels'], ...channels.map((c) => [c.id, `#${c.name || c.id}`])],
+    [['', 'All channels'], ...channels.map((c) => [c.id, `#${c.name || 'Unknown channel'}`])],
     filters.channel || '',
   );
   const statusOptions = options(
@@ -310,7 +358,7 @@ export function renderAdminHuddlesIndex({
       const link = `/admin/huddles/${encodeURIComponent(huddle.call_id)}`;
       return `<tr data-href="${escapeHtml(link)}">
   <td data-label="Huddle" class="nowrap"><a class="rowlink" href="${escapeHtml(link)}">${escapeHtml(huddle.call_id)}</a><div class="sub">${escapeHtml(huddle.started_at ? formatWhen(huddle.started_at, timezone) : 'unknown')}</div></td>
-  <td data-label="Channel">${escapeHtml(huddle.channel_name ? `#${huddle.channel_name}` : huddle.channel_id || 'no channel')}</td>
+  <td data-label="Channel">${escapeHtml(huddle.channel_name ? `#${huddle.channel_name}` : 'Unknown channel')}</td>
   <td data-label="Status"><span class="status-pill ${escapeHtml(status)}"><i></i>${escapeHtml(status.replace(/_/g, ' '))}</span></td>
   <td data-label="Length" class="num">${escapeHtml(huddle.ended_at ? formatHuddleLength(duration) : huddle.started_at ? `${formatHuddleLength(duration)} live` : 'unknown')}</td>
   <td data-label="People" class="num">${Number(huddle.members) || 0}</td>
@@ -381,24 +429,49 @@ export function renderAdminHuddleDetail({
   const events = timeline.length
     ? timeline
         .map((event) => {
-          const who = event.who ? `<span class="who">${escapeHtml(event.who)}</span>` : '';
+          const whoName = event.whoName || '';
+          const whoUsername = event.whoUsername || '';
+          const whoAvatar = event.whoAvatar || '';
+          const avatar = whoName
+            ? whoAvatar
+              ? `<img class="ev-av" src="${escapeHtml(whoAvatar)}" alt="" onerror="this.style.display='none'">`
+              : `<span class="ev-av ev-initial">${escapeHtml(whoName.slice(0, 1).toUpperCase())}</span>`
+            : '<span class="dotmark"></span>';
+          const identity = whoName
+            ? `<span class="ev-who"><b>${escapeHtml(whoName)}</b>${whoUsername ? `<em>${escapeHtml(whoUsername)}</em>` : ''}</span>`
+            : '';
           const detail = event.detail ? `<span class="detail">${escapeHtml(event.detail)}</span>` : '';
+          const points = event.points !== null && event.points !== undefined
+            ? event.points
+            : event.whoPoints !== null && event.whoPoints !== undefined
+              ? event.whoPoints
+              : null;
+          const pointsLabel = points !== null
+            ? `<span class="ev-points${points < 0 ? ' negative' : ''}">${points > 0 ? '+' : ''}${points} pts</span>`
+            : '';
           return `<li class="ev ${escapeHtml(event.kind)}">
-  <span class="when">${escapeHtml(event.when)}</span>
-  <span class="rel">${escapeHtml(event.rel)}</span>
-  <span class="what"><span class="dotmark"></span><b>${escapeHtml(event.label)}</b> ${who}${detail}</span>
+  <div class="ev-main">
+    ${avatar}
+    <div class="ev-text">
+      <div class="ev-line"><b>${escapeHtml(event.label)}</b>${identity}${detail ? `<span class="ev-detail">${detail}</span>` : ''}</div>
+    </div>
+  </div>
+  <div class="ev-side"><span class="when">${escapeHtml(event.when)}</span>${pointsLabel}</div>
 </li>`;
         })
         .join('')
-    : '<li class="ev"><span class="what">No timeline events recorded for this huddle.</span></li>';
+    : '<li class="ev"><div class="ev-main"><span class="ev-who">No timeline events recorded for this huddle.</span></div></li>';
   const peopleRows = people.length
     ? people
         .map((person) => {
           const reasons = (person.reasons || [])
             .map((reason) => `<span class="reason">${escapeHtml(reason)}</span>`)
             .join('');
+          const avatar = person.avatarUrl
+            ? `<img class="ev-av" src="${escapeHtml(person.avatarUrl)}" alt="" onerror="this.style.display='none'">`
+            : `<span class="ev-av ev-initial">${escapeHtml((person.name || '?').slice(0, 1).toUpperCase())}</span>`;
           return `<tr>
-  <td data-label="Person"><span class="pname">${escapeHtml(person.userId)}</span>${person.name && person.name !== person.userId ? `<div class="sub">${escapeHtml(person.name)}</div>` : ''}</td>
+  <td data-label="Person"><span class="ev-who-cell">${avatar}<span class="ev-who"><b>${escapeHtml(person.name || 'Orbit member')}</b>${person.username ? `<em>${escapeHtml(person.username)}</em>` : ''}</span></span></td>
   <td data-label="Intervals" class="num">${person.intervals}</td>
   <td data-label="Recorded time" class="num">${escapeHtml(person.seconds ? formatHuddleLength(person.seconds) : '0m')}${person.partial ? ' +' : ''}</td>
   <td data-label="Points" class="num">${person.points || 0}</td>
@@ -429,7 +502,7 @@ export function renderAdminHuddleDetail({
 <div class="detail-head">
   <div>
     <p class="kicker">huddle timeline</p>
-    <h1>${escapeHtml(channelName ? `#${channelName}` : huddle.channel_id || 'No channel')}</h1>
+    <h1>${escapeHtml(channelName ? `#${channelName}` : 'Unknown channel')}</h1>
     <p class="sub"><span class="mono">${escapeHtml(callId)}</span> · started ${escapeHtml(formatWhen(huddle.started_at, timezone))}${huddle.ended_at ? ` · ended ${escapeHtml(formatWhen(huddle.ended_at, timezone))}` : ''}</p>
   </div>
   <div><span class="status-pill ${escapeHtml(huddle.status || 'ended')}"><i></i>${escapeHtml(isLive ? 'active now' : (huddle.status || 'ended').replace(/_/g, ' '))}</span></div>
@@ -447,6 +520,40 @@ ${notes.join('')}
 <div class="panel flush"><div class="table-wrap"><table class="people-table">
   <thead><tr><th>Person</th><th class="num">Intervals</th><th class="num">Recorded time</th><th class="num">Points</th><th>Reasons</th></tr></thead>
   <tbody>${peopleRows}</tbody>
-</table></div></div>`;
+</table></div></div>
+<h2 class="section-title">Add points manually</h2>
+<div class="panel">
+  <form id="manual-points-form" class="manual-points-form">
+    <div class="field"><label for="mp-person">Person</label>
+      <select id="mp-person">${people.map((person) => `<option value="${escapeHtml(person.userId)}">${escapeHtml(person.name || 'Orbit member')}${person.username ? ` (${escapeHtml(person.username)})` : ''}</option>`).join('')}</select></div>
+    <div class="field"><label for="mp-points">Points</label><input id="mp-points" type="number" step="1" min="-100000" max="100000" value="5" required></div>
+    <div class="field" style="grid-column:span 2"><label for="mp-reason">Reason</label><input id="mp-reason" maxlength="200" placeholder="Why are they getting these points?" required></div>
+    <button class="btn" type="submit"${people.length ? '' : ' disabled'}>Add points</button>
+    <span class="saved" id="mp-status"></span>
+  </form>
+</div>
+<script>
+(function(){
+  var form=document.getElementById('manual-points-form');
+  if(!form) return;
+  form.addEventListener('submit', function(event){
+    event.preventDefault();
+    var status=document.getElementById('mp-status');
+    var button=form.querySelector('button[type=submit]');
+    var payload={
+      userId: document.getElementById('mp-person').value,
+      points: Number(document.getElementById('mp-points').value),
+      reason: document.getElementById('mp-reason').value.trim(),
+      huddleId: ${JSON.stringify(callId)}
+    };
+    button.disabled=true;
+    if(status){ status.textContent='saving...'; status.classList.remove('on'); }
+    fetch('/api/admin/points', { method:'POST', headers:{'content-type':'application/json','accept':'application/json'}, body: JSON.stringify(payload) })
+      .then(function(res){ return res.json().catch(function(){return {};}).then(function(data){ if(!res.ok) throw new Error(data.sike ? 'SIKE' : (data.error || 'failed')); }); })
+      .then(function(){ window.location.reload(); })
+      .catch(function(error){ button.disabled=false; if(status) status.textContent=(error && error.message) || 'failed'; });
+  });
+})();
+</script>`;
   return shell({ active: 'huddles', title: `Huddle ${callId}`, body });
 }

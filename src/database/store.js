@@ -613,6 +613,19 @@ export async function createStore(databasePath, options = {}) {
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
+    CREATE TABLE IF NOT EXISTS manual_points (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id TEXT NOT NULL,
+      points INTEGER NOT NULL DEFAULT 0,
+      reason TEXT NOT NULL DEFAULT '',
+      huddle_id TEXT NOT NULL DEFAULT '',
+      channel_id TEXT NOT NULL DEFAULT '',
+      awarded_by TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_manual_points_user ON manual_points(user_id);
+
     -- Configurable bot triggers. Each row owns a set of trigger words, where
     -- they are allowed to fire, and the list of responses to choose from.
     CREATE TABLE IF NOT EXISTS bot_triggers (
@@ -2346,9 +2359,17 @@ export async function createStore(databasePath, options = {}) {
           database,
           `
           SELECT user_id, SUM(points) AS points
-          FROM huddle_channel_points
-          WHERE channel_id IN (${placeholders})
-            AND ${blocked}
+          FROM (
+            SELECT user_id, SUM(points) AS points
+            FROM huddle_channel_points
+            WHERE channel_id IN (${placeholders})
+            GROUP BY user_id
+            UNION ALL
+            SELECT user_id, SUM(points) AS points
+            FROM manual_points
+            GROUP BY user_id
+          ) AS totals
+          WHERE ${blocked}
           GROUP BY user_id
           HAVING SUM(points) > 0
           ORDER BY points DESC, user_id ASC
@@ -4266,6 +4287,68 @@ export async function createStore(databasePath, options = {}) {
       const now = Math.floor(Date.now() / 1000);
       bindAndRun(database, 'DELETE FROM magic_links WHERE expires_at < $cutoff', { $cutoff: now - 24 * 60 * 60 });
       persist();
+    },
+
+    addManualPoints({
+      userId = '',
+      points = 0,
+      reason = '',
+      huddleId = '',
+      channelId = '',
+      awardedBy = '',
+    } = {}) {
+      const id = String(userId || '').trim();
+      const delta = Math.trunc(Number(points) || 0);
+      const why = String(reason || '').trim();
+      if (!id || !delta) {
+        throw new TypeError('addManualPoints needs a user and a non-zero points value');
+      }
+      bindAndRun(
+        database,
+        `
+        INSERT INTO manual_points (user_id, points, reason, huddle_id, channel_id, awarded_by)
+        VALUES ($user_id, $points, $reason, $huddle_id, $channel_id, $awarded_by)
+      `,
+        {
+          $user_id: id,
+          $points: delta,
+          $reason: why,
+          $huddle_id: String(huddleId || ''),
+          $channel_id: String(channelId || ''),
+          $awarded_by: String(awardedBy || ''),
+        },
+      );
+      bindAndRun(
+        database,
+        `
+        INSERT INTO huddle_leaderboard (user_id, points, updated_at)
+        VALUES ($user_id, MAX(0, $points), CURRENT_TIMESTAMP)
+        ON CONFLICT(user_id) DO UPDATE SET
+          points = MAX(0, huddle_leaderboard.points + $points),
+          updated_at = CURRENT_TIMESTAMP
+      `,
+        { $user_id: id, $points: delta },
+      );
+      persist();
+      const row = bindAndFetchOne(database, 'SELECT * FROM manual_points ORDER BY id DESC LIMIT 1');
+      return row
+        ? { ...row, points: Number(row.points) || 0, reason: row.reason || '', huddleId: row.huddle_id || '' }
+        : null;
+    },
+
+    listManualPoints(userId = '', { limit = 50 } = {}) {
+      const id = String(userId || '').trim();
+      const sql = id
+        ? 'SELECT * FROM manual_points WHERE user_id = $user_id ORDER BY id DESC LIMIT $limit'
+        : 'SELECT * FROM manual_points ORDER BY id DESC LIMIT $limit';
+      const params = { $limit: Math.max(1, Math.min(500, Number(limit) || 50)) };
+      if (id) params.$user_id = id;
+      return bindAndFetchAll(database, sql, params).map((row) => ({
+        ...row,
+        points: Number(row.points) || 0,
+        reason: row.reason || '',
+        huddleId: row.huddle_id || '',
+      }));
     },
 
     createFeedback({ userId = '', body = '', page = '' }) {

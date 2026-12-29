@@ -168,7 +168,7 @@ describe('public side', () => {
       const page = await fetch(`${harness.base}/leaderboard`);
       assert.equal(page.status, 200);
       const html = await page.text();
-      assert.match(html, /<h1>leaderboard<\/h1>/);
+      assert.match(html, /leaderboard<\/hc-heading>/);
       assert.match(html, /\/api\/public/);
       assert.match(html, /hugs\.gideon\.zip/);
       assert.doesNotMatch(html, /U0[A-Z0-9]{7,}/, 'static page leaks no account ids');
@@ -282,10 +282,11 @@ describe('admin huddle timeline pages', () => {
       const detail = await fetch(`${harness.base}/admin/huddles/${CALL}`, { headers: { cookie: owner } });
       assert.equal(detail.status, 200);
       const html = await detail.text();
-      assert(html.includes('Huddle started'));
-      assert(html.includes('Joined (attendance interval)'));
-      assert(html.includes('Left (attendance interval)'));
-      assert(html.includes('Huddle ended'));
+      assert(html.includes('started'));
+      assert(html.includes('joined'));
+      assert(html.includes('left'));
+      assert(html.includes('attendance interval'));
+      assert(html.includes('ended'));
       assert(html.includes('boom'), 'the logged error message is on the timeline');
       assert(html.includes('review prompt skipped'));
       assert(html.includes('lounge'));

@@ -45,6 +45,8 @@ const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 const WRAPPED_AUDIO_PATH = path.join(repoRoot, 'assets/audio/wrapped.mp3');
 const STATIC_ASSETS = new Map([
   ...[
+    'phantom-sans-100',
+    'phantom-sans-300',
     'phantom-sans-350',
     'phantom-sans-350-italic',
     'phantom-sans-400',
@@ -66,6 +68,8 @@ const STATIC_ASSETS = new Map([
   ['/assets/neocat-heart.png', { file: 'assets/images/neocat-heart.png', type: 'image/png' }],
   ['/assets/neocat-pat.png', { file: 'assets/images/neocat-pat.png', type: 'image/png' }],
   ['/assets/hackclub-flag.svg', { file: 'assets/images/hackclub-flag.svg', type: 'image/svg+xml' }],
+  ['/assets/hackclub.css', { file: 'assets/hackclub.css', type: 'text/css; charset=utf-8' }],
+  ['/assets/hackclub.js', { file: 'assets/hackclub.js', type: 'text/javascript; charset=utf-8' }],
 ]);
 const staticAssetCache = new Map();
 let wrappedAudioCache = null;
@@ -309,6 +313,38 @@ export function createDashboardServer({
   // from whatever list happened to be in the session cookie.
   const permissions = createPermissions({ store });
 
+  /**
+   * Display names for a set of channels, merging what we already saved in the
+   * database with a Slack lookup. Used everywhere a channel is named so a raw
+   * C... id never leaks into a filter, card or timeline.
+   */
+  async function resolveChannelNames(channelIds = []) {
+    const ids = [...new Set((channelIds || []).filter(Boolean).map(String))];
+    const out = {};
+    if (!ids.length) {
+      return out;
+    }
+    const wanted = new Set(ids);
+    for (const row of store.listTrackedHuddleChannels()) {
+      if (row?.channel_id && row.name && wanted.has(row.channel_id)) {
+        out[row.channel_id] = row.name;
+      }
+    }
+    try {
+      if (typeof botChannels?.names === 'function') {
+        const fromSlack = await botChannels.names(ids).catch(() => ({}));
+        for (const [id, name] of Object.entries(fromSlack || {})) {
+          if (name && wanted.has(id)) {
+            out[id] = String(name).replace(/^#/, '');
+          }
+        }
+      }
+    } catch {
+      // Stored names are enough; never fail a page for a Slack lookup.
+    }
+    return out;
+  }
+
   /** The channel name for the first-sign-in Join prompt, with a safe fallback. */
   async function joinChannelInfo() {
     if (!JOIN_CHANNEL_ID) {
@@ -403,7 +439,7 @@ export function createDashboardServer({
       'x-frame-options': 'DENY',
       'referrer-policy': 'same-origin',
       'content-security-policy':
-        "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' https: data:; font-src 'self'; media-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+        "default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' https: data:; font-src 'self'; media-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
     });
     res.end(html);
   }
@@ -630,17 +666,26 @@ export function createDashboardServer({
     const timezone = huddleStore.getSettings().timezone || 'UTC';
     const isLive = huddle.status === 'active' && !huddle.ended_at;
     const durationSeconds = huddle.ended_at && huddle.started_at ? Math.max(0, huddle.ended_at - huddle.started_at) : 0;
+    const storedChannelName = huddleStore.getHuddleChannel(huddle.channel_id || '')?.name || '';
+    const resolvedChannelNames = huddle.channel_id
+      ? await resolveChannelNames([huddle.channel_id])
+      : {};
+    const channelDisplayName =
+      flaronRecord?.name ||
+      resolvedChannelNames[huddle.channel_id] ||
+      huddle.channel_name ||
+      storedChannelName ||
+      '';
 
     return {
       huddle,
       participants,
-      channel: {
-        // Flaron is the authority on the name. If it cannot answer, fall back to
-        // the raw id rather than a Slack channel link, which would render as
-        // "#unknown" in some contexts.
-        name: flaronRecord?.name || '',
-        isPrivate: huddleStore.getHuddleChannel(huddle.channel_id || '')?.is_private ?? -1,
-      },
+      channel: (() => {
+        return {
+          name: channelDisplayName,
+          isPrivate: huddleStore.getHuddleChannel(huddle.channel_id || '')?.is_private ?? -1,
+        };
+      })(),
       totalPoints: awards.reduce((sum, award) => sum + award.points, 0),
       startedLabel: huddle.started_at
         ? DateTime.fromSeconds(huddle.started_at, { zone: timezone }).toFormat('d LLL yyyy, HH:mm')
@@ -686,7 +731,7 @@ export function createDashboardServer({
       const pausedUntil = channel.pausedUntil;
       return {
         channelId: channel.channelId,
-        name: channel.name || channel.channelId,
+        name: channel.name || 'Unknown channel',
         enabled: channel.enabled,
         auto_replies: channel.autoReplies,
         restrict_triggers: channel.restrictTriggers,
@@ -716,7 +761,7 @@ export function createDashboardServer({
    */
   async function describeAdmin() {
     const inBot = await botChannels.list();
-    const names = await botChannels.names(inBot);
+    const names = await resolveChannelNames(inBot);
     const configured = new Set(store.listHuddleChannels().map((c) => c.channel_id));
     const huddles = store.listHuddles();
     const noChannel = huddles.filter((h) => !h.channel_id);
@@ -757,7 +802,7 @@ export function createDashboardServer({
         'channels the bot is in': String(inBot.length),
         'with settings here': String([...configured].filter((id) => inBot.includes(id)).length),
         'tracked but unconfigured': String([...configured].filter((id) => !inBot.includes(id)).length),
-        names: inBot.map((id) => `#${names[id] || id}`).join(', ') || 'none',
+        names: inBot.map((id) => `#${names[id] || 'unknown channel'}`).join(', ') || 'none',
       },
       recentActivity: store.listTriggerLog(25, inBot).map((row) => ({
         id: row.id,
@@ -880,6 +925,11 @@ export function createDashboardServer({
     const profile = cachet ? await cachet.fetchProfile(id).catch(() => null) : null;
     const entry = store.getHuddleLeaderboardEntry(id);
     const huddles = store.listUserHuddles(id, { limit: 50 });
+    const channelNames = await resolveChannelNames(huddles.map((huddle) => huddle.channelId).filter(Boolean));
+    for (const huddle of huddles) {
+      huddle.channelName = huddle.channelName || channelNames[huddle.channelId] || 'Unknown channel';
+    }
+    const manualPoints = typeof store.listManualPoints === 'function' ? store.listManualPoints(id, { limit: 25 }) : [];
     const byChannel = new Map();
     let totalSeconds = 0;
     for (const huddle of huddles) {
@@ -887,7 +937,7 @@ export function createDashboardServer({
       const key = huddle.channelId || 'unknown';
       const bucket = byChannel.get(key) || {
         channelId: huddle.channelId || '',
-        channelName: huddle.channelName || huddle.channelId || 'unknown',
+        channelName: huddle.channelName || 'Unknown channel',
         huddles: 0,
         points: 0,
         seconds: 0,
@@ -934,12 +984,13 @@ export function createDashboardServer({
       huddleCount: huddles.length,
       channels: [...byChannel.values()].sort((a, b) => b.points - a.points || b.huddles - a.huddles),
       recentHuddles: huddles.slice(0, 12),
+      manualPoints,
       managedChannels: store
         .listHuddleChannels()
         .filter((channel) => parseOwnerIds(channel.owner_ids).includes(id))
         .map((channel) => ({
           id: channel.channel_id,
-          name: channel.name || channel.channel_id,
+          name: channel.name || 'Unknown channel',
         })),
     };
   }
@@ -1316,10 +1367,7 @@ export function createDashboardServer({
         channelIds: visibleChannelIds,
         sort,
       });
-      const names =
-        visibleChannelIds.length && typeof botChannels.names === 'function'
-          ? await botChannels.names(visibleChannelIds).catch(() => ({}))
-          : {};
+      const names = await resolveChannelNames(visibleChannelIds);
       const now = Math.floor(Date.now() / 1000);
       const scoped = huddles.filter((huddle) => visibleChannelIds.includes(huddle.channelId));
       // Build the filter from every channel that has huddles, not just the ones
@@ -1327,17 +1375,17 @@ export function createDashboardServer({
       const allChannelIds = store
         .listHuddleChannelIds({ channelIds: visibleChannelIds })
         .filter((id) => visibleChannelIds.includes(id));
-      const allNames =
-        allChannelIds.length && typeof botChannels.names === 'function'
-          ? await botChannels.names(allChannelIds).catch(() => names)
-          : names;
-      const channels = allChannelIds.map((id) => ({ id, name: allNames[id] || names[id] || id }));
+      const allNames = await resolveChannelNames(allChannelIds);
+      const channels = allChannelIds.map((id) => ({
+        id,
+        name: allNames[id] || names[id] || 'Unknown channel',
+      }));
       sendJson(res, 200, {
         total,
         channels,
         huddles: scoped.map((huddle) => ({
           ...huddle,
-          channelName: names[huddle.channelId] || huddle.channelId,
+          channelName: names[huddle.channelId] || allNames[huddle.channelId] || huddle.channelName || 'Unknown channel',
           durationSeconds: huddle.endedAt
             ? Math.max(0, huddle.endedAt - huddle.startedAt)
             : Math.max(0, now - huddle.startedAt),
@@ -1734,12 +1782,13 @@ export function createDashboardServer({
       const huddles = store
         .listUserHuddles(row.slack_user_id, { limit: 300 })
         .filter((huddle) => publicSet.has(huddle.channelId));
+      const publicChannelNames = await resolveChannelNames([...publicSet]);
       const byChannel = new Map();
       let totalSeconds = 0;
       for (const huddle of huddles) {
         totalSeconds += huddle.seconds || 0;
         const bucket = byChannel.get(huddle.channelId) || {
-          name: huddle.channelName || huddle.channelId,
+          name: huddle.channelName || publicChannelNames[huddle.channelId] || 'Unknown channel',
           huddles: 0,
           seconds: 0,
           points: 0,
@@ -1904,15 +1953,33 @@ export function createDashboardServer({
           intervalsByUser.set(row.user_id, (intervalsByUser.get(row.user_id) || 0) + 1);
         }
         const awardsByUser = new Map(awards.map((award) => [award.userId, award]));
-        const displayNames = new Map(
-          store.listDashboardUsers().map((row) => [row.slack_user_id, row.display_name || '']),
-        );
+        const dashboardRows = store.listDashboardUsers();
+        const dashboardById = new Map(dashboardRows.map((row) => [row.slack_user_id, row]));
         const userIds = new Set([
           ...members.map((member) => member.user_id),
           ...attendanceRows.map((row) => row.user_id),
           ...awards.map((award) => award.userId),
           ...summaryByUser.keys(),
+          ...triggerLog.map((row) => row.user_id).filter(Boolean),
+          huddle.created_by || '',
         ]);
+        const profiles =
+          cachet && userIds.size ? await cachet.list([...userIds]).catch(() => ({})) : {};
+        const profileName = (userId) => {
+          const profile = profiles[userId] || {};
+          const row = dashboardById.get(userId) || {};
+          return profile.displayName || profile.realName || row.display_name || 'Orbit member';
+        };
+        const profileUsername = (userId) => {
+          const row = dashboardById.get(userId) || {};
+          if (row.username) return `@${row.username}`;
+          if (row.slack_username) return `@${row.slack_username}`;
+          return '';
+        };
+        const profileAvatar = (userId) => {
+          const profile = profiles[userId] || {};
+          return profile.imageUrl || (userId && cachet ? cachet.avatarUrl(userId) : '');
+        };
         const people = [...userIds]
           .filter(Boolean)
           .map((userId) => {
@@ -1920,7 +1987,9 @@ export function createDashboardServer({
             const award = awardsByUser.get(userId);
             return {
               userId,
-              name: displayNames.get(userId) || '',
+              name: profileName(userId),
+              username: profileUsername(userId),
+              avatarUrl: profileAvatar(userId),
               intervals: intervalsByUser.get(userId) || 0,
               seconds: Number(entry?.seconds) || 0,
               partial: Boolean(entry?.partial),
@@ -1931,20 +2000,26 @@ export function createDashboardServer({
             };
           })
           .sort(
-            (a, b) => b.points - a.points || b.seconds - a.seconds || String(a.userId).localeCompare(String(b.userId)),
+            (a, b) => b.points - a.points || b.seconds - a.seconds || String(a.name).localeCompare(String(b.name)),
           );
         const channelRow = store.getHuddleChannel(huddle.channel_id || '');
-        let channelName = huddle.channel_name || channelRow?.name || '';
-        if (!channelName && huddle.channel_id && typeof botChannels.names === 'function') {
-          const names = await botChannels.names([huddle.channel_id]).catch(() => ({}));
-          channelName = names[huddle.channel_id] || '';
-        }
+        const detailChannelNames = await resolveChannelNames([huddle.channel_id].filter(Boolean));
+        let channelName = huddle.channel_name || detailChannelNames[huddle.channel_id] || channelRow?.name || '';
         const timeline = buildHuddleTimeline({
           huddle,
           attendance: attendanceRows,
           triggerLog,
           timezone,
         });
+        const peopleByUser = new Map(people.map((person) => [person.userId, person]));
+        for (const event of timeline) {
+          if (!event.who) continue;
+          const person = peopleByUser.get(event.who);
+          event.whoName = profileName(event.who);
+          event.whoUsername = profileUsername(event.who);
+          event.whoAvatar = profileAvatar(event.who);
+          event.whoPoints = Number(person?.points) || 0;
+        }
         sendHtml(
           res,
           200,
@@ -1969,22 +2044,29 @@ export function createDashboardServer({
       };
       const page = Math.max(1, Number.parseInt(url.searchParams.get('page') || '1', 10) || 1);
       const pageSize = 40;
+      const allHuddleRows = store.listHuddles();
+      const huddleChannelIds = [...new Set(allHuddleRows.map((huddle) => huddle.channel_id).filter(Boolean))];
+      const resolvedNames = await resolveChannelNames(huddleChannelIds);
       const channelNames = new Map(store.listHuddleChannels().map((row) => [row.channel_id, row.name || '']));
-      const allHuddles = store.listHuddles().map((huddle) => {
+      for (const [id, name] of Object.entries(resolvedNames)) {
+        if (name) channelNames.set(id, name);
+      }
+      const allHuddles = allHuddleRows.map((huddle) => {
         const members = store.listHuddleMembers(huddle.call_id);
         const points = store
           .listHuddleAwards(huddle.call_id)
           .reduce((total, award) => total + (Number(award.points) || 0), 0);
         return {
           ...huddle,
-          channel_name: huddle.channel_name || channelNames.get(huddle.channel_id) || '',
+          channel_name:
+            resolvedNames[huddle.channel_id] || channelNames.get(huddle.channel_id) || huddle.channel_name || 'Unknown channel',
           members: members.length,
           points,
         };
       });
       const channelOptions = [...new Set(allHuddles.map((huddle) => huddle.channel_id).filter(Boolean))].map((id) => ({
         id,
-        name: channelNames.get(id) || '',
+        name: channelNames.get(id) || resolvedNames[id] || 'Unknown channel',
       }));
       const filtered = allHuddles.filter((huddle) => {
         if (filters.channel && huddle.channel_id !== filters.channel) return false;
@@ -2326,6 +2408,56 @@ export function createDashboardServer({
         return;
       }
       sendJson(res, 200, await describeUsers({ viewerIsOwner: Boolean(auth_?.permissions.isOwner) }));
+      return;
+    }
+
+    // Manual points: admins can award or correct points with a reason.
+    if (route === '/api/admin/points' && method === 'POST') {
+      if (auth_?.permissions.fakeAdmin) return sike(res);
+      if (!requireCapability(res, auth_, 'manage_users')) return;
+      const body = await readJsonBody(req, 8192);
+      const userId = String(body?.userId || '').trim().toUpperCase();
+      const points = Math.trunc(Number(body?.points));
+      const reason = String(body?.reason || '').trim();
+      if (!isSlackUserId(userId)) {
+        sendJson(res, 400, { error: 'That does not look like a Slack user id' });
+        return;
+      }
+      if (!Number.isFinite(points) || points === 0 || Math.abs(points) > 100000) {
+        sendJson(res, 400, { error: 'Points must be a whole number between 1 and 100000.' });
+        return;
+      }
+      if (!reason) {
+        sendJson(res, 400, { error: 'Add a reason for the points.' });
+        return;
+      }
+      if (reason.length > 200) {
+        sendJson(res, 400, { error: 'Keep the reason under 200 characters.' });
+        return;
+      }
+      const huddleId = String(body?.huddleId || '').trim();
+      const huddle = huddleId ? store.getHuddle(huddleId) : null;
+      const channelId = huddle?.channel_id || String(body?.channelId || '');
+      const saved = store.addManualPoints({
+        userId,
+        points,
+        reason,
+        huddleId: huddle ? huddleId : '',
+        channelId,
+        awardedBy: auth_.session.slack_user_id,
+      });
+      store.recordTriggerLog({
+        userId,
+        action: 'points_added',
+        detail: `${huddle ? `${huddleId}:` : ''}${points > 0 ? '+' : ''}${points} pts · ${reason}`,
+        channelId,
+      });
+      invalidateStats();
+      sendJson(res, 200, {
+        ok: true,
+        points: saved,
+        entry: store.getHuddleLeaderboardEntry(userId),
+      });
       return;
     }
 

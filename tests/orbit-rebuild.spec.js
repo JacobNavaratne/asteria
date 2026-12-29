@@ -649,3 +649,114 @@ describe('bot triggers and target choice in the tracker', () => {
     }
   });
 });
+
+
+describe('manual points and admin huddle timeline', () => {
+  it('lets an admin add manual points with a reason and counts them on the board', async () => {
+    const harness = await createHarness({
+      seedStore(store) {
+        store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
+        store.upsertHuddleChannel({ channelId: 'Cpub', name: 'lounge', isPrivate: false, ownerIds: ['UOWNER'] });
+        store.setLeaderboardTotals('UUSER0001', 10, 'Cpub');
+      },
+    });
+    try {
+      const owner = harness.cookieFor('UOWNER');
+      const fakeId = 'UFAKEADM1';
+      harness.store.setFakeAdminIds([fakeId]);
+      const fake = harness.cookieFor(fakeId);
+      assert.equal((await post(harness, '/api/admin/points', { userId: 'UUSER0001', points: 5, reason: 'helped test' }, fake)).status, 403);
+      const sike = await post(harness, '/api/admin/points', { userId: 'UUSER0001', points: 5, reason: 'helped test' }, fake);
+      assert.equal((await sike.json()).sike, true);
+
+      const missing = await post(harness, '/api/admin/points', { userId: 'UUSER0001', points: 5 }, owner);
+      assert.equal(missing.status, 400, 'a reason is required');
+      const added = await post(
+        harness,
+        '/api/admin/points',
+        { userId: 'UUSER0001', points: 7, reason: 'great huddle host' },
+        owner,
+      );
+      assert.equal(added.status, 200);
+      const detail = await (await get(harness, '/api/admin/users/UUSER0001', owner)).json();
+      assert.equal(detail.points, 17);
+      assert.equal(detail.manualPoints.length, 1);
+      assert.equal(detail.manualPoints[0].reason, 'great huddle host');
+      const board = await (await get(harness, '/api/public')).json();
+      const row = board.leaderboard.find((entry) => entry.name === 'Name UUSER0001');
+      assert.equal(row.points, 17, 'manual points count on the scoped public leaderboard');
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  it('renders the timeline with Cachet names and avatars, no raw Slack ids, plus manual points UI', async () => {
+    const CALL = 'R0ADMIN9999';
+    const harness = await createHarness({
+      botChannelIds: ['C1'],
+      seedStore(store) {
+        const now = Math.floor(Date.now() / 1000);
+        store.updateSettings({ personal_channel_owner_id: 'UOWNER', timezone: 'UTC' });
+        store.upsertHuddleChannel({ channelId: 'C1', name: 'lounge', ownerIds: ['UOWNER'], isPrivate: false });
+        store.setDashboardUsername('UUSER0001', 'winner');
+        store.upsertHuddle({
+          callId: CALL,
+          channelId: 'C1',
+          createdBy: 'UUSER0001',
+          startedAt: now - 600,
+          endedAt: now - 60,
+          status: 'ended',
+        });
+        store.openHuddleAttendance(CALL, 'UUSER0001', now - 600);
+        store.closeHuddleAttendance(CALL, 'UUSER0001', now - 400);
+        store.saveHuddleAwards(
+          CALL,
+          'C1',
+          new Map([['UUSER0001', { points: 12, reasons: [{ label: '10m in the call', kind: 'minutes', points: 10 }] }]]),
+        );
+        store.recordTriggerLog({ userId: 'UUSER0001', action: 'huddle_join_observed', detail: CALL, channelId: 'C1' });
+        store.recordTriggerLog({ userId: 'UUSER0001', action: 'huddle_track_again', detail: CALL, channelId: 'C1' });
+      },
+    });
+    try {
+      const owner = harness.cookieFor('UOWNER');
+      const detail = await get(harness, `/admin/huddles/${CALL}`, owner);
+      assert.equal(detail.status, 200);
+      const html = await detail.text();
+      assert(html.includes('Name UUSER0001'), 'Cachet display name is shown');
+      assert(html.includes('@winner'), 'username is shown');
+      assert(html.includes('https://cachet.test/UUSER0001.png'), 'pfp is shown');
+      assert(html.includes('checked online'));
+      assert(html.includes('approved'));
+      assert(html.includes('joined'));
+      assert(html.includes('left'));
+      assert(html.includes('Add points manually'));
+      assert(html.includes('id="manual-points-form"'));
+      assert(!html.match(/>UUSER0001</), 'the raw Slack id is not the visible label');
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  it('never falls back to a raw channel id in the huddle filters', async () => {
+    const harness = await createHarness({
+      botChannelIds: ['C1'],
+      seedStore(store) {
+        store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
+        store.upsertHuddleChannel({ channelId: 'C1', name: 'lounge', ownerIds: ['UOWNER'], isPrivate: false });
+        store.upsertHuddle({ callId: 'R1', channelId: 'C1', startedAt: 1800000000, endedAt: 1800000100, status: 'ended' });
+      },
+    });
+    try {
+      const owner = harness.cookieFor('UOWNER');
+      const data = await (await get(harness, '/api/huddles?limit=5', owner)).json();
+      assert.equal(data.channels[0].name, 'lounge');
+      assert.equal(data.huddles[0].channelName, 'lounge');
+      const page = await (await get(harness, '/admin/huddles', owner)).text();
+      assert(page.includes('#lounge'));
+      assert(!page.includes('>#C1<'));
+    } finally {
+      await harness.stop();
+    }
+  });
+});

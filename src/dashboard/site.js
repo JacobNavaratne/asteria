@@ -20,53 +20,53 @@ import {
 
 const PUBLIC_STYLES = `
 .public-body{font-size:16px;line-height:1.5;font-weight:350;background:var(--bg-app);color:var(--text-default);overflow-x:hidden}
-.public-nav{position:sticky;top:0;z-index:40;display:flex;align-items:center;justify-content:space-between;gap:16px;
-  padding:14px clamp(16px,5vw,48px);background:rgba(29,32,33,.86);border-bottom:1px solid var(--border-default);
-  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
-.public-brand{display:inline-flex;align-items:center;gap:8px;color:var(--text-default);font-family:var(--font-heading);font-size:30px;line-height:1;text-decoration:none}
-.public-brand img{width:28px;height:28px;object-fit:contain}
-.public-nav-links{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.public-nav-links a{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:999px;color:var(--text-muted);font-weight:500;text-decoration:none}
-.public-nav-links a:hover{color:var(--text-default);background:var(--bg-hover)}
-.public-nav-links a.active{color:var(--text-default);background:var(--surface);box-shadow:var(--shadow-card)}
-.public-nav-links a.pill{background:var(--accent);color:var(--on-accent);font-weight:600;padding:0 18px}
-.public-nav-links a.pill:hover{background:var(--accent-hover);color:var(--on-accent)}
-.public-wrap{width:min(1080px,100%);margin:0 auto;padding:clamp(28px,5vw,56px) clamp(16px,5vw,32px) 64px}
-.hero{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,.65fr);gap:24px;align-items:center;margin-bottom:22px}
-.hero-copy .kicker{margin:0 0 10px;font-size:12px;font-weight:600;letter-spacing:.26em;text-transform:uppercase;color:var(--accent)}
-.hero h1{margin:0;font-family:var(--font-heading);font-size:clamp(64px,13vw,124px);line-height:.88;font-weight:400;letter-spacing:-.01em;color:var(--text-default)}
-.hero .subtitle{margin:18px 0 0;font-size:clamp(18px,2.4vw,24px);line-height:1.35;color:var(--muted);max-width:34ch}
-.hero .subtitle em{font-style:normal;color:var(--accent)}
-.hero-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:24px}
-.hero-art{display:grid;place-items:center;min-height:220px}
-.hero-art img{width:min(210px,44vw);height:auto;transform:rotate(5deg);filter:drop-shadow(0 14px 0 rgba(0,0,0,.28));animation:bob 1.5s ease-in-out infinite alternate}
-@keyframes bob{to{transform:rotate(5deg) translateY(-6px)}}
-@media (prefers-reduced-motion:reduce){.hero-art img{animation:none}}
-.notice{margin:0 0 16px;padding:12px 16px;border:1px solid var(--border-default);border-radius:14px;background:var(--surface);color:var(--text-default);font-size:14px}
-.pill-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
-.hc-pill{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 12px;border-radius:999px;background:var(--surface);border:1px solid var(--border-default);font-size:12.5px;color:var(--muted)}
-.hc-pill b{color:var(--text-default);font-weight:600}
-.stats-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:18px 0 26px}
-.stat-card{background:var(--surface);border-radius:16px;box-shadow:var(--shadow-card);padding:16px 18px}
-.stat-card .k{font-size:12px;color:var(--muted);font-weight:500}
-.stat-card .v{margin-top:8px;font-family:var(--font-heading);font-size:34px;line-height:1;font-variant-numeric:tabular-nums}
-.public-section{margin-top:30px}
-.public-section-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap}
-.public-section-head h1{margin:0;font-family:var(--font-heading);font-size:clamp(48px,9vw,84px);line-height:.9;font-weight:400}
-.public-section-head h2{margin:0;font-family:var(--font-heading);font-size:30px;font-weight:400;line-height:1}
-.public-section-head .lede{margin:0;color:var(--muted);font-size:14px;max-width:56ch}
-.cards-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-.hc-card{background:var(--surface);border-radius:16px;box-shadow:var(--shadow-card);padding:18px}
-.hc-card h3{margin:0 0 6px;font-family:var(--font-heading);font-size:24px;font-weight:400}
-.hc-card p{margin:0;color:var(--muted);font-size:14px;line-height:1.5}
-.hc-card .emoji{font-size:24px;display:block;margin-bottom:8px}
-.steps{margin:14px 0 0;padding:0;list-style:none;display:grid;gap:8px}
-.steps li{display:flex;gap:10px;align-items:baseline;color:var(--muted);font-size:14px}
-.steps b{color:var(--accent);font-family:var(--font-mono);font-size:12px}
-.cmd-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}
-.cmd{background:var(--surface);border-radius:16px;box-shadow:var(--shadow-card);padding:16px 18px}
-.cmd-label{margin:0 0 8px;font-weight:600;font-size:14px}
-.codebox{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:0 8px 0 12px;border:1px solid var(--border-default);border-radius:999px;background:var(--bg-app);font-family:var(--font-mono);font-size:13px}
+.hc-brand{display:inline-flex;align-items:center;gap:8px;font-family:var(--font-heading);font-size:22px;line-height:1;color:var(--text-default)}
+.hc-brand img{height:24px;width:auto;object-fit:contain}
+.hc-brand .hc-brand-flag{height:20px}
+.hc-brand .hc-brand-arrow{font-family:var(--font-mono);font-size:13px;color:var(--text-muted)}
+.hc-brand .hc-brand-cat{height:26px}
+.public-wrap{width:min(1120px,100%);margin:0 auto;padding:clamp(20px,4vw,48px) clamp(16px,4vw,32px) 72px}
+.hc-hero{margin:0 0 8px}
+.hero-paper{padding:clamp(12px,2.4vw,28px) 0 0;border-radius:24px;overflow:hidden}
+.hero-inner{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,.75fr);gap:clamp(16px,3vw,36px);align-items:center;padding:clamp(12px,3vw,32px) clamp(8px,2vw,20px) clamp(20px,3vw,36px)}
+.hero-copy hc-kicker,.section-intro hc-kicker{display:block}
+.hero-copy hc-heading{display:block;margin:10px 0 0}
+.hero-copy .hc-lead{max-width:44ch;margin:18px 0 0}
+.hero-actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:24px}
+.hero-badges{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.hero-art{position:relative;min-height:260px;display:grid;place-items:center}
+.hero-art hc-sticker:first-child{position:absolute;left:4%;top:4%;width:clamp(130px,17vw,200px)}
+.hero-art hc-sticker:nth-child(2){position:absolute;right:2%;bottom:2%;width:clamp(105px,13vw,150px)}
+.hero-flag{position:absolute;bottom:12%;left:8%;width:clamp(104px,12vw,148px);filter:drop-shadow(0 8px 0 rgba(0,0,0,.28));transform:rotate(-4deg)}
+.landing-section{margin:clamp(34px,6vw,68px) 0 0}
+.section-intro{margin-bottom:18px}
+.section-intro hc-heading{display:block;margin-top:8px}
+.stats-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.stats-grid .stat-card{display:block;padding:18px 20px;border-radius:16px}
+.stats-grid .stat-card .stat-k{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);font-weight:600}
+.stats-grid .stat-card .stat-v{margin-top:8px;font-family:var(--font-heading);font-size:38px;line-height:1;font-variant-numeric:tabular-nums;color:var(--text-default)}
+.hc-feature-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.hc-feature-grid hc-card{display:block}
+.hc-feature-grid .card-title{font-family:var(--font-heading);font-size:28px;line-height:1.02;font-weight:400;margin:10px 0 6px}
+.hc-feature-grid .card-text{margin:0;color:var(--text-muted);font-size:14.5px;line-height:1.55}
+.hc-feature-grid .feature-art{height:54px;width:auto;object-fit:contain;transform:rotate(-4deg)}
+.hc-feature-grid .feature-tag{margin-top:14px}
+.hc-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(16px,3vw,30px);align-items:center}
+.hc-split hc-heading{display:block;margin-top:8px}
+.hc-split p{color:var(--text-muted);font-size:16px;line-height:1.55}
+.target-list{display:grid;gap:8px;margin:18px 0 0;padding:0;list-style:none}
+.target-list li{display:flex;align-items:center;gap:10px;font-size:15px;color:var(--text-default)}
+.target-list li::before{content:'';width:9px;height:9px;border-radius:50%;background:var(--accent);flex:none}
+.target-card{padding:24px;display:block}
+.target-card .tc-big{font-family:var(--font-heading);font-size:42px;line-height:.95;margin:0 0 8px}
+.target-card .tc-sub{color:var(--text-muted);font-size:14px;margin:0 0 16px}
+.target-card .tc-row{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--border-default);font-size:14px}
+.target-card .tc-row b{font-family:var(--font-mono);font-size:13px;color:var(--accent)}
+.inline-callout{display:block;margin-bottom:16px}
+.cmd-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.cmd{background:var(--surface);border:1px solid var(--border-default);border-radius:16px;padding:18px 20px;box-shadow:var(--shadow-card)}
+.cmd-label{margin:0 0 10px;font-weight:600;font-size:14px}
+.codebox{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 8px 0 14px;border:1px solid var(--border-default);border-radius:999px;background:var(--bg-app);font-family:var(--font-mono);font-size:13px;color:var(--text-default)}
 .codebox .accent{color:var(--accent)}
 .copy-btn{display:grid;place-items:center;width:28px;height:28px;border:0;border-radius:50%;background:transparent;color:var(--muted);cursor:pointer}
 .copy-btn:hover{background:var(--bg-hover);color:var(--text-default)}
@@ -75,84 +75,94 @@ const PUBLIC_STYLES = `
 .link-line{margin:14px 0 0;font-size:16px;color:var(--muted)}
 .link-line a.inline{color:var(--accent);font-weight:600;text-decoration:none}
 .link-line a.inline:hover{color:var(--accent-hover);text-decoration:underline;text-underline-offset:2px}
-.rows{margin-top:12px;border-top:1px solid var(--border-default)}
-.row{display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding:11px 0;border-bottom:1px solid var(--border-default);font-size:15px}
-.row .k{color:var(--text-default);font-weight:500;flex:0 0 auto}
-.row .v{font-weight:500;text-align:right;color:var(--muted);min-width:0;overflow-wrap:anywhere}
-.row .v.private{font-style:italic}
-.lb{margin-top:12px;border-top:1px solid var(--border-default)}
-.lb-row{display:grid;grid-template-columns:2rem 2.5rem minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px 2px;border-bottom:1px solid var(--border-default);color:var(--text-default);text-decoration:none}
-a.lb-row:hover{background:var(--surface);border-radius:12px;text-decoration:none}
-.lb-rank{color:var(--muted);font-family:var(--font-mono);font-weight:600;font-size:13px}
-.lb-rank.top{color:var(--accent)}
-.lb-avatar-wrap{position:relative;width:2.5rem;height:2.5rem;display:grid;place-items:center;overflow:hidden;border-radius:50%;border:1px solid var(--border-default);background:var(--surface)}
-.lb-initial{color:var(--muted);font-size:13px;font-weight:600}
+.notice{margin:0 0 16px;padding:12px 16px;border:1px solid var(--border-default);border-radius:14px;background:var(--surface);color:var(--text-default);font-size:14px}
+.leaderboard-head{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-bottom:22px}
+.leaderboard-head .lede{margin:12px 0 0;color:var(--text-muted);font-size:16px;max-width:60ch}
+.board-card{display:block;padding:6px 18px 10px}
+.lb{margin-top:0}
+.lb-row{display:grid;grid-template-columns:2.2rem 2.6rem minmax(0,1fr) auto;align-items:center;gap:12px;padding:13px 4px;border-bottom:1px solid var(--border-default);color:var(--text-default);text-decoration:none}
+a.lb-row:hover{background:var(--bg-hover);border-radius:12px;text-decoration:none}
+.lb-row:last-child{border-bottom:0}
+.lb-rank{color:var(--text-muted);font-family:var(--font-mono);font-weight:600;font-size:13px}
+.lb-rank.top{color:var(--hc-yellow)}
+.lb-avatar-wrap{position:relative;width:2.6rem;height:2.6rem;display:grid;place-items:center;overflow:hidden;border-radius:50%;border:1px solid var(--border-default);background:var(--bg-sunken)}
+.lb-initial{color:var(--text-muted);font-size:13px;font-weight:600}
 .lb-avatar{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .lb-avatar.broken{display:none}
 .lb-person{display:flex;flex-direction:column;min-width:0}
 .lb-name{font-size:16px;font-weight:600;overflow-wrap:anywhere}
-.lb-sub{color:var(--muted);font-size:12.5px}
 .lb-total{display:flex;flex-direction:column;align-items:flex-end;font-weight:600;font-variant-numeric:tabular-nums}
-.lb-total-label{color:var(--muted);font-size:11px;font-weight:400}
-.lb-empty{padding:16px 0;border-bottom:1px solid var(--border-default);color:var(--muted);font-size:15px}
+.lb-total-label{color:var(--text-muted);font-size:11px;font-weight:400}
+.lb-empty{padding:18px 4px;color:var(--muted);font-size:15px}
 .pager{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;flex-wrap:wrap}
-.pager-info{font-size:13px;color:var(--muted)}
+.pager-info{font-size:13px;color:var(--text-muted)}
 .pager-btns{display:flex;gap:8px}
-.profile-head{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-bottom:18px}
-.profile-avatar{width:92px;height:92px;border-radius:50%;border:2px solid var(--border-default);object-fit:cover;background:var(--surface)}
-.profile-head h1{margin:0;font-family:var(--font-heading);font-size:56px;line-height:.95;font-weight:400}
-.profile-sub{color:var(--muted);font-size:15px;margin-top:4px}
-.public-foot{display:flex;flex-wrap:wrap;gap:10px 18px;margin-top:36px;padding-top:18px;border-top:1px solid var(--border-default);font-size:13px;color:var(--muted)}
-.public-foot a{color:var(--muted);text-decoration:none}
-.public-foot a:hover{color:var(--text-default);text-decoration:underline;text-underline-offset:2px}
-@media (max-width:820px){
-  .hero{grid-template-columns:1fr;gap:8px}
-  .hero-art{min-height:0;justify-items:start}
-  .hero-art img{width:120px}
+.channel-rows{border-top:1px solid var(--border-default)}
+.channel-row{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 2px;border-bottom:1px solid var(--border-default);font-size:15px}
+.channel-row .cr-name{font-weight:600}
+.channel-row .cr-stat{color:var(--text-muted);font-size:13px;text-align:right}
+.channel-row .cr-private{font-style:italic}
+.profile-head{display:flex;align-items:center;gap:20px;flex-wrap:wrap;margin-bottom:22px}
+.profile-avatar{width:96px;height:96px;border-radius:24px;border:1px solid var(--border-default);object-fit:cover;background:var(--surface)}
+.profile-head hc-heading{display:block}
+.profile-sub{color:var(--muted);font-size:15px;margin-top:8px}
+@media (max-width:900px){
+  .hero-inner{grid-template-columns:1fr}
+  .hero-art{min-height:190px;order:-1}
+  .hero-art hc-sticker:first-child{left:4%;top:0;width:120px}
+  .hero-art hc-sticker:nth-child(2){right:8%;bottom:0;width:95px}
+  .hero-flag{display:none}
+  .hc-feature-grid{grid-template-columns:1fr}
+  .hc-split{grid-template-columns:1fr}
   .stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .cards-3,.cmd-grid{grid-template-columns:1fr}
+  .cmd-grid{grid-template-columns:1fr}
 }
 @media (max-width:560px){
-  .public-nav{padding:10px 14px}
-  .public-brand{font-size:24px}
-  .public-nav-links a{padding:0 10px;font-size:13px}
+  .public-wrap{padding:16px 14px 48px}
+  .stats-grid .stat-card{padding:14px}
+  .stats-grid .stat-card .stat-v{font-size:30px}
   .lb-row{grid-template-columns:1.5rem 2.2rem minmax(0,1fr) auto;gap:9px}
   .lb-avatar-wrap{width:2.2rem;height:2.2rem}
-  .profile-head h1{font-size:40px}
+  .profile-avatar{width:74px;height:74px}
 }
 `;
 
-const PUBLIC_NAV = [
-  ['home', 'Home', '/'],
-  ['leaderboard', 'Leaderboard', '/leaderboard'],
-];
-
 function publicHeader(active, signedIn) {
-  const links = PUBLIC_NAV.map(
-    ([id, label, href]) =>
-      `<a class="${id === active ? 'active' : ''}" href="${href}"${id === active ? ' aria-current="page"' : ''}>${label}</a>`,
-  ).join('');
-  return `<header class="public-nav">
-  <a class="public-brand" href="/"><img src="/assets/neocat-heart.png" alt="">orbit</a>
-  <nav class="public-nav-links" aria-label="Site">
-    ${links}
-    ${signedIn ? '<a class="pill" href="/dashboard">Open dashboard</a>' : '<a class="pill" href="/login">Sign in with Hack Club</a>'}
-  </nav>
-</header>`;
+  const links = [
+    ['leaderboard', 'Leaderboard', '/leaderboard'],
+    ['home', 'Home', '/'],
+  ]
+    .filter(([id]) => id !== active)
+    .map(([, label, href]) => `<a href="${href}">${label}</a>`)
+    .join('');
+  return `<hc-nav sticky="true">
+  <span slot="logo" class="hc-brand"><img class="hc-brand-flag" src="/assets/hackclub-flag.svg" alt="Hack Club"><span class="hc-brand-arrow">+</span><img class="hc-brand-cat" src="/assets/neocat-heart.png" alt=""><span>orbit</span></span>
+  ${links}
+  ${signedIn ? '<hc-button slot="cta" size="sm" href="/dashboard">Open dashboard</hc-button>' : '<hc-button slot="cta" size="sm" variant="red" href="/login">Sign in</hc-button>'}
+</hc-nav>`;
 }
 
 function publicFooter(signedIn) {
-  return `<footer class="public-foot">
-    ${signedIn ? '<a href="/dashboard">open dashboard</a>' : '<a href="/login">sign in with Hack Club</a>'}
-    <a href="/leaderboard">leaderboard</a>
-    <a href="/health">status</a>
-    <a href="https://github.com/JacobNavaratne/asteria" target="_blank" rel="noopener">source</a>
-    <a href="https://hugs.gideon.zip/" target="_blank" rel="noopener">design seed: hugs.gideon.zip</a>
+  return `<hc-footer>
+  <p slot="about"><strong>orbit</strong> tracks huddles in the Hack Club Slack, scores them, and remembers them.<br><em>Built on the <a href="https://design.hackclub.com/" target="_blank" rel="noopener">Hack Club design system</a>.</em></p>
+  <hc-footer-column heading="Orbit">
+    <a href="/">Home</a>
+    <a href="/leaderboard">Leaderboard</a>
+    <a href="/health">Status</a>
+    ${signedIn ? '<a href="/dashboard">Open dashboard</a>' : '<a href="/login">Sign in with Hack Club</a>'}
+  </hc-footer-column>
+  <hc-footer-column heading="Hack Club">
+    <a href="https://hackclub.com" target="_blank" rel="noopener">hackclub.com</a>
+    <a href="https://design.hackclub.com/" target="_blank" rel="noopener">Design system</a>
+    <a href="https://hugs.gideon.zip/" target="_blank" rel="noopener">hugs.gideon.zip</a>
+    <a href="https://github.com/JacobNavaratne/asteria" target="_blank" rel="noopener">Source</a>
+  </hc-footer-column>
+  <hc-footer-column heading="Credits">
+    <a href="https://hugs.gideon.zip/" target="_blank" rel="noopener">Design seed by Gideon</a>
     <a href="https://design.hackclub.com/" target="_blank" rel="noopener">Hack Club design system</a>
-    <a href="https://hackclub.com" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:6px">
-      <img src="/assets/hackclub-flag.svg" alt="" width="46" height="16" style="height:16px;width:auto"> for teens, by teens
-    </a>
-  </footer>`;
+    <a href="https://github.com/heygideon/hugs-bot" target="_blank" rel="noopener">heygideon/hugs-bot</a>
+  </hc-footer-column>
+</hc-footer>`;
 }
 
 const PUBLIC_SCRIPT = `
@@ -181,7 +191,7 @@ function renderStats(data){
     ['People', num.format(t.people || 0)],
     ['Public channels', num.format(t.channels || 0)],
   ].map(function (row) {
-    return '<div class="stat-card"><div class="k">' + row[0] + '</div><div class="v">' + row[1] + '</div></div>';
+    return '<hc-card variant="raised" class="stat-card"><div class="stat-k">' + row[0] + '</div><div class="stat-v">' + row[1] + '</div></hc-card>';
   }).join('');
 }
 function renderChannels(data){
@@ -191,12 +201,12 @@ function renderChannels(data){
   ch.innerHTML = channels.length
     ? channels.map(function (c) {
         if (c.private) {
-          return '<div class="row"><span class="k">#' + esc(c.name) + '</span><span class="v private">Private channel · stats hidden</span></div>';
+          return '<div class="channel-row"><span class="cr-name">#' + esc(c.name) + '</span><span class="cr-stat cr-private">Private channel · stats hidden</span></div>';
         }
-        return '<div class="row"><span class="k">#' + esc(c.name) + '</span><span class="v">' +
+        return '<div class="channel-row"><span class="cr-name">#' + esc(c.name) + '</span><span class="cr-stat">' +
           num.format(c.huddles || 0) + ' huddles · ' + esc(hours(c.seconds)) + 'h · ' + num.format(c.people || 0) + ' people</span></div>';
       }).join('')
-    : '<div class="row"><span class="k">No tracked channels yet.</span><span class="v"></span></div>';
+    : '<div class="channel-row"><span class="cr-name">No tracked channels yet.</span><span class="cr-stat"></span></div>';
 }
 function renderLeaderboard(data){
   const list = $('public-leaderboard');
@@ -274,7 +284,7 @@ loadPublic(1);
 
 function publicShell({ title, description, active, signedIn, body, scripts = '' }) {
   return `<!doctype html>
-<html lang="en" data-view="${active}">
+<html lang="en" data-view="${active}" data-theme="gruvbox">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -282,12 +292,15 @@ function publicShell({ title, description, active, signedIn, body, scripts = '' 
 <meta name="description" content="${escapeHtml(description)}">
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/hackclub.css">
+<script type="module" src="/assets/hackclub.js"></script>
 ${THEME_BOOT}
 <style>${FONT_FACES}${TOKENS}${BASE}${PUBLIC_STYLES}</style>
 </head>
 <body class="public-body">
 ${publicHeader(active, signedIn)}
-<main class="public-wrap">${body}${publicFooter(signedIn)}</main>
+<main id="main" class="public-wrap">${body}</main>
+${publicFooter(signedIn)}
 ${scripts ? `<script>${scripts}</script>` : ''}
 </body>
 </html>`;
@@ -297,54 +310,94 @@ export function renderLanding({ signedIn = false, notice = '' } = {}) {
   const noticeHtml = notice ? `<p class="notice" role="status">${escapeHtml(notice)}</p>` : '';
   return publicShell({
     title: 'orbit · huddles scored and remembered',
-    description:
-      'Orbit tracks huddles in Hack Club Slack, keeps the public leaderboard and shows your huddle year. No audio and no scraping.',
+    description: 'Orbit tracks huddles in Hack Club Slack, keeps the public leaderboard and shows your huddle year. No audio and no scraping.',
     active: 'home',
     signedIn,
     body: `
-  <section class="hero">
-    <div class="hero-copy">
-      ${noticeHtml}
-      <p class="kicker">Hack Club Slack huddles</p>
-      <h1>orbit</h1>
-      <p class="subtitle">Huddles in the Hack Club Slack, <em>scored</em> and remembered.</p>
-      <div class="pill-row">
-        <span class="hc-pill"><b>No audio</b> stored</span>
-        <span class="hc-pill"><b>No message</b> content kept</span>
-        <span class="hc-pill"><b>Public</b> leaderboard</span>
+  ${noticeHtml}
+  <section class="hc-hero">
+    <hc-grid-paper size="32" class="hero-paper">
+      <div class="hero-inner">
+        <div class="hero-copy">
+          <hc-kicker>Hack Club Slack huddles</hc-kicker>
+          <hc-heading level="1" size="display">huddles, <hc-gradient-text variant="rainbow">scored</hc-gradient-text> &amp; remembered.</hc-heading>
+          <p class="hc-lead">Huddles in the Hack Club Slack, <em>scored</em> and remembered. Orbit tracks every huddle, draws a target, keeps the leaderboard and gives you a page for your huddle year.</p>
+          <div class="hero-actions">
+            ${signedIn ? '<hc-button size="lg" arrow href="/dashboard">Open your dashboard</hc-button>' : '<hc-button size="lg" arrow variant="red" href="/login">Sign in with Hack Club</hc-button>'}
+            <hc-button size="lg" variant="secondary" href="/leaderboard">See the leaderboard</hc-button>
+          </div>
+          <div class="hero-badges">
+            <hc-badge variant="green">No audio stored</hc-badge>
+            <hc-badge variant="blue">No message text kept</hc-badge>
+            <hc-badge variant="yellow">Public leaderboard</hc-badge>
+          </div>
+        </div>
+        <div class="hero-art" aria-hidden="true">
+          <hc-sticker src="/assets/neocat-heart.png" alt="" rotate="-7"></hc-sticker>
+          <hc-sticker src="/assets/neocat-pat.png" alt="" rotate="9"></hc-sticker>
+          <img class="hero-flag" src="/assets/hackclub-flag.svg" alt="Hack Club">
+        </div>
       </div>
-      <div class="hero-actions">
-        ${signedIn ? '<a class="btn" href="/dashboard">Open your dashboard</a>' : '<a class="btn" href="/login">Sign in with Hack Club</a>'}
-        <a class="btn ghost" href="/leaderboard">See the leaderboard ${ICON_ARROW}</a>
-      </div>
-    </div>
-    <div class="hero-art">
-      <img src="/assets/neocat-heart.png" alt="" width="210" height="210">
-    </div>
+    </hc-grid-paper>
   </section>
 
-  <section aria-label="Public stats">
+  <section class="landing-section" aria-label="Public stats">
+    <div class="section-intro"><hc-kicker>Live from Slack</hc-kicker><hc-heading level="2" size="heading">The board right now</hc-heading></div>
     <div class="stats-grid" id="public-stats">
-      <div class="stat-card"><div class="k">Loading</div><div class="v">…</div></div>
+      <hc-card variant="raised" class="stat-card"><div class="stat-k">Loading</div><div class="stat-v">...</div></hc-card>
     </div>
   </section>
 
-  <section class="public-section">
-    <div class="public-section-head">
-      <h2>What Orbit does</h2>
-      <p class="lede">Everything is measured from huddle metadata: who joined, when they left, and the shape of the thread. Message text is read only for a live target and never stored.</p>
-    </div>
-    <div class="cards-3">
-      <article class="hc-card"><span class="emoji">🎧</span><h3>Tracks huddles</h3><p>Scores proven time in huddles, awards points when they end, and gives every huddle its own page.</p></article>
-      <article class="hc-card"><span class="emoji">🎯</span><h3>Draws a target</h3><p>A random target is picked when a huddle starts: longest message, longest stretch, fastest typer and more.</p></article>
-      <article class="hc-card"><span class="emoji">📊</span><h3>Keeps the board</h3><p>A public leaderboard of every tracked channel. Private channels keep their names and hide their stats.</p></article>
+  <section class="landing-section">
+    <div class="section-intro"><hc-kicker>How Orbit works</hc-kicker><hc-heading level="2" size="heading">Built for <hc-gradient-text>huddles</hc-gradient-text></hc-heading></div>
+    <div class="hc-feature-grid">
+      <hc-card variant="outline" interactive>
+        <img class="feature-art" src="/assets/neocat-heart.png" alt="">
+        <h3 class="card-title">Tracks huddles</h3>
+        <p class="card-text">Scores proven time in every huddle, awards points when it ends, and gives every huddle its own page.</p>
+        <div class="feature-tag"><hc-badge variant="green">live</hc-badge></div>
+      </hc-card>
+      <hc-card variant="outline" interactive>
+        <img class="feature-art" src="/assets/neocat-pat.png" alt="">
+        <h3 class="card-title">Draws a target</h3>
+        <p class="card-text">A random target is picked when a huddle starts: longest message, longest stretch, fastest typer and more.</p>
+        <div class="feature-tag"><hc-badge variant="yellow">every huddle</hc-badge></div>
+      </hc-card>
+      <hc-card variant="outline" interactive>
+        <img class="feature-art" src="/assets/hackclub-flag.svg" alt="">
+        <h3 class="card-title">Keeps the board</h3>
+        <p class="card-text">A public leaderboard covering every tracked channel. Private channels keep their names and hide their stats.</p>
+        <div class="feature-tag"><hc-badge variant="blue">public</hc-badge></div>
+      </hc-card>
     </div>
   </section>
 
-  <section class="public-section">
-    <div class="public-section-head">
-      <h2>Try it in Slack</h2>
+  <section class="landing-section">
+    <div class="hc-split">
+      <div>
+        <hc-kicker>A little chaos, scored</hc-kicker>
+        <hc-heading level="2" size="heading">One random target per huddle</hc-heading>
+        <p>When a huddle starts, Orbit draws one target from the pool. Whoever hits it when the huddle ends takes the bonus points.</p>
+        <ul class="target-list">
+          <li>Longest message and shortest message</li>
+          <li>Longest time in the huddle, and longest time in one go</li>
+          <li>No messages sent in the thread</li>
+          <li>Most reactions and most reacted message</li>
+          <li>Fastest typer</li>
+        </ul>
+      </div>
+      <hc-card variant="raised" class="target-card">
+        <p class="tc-big">Target:<br><hc-gradient-text variant="brand">longest stretch</hc-gradient-text></p>
+        <p class="tc-sub">One unbroken stretch, no leaving and coming back.</p>
+        <div class="tc-row"><span>Huddle</span><b>#lounge · 42m</b></div>
+        <div class="tc-row"><span>Winner</span><b>+15 pts</b></div>
+        <div class="tc-row"><span>Next target</span><b>fastest typer</b></div>
+      </hc-card>
     </div>
+  </section>
+
+  <section class="landing-section">
+    <hc-callout class="inline-callout" tone="tip" icon="badge-check" heading="Try it in Slack">DM Orbit <strong>dashboard</strong> for a sign in link, or mention it in a huddle thread for live stats.</hc-callout>
     <div class="cmd-grid">
       <div class="cmd">
         <p class="cmd-label">see a huddle's stats</p>
@@ -368,36 +421,39 @@ export function renderPublicLeaderboard({ signedIn = false, notice = '' } = {}) 
   const noticeHtml = notice ? `<p class="notice" role="status">${escapeHtml(notice)}</p>` : '';
   return publicShell({
     title: 'leaderboard · orbit',
-    description:
-      'Public huddle leaderboard for Orbit. Every tracked channel counts; private channel stats stay hidden.',
+    description: 'Public huddle leaderboard for Orbit. Every tracked channel counts; private channel stats stay hidden.',
     active: 'leaderboard',
     signedIn,
     body: `
   ${noticeHtml}
-  <div class="public-section-head">
+  <div class="leaderboard-head">
     <div>
-      <p class="kicker">Public board</p>
-      <h1>leaderboard</h1>
-      <p class="lede" style="margin-top:10px">One point a minute for proven time, plus bonuses for starting, ranking and completing the huddle target. Ten people per page.</p>
+      <hc-kicker>Public board</hc-kicker>
+      <hc-heading level="1" size="title">leaderboard</hc-heading>
+      <p class="lede">One point a minute for proven time, plus bonuses for starting, ranking and completing the huddle target. Ten people per page.</p>
     </div>
+    <hc-button variant="secondary" size="sm" href="/">Back home</hc-button>
   </div>
   <div class="stats-grid" id="public-stats">
-    <div class="stat-card"><div class="k">Loading</div><div class="v">…</div></div>
+    <hc-card variant="raised" class="stat-card"><div class="stat-k">Loading</div><div class="stat-v">...</div></hc-card>
   </div>
-  <section class="public-section" aria-live="polite">
-    <div class="public-section-head"><h2>People</h2><span class="pager-info" id="lb-page">Loading…</span></div>
-    <div class="lb" id="public-leaderboard"><p class="lb-empty">Loading the board…</p></div>
+  <section class="landing-section" aria-live="polite">
+    <div class="section-intro" style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap">
+      <div><hc-kicker>People</hc-kicker><hc-heading level="2" size="heading">The leaderboard</hc-heading></div>
+      <span class="pager-info" id="lb-page">Loading...</span>
+    </div>
+    <hc-card variant="raised" class="board-card"><div class="lb" id="public-leaderboard"><p class="lb-empty">Loading the board...</p></div></hc-card>
     <div class="pager">
       <div class="pager-info">Opted-out people, banned accounts and user bots are left off.</div>
       <div class="pager-btns">
-        <button class="btn ghost tiny" type="button" id="lb-prev">Previous</button>
-        <button class="btn ghost tiny" type="button" id="lb-next">Next</button>
+        <hc-button class="btn ghost tiny" id="lb-prev" variant="secondary" size="sm">Previous</hc-button>
+        <hc-button class="btn ghost tiny" id="lb-next" variant="secondary" size="sm">Next</hc-button>
       </div>
     </div>
   </section>
-  <section class="public-section">
-    <div class="public-section-head"><h2>Channels</h2><p class="lede">Public channels show all stats. Private channel names are visible, but their stats stay hidden.</p></div>
-    <div class="rows" id="public-channels"></div>
+  <section class="landing-section">
+    <div class="section-intro"><hc-kicker>Channels</hc-kicker><hc-heading level="2" size="heading">Where people huddle</hc-heading><p class="lede" style="color:var(--text-muted);margin-top:8px">Public channels show all stats. Private channel names are visible, but their stats stay hidden.</p></div>
+    <hc-card variant="raised" class="board-card"><div class="channel-rows" id="public-channels"></div></hc-card>
   </section>`,
     scripts: PUBLIC_SCRIPT,
   });
@@ -411,13 +467,8 @@ export function renderPublicProfile({ profile = {}, stats = {}, channels = [], s
     : `<span class="profile-avatar" style="display:grid;place-items:center;font-family:var(--font-heading);font-size:34px">${escapeHtml(initial)}</span>`;
   const subParts = [profile.pronouns, profile.realName].filter(Boolean).map(escapeHtml);
   const rows = channels.length
-    ? channels
-        .map(
-          (channel) =>
-            `<div class="row"><span class="k">#${escapeHtml(channel.name)}</span><span class="v">${Number(channel.huddles || 0)} huddles · ${Math.round((Number(channel.seconds) || 0) / 360) / 10}h · ${Number(channel.points || 0)} points</span></div>`,
-        )
-        .join('')
-    : '<div class="row"><span class="k">No public channel huddles yet.</span><span class="v"></span></div>';
+    ? channels.map((channel) => `<div class="channel-row"><span class="cr-name">#${escapeHtml(channel.name)}</span><span class="cr-stat">${Number(channel.huddles || 0)} huddles · ${Math.round((Number(channel.seconds) || 0) / 360) / 10}h · ${Number(channel.points || 0)} points</span></div>`).join('')
+    : '<div class="channel-row"><span class="cr-name">No public channel huddles yet.</span><span class="cr-stat"></span></div>';
   return publicShell({
     title: `${name} (@${profile.username}) · orbit`,
     description: `Huddle stats for ${name} on Orbit.`,
@@ -427,20 +478,20 @@ export function renderPublicProfile({ profile = {}, stats = {}, channels = [], s
   <div class="profile-head">
     ${avatar}
     <div>
-      <p class="kicker" style="margin:0 0 4px;font-family:var(--font-mono);font-size:13px;color:var(--accent)">@${escapeHtml(profile.username)}</p>
-      <h1>${escapeHtml(name)}</h1>
+      <hc-kicker>@${escapeHtml(profile.username)}</hc-kicker>
+      <hc-heading level="1" size="title">${escapeHtml(name)}</hc-heading>
       ${subParts.length ? `<p class="profile-sub">${subParts.join(' · ')}</p>` : ''}
     </div>
   </div>
   <div class="stats-grid">
-    <div class="stat-card"><div class="k">Points</div><div class="v">${Number(stats.points || 0).toLocaleString()}</div></div>
-    <div class="stat-card"><div class="k">Rank</div><div class="v">${stats.rank ? '#' + Number(stats.rank) : '-'}</div></div>
-    <div class="stat-card"><div class="k">Huddles</div><div class="v">${Number(stats.huddles || 0).toLocaleString()}</div></div>
-    <div class="stat-card"><div class="k">Hours in huddles</div><div class="v">${(Math.round(((Number(stats.seconds) || 0) / 3600) * 10) / 10).toLocaleString()}</div></div>
+    <hc-card variant="raised" class="stat-card"><div class="stat-k">Points</div><div class="stat-v">${Number(stats.points || 0).toLocaleString()}</div></hc-card>
+    <hc-card variant="raised" class="stat-card"><div class="stat-k">Rank</div><div class="stat-v">${stats.rank ? '#' + Number(stats.rank) : '-'}</div></hc-card>
+    <hc-card variant="raised" class="stat-card"><div class="stat-k">Huddles</div><div class="stat-v">${Number(stats.huddles || 0).toLocaleString()}</div></hc-card>
+    <hc-card variant="raised" class="stat-card"><div class="stat-k">Hours in huddles</div><div class="stat-v">${(Math.round(((Number(stats.seconds) || 0) / 3600) * 10) / 10).toLocaleString()}</div></hc-card>
   </div>
-  <section class="public-section">
-    <div class="public-section-head"><h2>Public channels</h2></div>
-    <div class="rows">${rows}</div>
+  <section class="landing-section">
+    <div class="section-intro"><hc-kicker>Public channels</hc-kicker><hc-heading level="2" size="heading">Where they huddle</hc-heading></div>
+    <hc-card variant="raised" class="board-card"><div class="channel-rows">${rows}</div></hc-card>
   </section>
   <p class="link-line"><a class="inline" href="/leaderboard">Back to the leaderboard ${ICON_ARROW}</a></p>`,
   });
@@ -1328,7 +1379,7 @@ function huddleRows(rows){
     const length = dur(h.durationSeconds) + (h.isLive ? ' live' : '');
     return '<tr>' +
       '<td data-label="When" class="nowrap"><a href="' + esc(h.url) + '">' + when(h.startedAt) + '</a></td>' +
-      '<td data-label="Channel" class="nowrap">' + esc(h.channelName || h.channelId) + '</td>' +
+      '<td data-label="Channel" class="nowrap">' + esc(h.channelName || 'Unknown channel') + '</td>' +
       '<td data-label="Length" class="num">' + length + '</td>' +
       '<td data-label="People" class="num">' + num.format(h.members) + '</td>' +
       '<td data-label="Points" class="num">' + (h.points ? num.format(h.points) : '&mdash;') + '</td>' +
@@ -1558,7 +1609,7 @@ async function initChannels(){
           '<label class="sw"><input type="checkbox" data-flag="' + flag + '" aria-label="' + esc((c.name || c.channelId) + ': ' + FLAG_HINTS[flag]) + '"' + (checked ? ' checked' : '') + '><i></i></label></div>';
       }).join('');
       return '<article class="channel-card" data-channel="' + esc(c.channelId) + '">' +
-        '<div class="cc-head"><div><div class="cc-name">#' + esc(c.name || c.channelId) + '</div><div class="cc-id">' + esc(c.channelId) + '</div></div><div>' + visTag + '</div></div>' +
+        '<div class="cc-head"><div><div class="cc-name">#' + esc(c.name || 'Unknown channel') + '</div></div><div>' + visTag + '</div></div>' +
         '<div class="cc-flags">' + flags + '</div>' +
         '<div class="cc-managers"><span class="cc-managers-label">Managers</span>' + (managers || '<span class="small muted">none yet</span>') +
           '<input class="input cc-add" placeholder="U0ABC123" data-add="' + esc(c.channelId) + '"></div>' +
@@ -1573,7 +1624,7 @@ async function initChannels(){
         ? '<div class="section-head"><h2>Not tracked yet</h2><span class="tag">' + available.length + '</span></div>' +
           '<div class="panel flush"><div class="table-wrap"><table><thead><tr><th>Channel</th><th></th></tr></thead><tbody>' +
           available.map(function (c) {
-            return '<tr><td data-label="Channel">#' + esc(c.name || c.channelId) + '</td><td data-label="" class="act"><button class="btn ghost tiny" data-track="' + esc(c.channelId) + '">Track</button></td></tr>';
+            return '<tr><td data-label="Channel">#' + esc(c.name || 'Unknown channel') + '</td><td data-label="" class="act"><button class="btn ghost tiny" data-track="' + esc(c.channelId) + '">Track</button></td></tr>';
           }).join('') + '</tbody></table></div></div>'
         : '';
     }
@@ -1684,7 +1735,7 @@ async function initUsers(){
     }).join('') || '<p class="small muted">No huddles recorded.</p>';
     const huddles = (u.recentHuddles || []).map(function (h) {
       const when = new Date((Number(h.startedAt) || 0) * 1000).toISOString().slice(0, 10);
-      return '<div class="ud-huddle"><span><a href="/admin/huddles/' + encodeURIComponent(h.callId) + '">' + esc(h.callId) + '</a> · #' + esc(h.channelName || h.channelId) + '</span><span class="muted">' + when + ' · ' + dur(h.seconds) + ' · ' + num.format(h.points || 0) + ' pts</span></div>';
+      return '<div class="ud-huddle"><span><a href="/admin/huddles/' + encodeURIComponent(h.callId) + '">' + esc(h.callId) + '</a> · #' + esc(h.channelName || 'Unknown channel') + '</span><span class="muted">' + when + ' · ' + dur(h.seconds) + ' · ' + num.format(h.points || 0) + ' pts</span></div>';
     }).join('') || '<p class="small muted">No recent huddles.</p>';
     const managed = (u.managedChannels || []).map(function (c) { return '#' + c.name; }).join(', ');
     const avatar = u.avatarUrl
@@ -1708,6 +1759,19 @@ async function initUsers(){
         '<div class="k">Last sign in</div><div class="v">' + esc(String(u.lastLoginAt || 'never').slice(0, 16)) + '</div>' +
         '<div class="k">Managed channels</div><div class="v">' + esc(managed || 'none') + '</div>' +
       '</div></div>' +
+      '<div class="ud-block"><h3>Points</h3>' +
+        '<p class="small muted" style="margin-bottom:8px">Add or correct points with a reason. Manual points count on the leaderboard.</p>' +
+        '<div class="ud-actions" style="align-items:end;margin-bottom:10px">' +
+          '<div class="field"><label for="ud-pts">Points</label><input class="input" id="ud-pts" type="number" step="1" value="5" style="width:110px"></div>' +
+          '<div class="field" style="flex:1;min-width:180px"><label for="ud-pts-reason">Reason</label><input class="input" id="ud-pts-reason" maxlength="200" placeholder="Why?"></div>' +
+          '<button class="btn tiny" type="button" id="ud-add-points">Add points</button><span class="saved" id="ud-points-status"></span>' +
+        '</div>' +
+        ((u.manualPoints || []).length
+          ? '<div class="ud-huddles">' + u.manualPoints.map(function (p) {
+              return '<div class="ud-huddle"><span>' + (p.points > 0 ? '+' : '') + num.format(p.points) + ' pts · ' + esc(p.reason || '') + '</span><span class="muted">' + esc(String(p.created_at || '').slice(0, 16)) + '</span></div>';
+            }).join('') + '</div>'
+          : '<p class="small muted">No manual points yet.</p>') +
+      '</div>' +
       '<div class="ud-block"><h3>Moderation</h3>' +
         '<div class="ud-actions" style="margin-bottom:8px">' +
           '<label class="small" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="ud-banned"' + (u.banned ? ' checked' : '') + '> Banned (cannot sign in, off the board)</label>' +
@@ -1754,6 +1818,19 @@ async function initUsers(){
     const profileBtn = $('ud-save-profile');
     if (profileBtn) profileBtn.onclick = function () {
       save({ username: $('ud-username').value.trim().toLowerCase().replace(/^@/, ''), profilePublic: Boolean($('ud-public').checked) }, 'ud-profile-status');
+    };
+    const pointsBtn = $('ud-add-points');
+    if (pointsBtn) pointsBtn.onclick = function () {
+      const statusEl = $('ud-points-status');
+      const points = Number($('ud-pts').value);
+      const reason = $('ud-pts-reason').value.trim();
+      if (!points || !reason) { if (statusEl) statusEl.textContent = 'Need points and a reason'; return; }
+      pointsBtn.disabled = true;
+      if (statusEl) statusEl.textContent = 'saving...';
+      api('/api/admin/points', { method: 'POST', body: JSON.stringify({ userId: u.id, points: points, reason: reason }) })
+        .then(function () { return openUser(u.id); })
+        .catch(function (error) { if (statusEl) statusEl.textContent = (error && error.message === 'sike') ? 'SIKE' : ((error && error.message) || 'failed'); })
+        .finally(function () { pointsBtn.disabled = false; });
     };
   }
   async function refreshList(){
@@ -1908,7 +1985,7 @@ async function initAdmin(){
             '<td data-label="Who" class="mono small">' + esc(row.userId || 'system') + '</td>' +
             '<td data-label="Action"><span class="tag">' + esc(row.action) + '</span></td>' +
             '<td data-label="Detail" class="activity-detail">' + esc(row.detail || '') + '</td>' +
-            '<td data-label="Channel" class="small muted">' + (row.channelName ? '#' + esc(row.channelName) : esc(row.channelId || '')) + '</td>' +
+            '<td data-label="Channel" class="small muted">' + (row.channelName ? '#' + esc(row.channelName) : '') + '</td>' +
           '</tr>';
         }).join('')
       : '<tr><td colspan="5" class="empty-cell">Nothing logged yet.</td></tr>';

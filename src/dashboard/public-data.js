@@ -96,7 +96,7 @@ export async function buildPublicData({ store, botChannels, cachet, page = 1, pa
     .map((channel) => {
       const id = channel.channel_id;
       const row = byId.get(id) || channel;
-      const name = row?.name || names[id] || channel.name || id;
+      const name = row?.name || names[id] || channel.name || 'Unknown channel';
       if (Number(row.is_private) !== 0) {
         // Name is public. Stats and people are not.
         return { name, private: true, huddles: null, seconds: null, people: null };

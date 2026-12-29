@@ -42,13 +42,13 @@ export function normalizeTheme(value) {
  * default while the page loads. Signed-in pages set data-theme from the
  * account setting and this only fills in the public pages.
  */
-export const THEME_BOOT = `<script>(function(){try{var r=document.documentElement;if(r.dataset.theme)return;var t=localStorage.getItem('orbit-theme');if(t==='catboy'){r.dataset.theme=t;}}catch(e){}})();</script>`;
+export const THEME_BOOT = `<script>(function(){try{var r=document.documentElement;var t=localStorage.getItem('orbit-theme');if(t==='catboy'&&(!r.dataset.theme||r.dataset.theme==='gruvbox')){r.dataset.theme=t;}}catch(e){}})();</script>`;
 
 export const TOKENS = `
 :root{
   color-scheme:dark;
-  --hc-red:#ec3750;--hc-orange:#fe8019;--hc-yellow:#fabd2f;--hc-green:#b8bb26;
-  --hc-cyan:#8ec07c;--hc-blue:#83a598;--hc-purple:#d3869b;--hc-gray:#928374;
+  --hc-red:#ec3750;--hc-orange:#ff8c37;--hc-yellow:#f1c40f;--hc-green:#33d6a6;
+  --hc-cyan:#5bc0de;--hc-blue:#338eda;--hc-purple:#a633d6;--hc-gray:#8492a6;
   --hc-ink:#1d2021;--hc-ink2:#282828;--hc-paper:#fbf1c7;--hc-cream:#ebdbb2;--hc-black:#141617;
   --hc-font-sans:'Phantom Sans',system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
   --hc-font-display:'Zarathustra','Iowan Old Style',Georgia,serif;
@@ -117,6 +117,17 @@ export const TOKENS = `
   background-image:radial-gradient(circle at 12% -10%,rgba(125,211,252,.15),transparent 42%),
     radial-gradient(circle at 88% 108%,rgba(255,122,200,.14),transparent 40%);
   background-attachment:fixed;
+}
+/* Hack Club's own dark-mode tokens are more specific than :root; pin the
+   Gruvbox semantic surface colours over them so HC components sit on the
+   Orbit palette instead of reverting to near-black neutral surfaces. */
+:root:not([data-theme='light']):not(.light){
+  --hc-background:#1d2021;--hc-foreground:#ebdbb2;--hc-surface:#282828;--hc-surface-hover:#3c3836;
+  --hc-border:rgba(235,219,178,.14);--hc-muted:#a89984;--hc-nav-bg:rgba(29,32,33,.86);--hc-red-text:#fb4934;
+}
+:root[data-theme='catboy']{
+  --hc-background:#080d1a;--hc-foreground:#eaf3ff;--hc-surface:#111a2e;--hc-surface-hover:#1c2942;
+  --hc-border:rgba(234,243,255,.14);--hc-muted:#9cb1d1;--hc-nav-bg:rgba(8,13,26,.86);--hc-red-text:#ff7ac8;
 }
 `;
 
