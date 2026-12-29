@@ -1814,6 +1814,32 @@ async function initMessages(){
   });
 }
 
+let maintenanceBound = false;
+function bindMaintenance(){
+  if (maintenanceBound) return;
+  maintenanceBound = true;
+  document.addEventListener('click', function (event) {
+    const button = event.target.closest('button[data-maint]');
+    if (!button) return;
+    const status = $('maint-status');
+    button.disabled = true;
+    if (status) { status.classList.remove('on'); status.textContent = 'working'; }
+    api('/api/admin/maintenance', { method: 'POST', body: JSON.stringify({ action: button.dataset.maint }) })
+      .then(function (res) {
+        if (!status) return;
+        status.textContent = res.action === 'snapshot'
+          ? (res.remote ? 'snapshot saved to Orchard' : 'snapshot saved locally')
+          : 'caches cleared';
+        status.classList.add('on');
+        setTimeout(function () { status.classList.remove('on'); }, 2400);
+      })
+      .catch(function (error) {
+        if (status) status.textContent = error && error.message === 'sike' ? '' : 'failed';
+      })
+      .finally(function () { button.disabled = false; });
+  });
+}
+
 let adminTabsBound = false;
 function bindAdminTabs(){
   if (adminTabsBound) return;
