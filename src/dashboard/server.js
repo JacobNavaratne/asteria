@@ -667,15 +667,9 @@ export function createDashboardServer({
     const isLive = huddle.status === 'active' && !huddle.ended_at;
     const durationSeconds = huddle.ended_at && huddle.started_at ? Math.max(0, huddle.ended_at - huddle.started_at) : 0;
     const storedChannelName = huddleStore.getHuddleChannel(huddle.channel_id || '')?.name || '';
-    const resolvedChannelNames = huddle.channel_id
-      ? await resolveChannelNames([huddle.channel_id])
-      : {};
+    const resolvedChannelNames = huddle.channel_id ? await resolveChannelNames([huddle.channel_id]) : {};
     const channelDisplayName =
-      flaronRecord?.name ||
-      resolvedChannelNames[huddle.channel_id] ||
-      huddle.channel_name ||
-      storedChannelName ||
-      '';
+      flaronRecord?.name || resolvedChannelNames[huddle.channel_id] || huddle.channel_name || storedChannelName || '';
 
     return {
       huddle,
@@ -1840,14 +1834,13 @@ export function createDashboardServer({
       );
 
       // A channel Orbit never stored a name for would otherwise appear in the
-      // story as raw id, which is the one detail that reads as unfinished.
-      const unnamed = [...new Set(data.huddles.filter((huddle) => huddle.channel_name === huddle.channel_id))];
-      if (unnamed.length && typeof botChannels.names === 'function') {
-        const names = await botChannels.names(unnamed.map((huddle) => huddle.channel_id)).catch(() => ({}));
-        for (const huddle of data.huddles) {
-          if (names[huddle.channel_id]) {
-            huddle.channel_name = names[huddle.channel_id];
-          }
+      // story as a raw id, which is the one detail that reads as unfinished.
+      const wrappedNames = await resolveChannelNames([
+        ...new Set(data.huddles.map((huddle) => huddle.channel_id).filter(Boolean)),
+      ]);
+      for (const huddle of data.huddles) {
+        if (huddle.channel_id) {
+          huddle.channel_name = wrappedNames[huddle.channel_id] || huddle.channel_name || 'Unknown channel';
         }
       }
 
@@ -1963,8 +1956,7 @@ export function createDashboardServer({
           ...triggerLog.map((row) => row.user_id).filter(Boolean),
           huddle.created_by || '',
         ]);
-        const profiles =
-          cachet && userIds.size ? await cachet.list([...userIds]).catch(() => ({})) : {};
+        const profiles = cachet && userIds.size ? await cachet.list([...userIds]).catch(() => ({})) : {};
         const profileName = (userId) => {
           const profile = profiles[userId] || {};
           const row = dashboardById.get(userId) || {};
@@ -1999,12 +1991,10 @@ export function createDashboardServer({
               ),
             };
           })
-          .sort(
-            (a, b) => b.points - a.points || b.seconds - a.seconds || String(a.name).localeCompare(String(b.name)),
-          );
+          .sort((a, b) => b.points - a.points || b.seconds - a.seconds || String(a.name).localeCompare(String(b.name)));
         const channelRow = store.getHuddleChannel(huddle.channel_id || '');
         const detailChannelNames = await resolveChannelNames([huddle.channel_id].filter(Boolean));
-        let channelName = huddle.channel_name || detailChannelNames[huddle.channel_id] || channelRow?.name || '';
+        const channelName = huddle.channel_name || detailChannelNames[huddle.channel_id] || channelRow?.name || '';
         const timeline = buildHuddleTimeline({
           huddle,
           attendance: attendanceRows,
@@ -2059,7 +2049,10 @@ export function createDashboardServer({
         return {
           ...huddle,
           channel_name:
-            resolvedNames[huddle.channel_id] || channelNames.get(huddle.channel_id) || huddle.channel_name || 'Unknown channel',
+            resolvedNames[huddle.channel_id] ||
+            channelNames.get(huddle.channel_id) ||
+            huddle.channel_name ||
+            'Unknown channel',
           members: members.length,
           points,
         };
@@ -2416,7 +2409,9 @@ export function createDashboardServer({
       if (auth_?.permissions.fakeAdmin) return sike(res);
       if (!requireCapability(res, auth_, 'manage_users')) return;
       const body = await readJsonBody(req, 8192);
-      const userId = String(body?.userId || '').trim().toUpperCase();
+      const userId = String(body?.userId || '')
+        .trim()
+        .toUpperCase();
       const points = Math.trunc(Number(body?.points));
       const reason = String(body?.reason || '').trim();
       if (!isSlackUserId(userId)) {

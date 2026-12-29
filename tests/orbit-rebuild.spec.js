@@ -650,7 +650,6 @@ describe('bot triggers and target choice in the tracker', () => {
   });
 });
 
-
 describe('manual points and admin huddle timeline', () => {
   it('lets an admin add manual points with a reason and counts them on the board', async () => {
     const harness = await createHarness({
@@ -665,8 +664,17 @@ describe('manual points and admin huddle timeline', () => {
       const fakeId = 'UFAKEADM1';
       harness.store.setFakeAdminIds([fakeId]);
       const fake = harness.cookieFor(fakeId);
-      assert.equal((await post(harness, '/api/admin/points', { userId: 'UUSER0001', points: 5, reason: 'helped test' }, fake)).status, 403);
-      const sike = await post(harness, '/api/admin/points', { userId: 'UUSER0001', points: 5, reason: 'helped test' }, fake);
+      assert.equal(
+        (await post(harness, '/api/admin/points', { userId: 'UUSER0001', points: 5, reason: 'helped test' }, fake))
+          .status,
+        403,
+      );
+      const sike = await post(
+        harness,
+        '/api/admin/points',
+        { userId: 'UUSER0001', points: 5, reason: 'helped test' },
+        fake,
+      );
       assert.equal((await sike.json()).sike, true);
 
       const missing = await post(harness, '/api/admin/points', { userId: 'UUSER0001', points: 5 }, owner);
@@ -712,7 +720,9 @@ describe('manual points and admin huddle timeline', () => {
         store.saveHuddleAwards(
           CALL,
           'C1',
-          new Map([['UUSER0001', { points: 12, reasons: [{ label: '10m in the call', kind: 'minutes', points: 10 }] }]]),
+          new Map([
+            ['UUSER0001', { points: 12, reasons: [{ label: '10m in the call', kind: 'minutes', points: 10 }] }],
+          ]),
         );
         store.recordTriggerLog({ userId: 'UUSER0001', action: 'huddle_join_observed', detail: CALL, channelId: 'C1' });
         store.recordTriggerLog({ userId: 'UUSER0001', action: 'huddle_track_again', detail: CALL, channelId: 'C1' });
@@ -744,7 +754,13 @@ describe('manual points and admin huddle timeline', () => {
       seedStore(store) {
         store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
         store.upsertHuddleChannel({ channelId: 'C1', name: 'lounge', ownerIds: ['UOWNER'], isPrivate: false });
-        store.upsertHuddle({ callId: 'R1', channelId: 'C1', startedAt: 1800000000, endedAt: 1800000100, status: 'ended' });
+        store.upsertHuddle({
+          callId: 'R1',
+          channelId: 'C1',
+          startedAt: 1800000000,
+          endedAt: 1800000100,
+          status: 'ended',
+        });
       },
     });
     try {

@@ -310,7 +310,8 @@ export function renderLanding({ signedIn = false, notice = '' } = {}) {
   const noticeHtml = notice ? `<p class="notice" role="status">${escapeHtml(notice)}</p>` : '';
   return publicShell({
     title: 'orbit · huddles scored and remembered',
-    description: 'Orbit tracks huddles in Hack Club Slack, keeps the public leaderboard and shows your huddle year. No audio and no scraping.',
+    description:
+      'Orbit tracks huddles in Hack Club Slack, keeps the public leaderboard and shows your huddle year. No audio and no scraping.',
     active: 'home',
     signedIn,
     body: `
@@ -421,7 +422,8 @@ export function renderPublicLeaderboard({ signedIn = false, notice = '' } = {}) 
   const noticeHtml = notice ? `<p class="notice" role="status">${escapeHtml(notice)}</p>` : '';
   return publicShell({
     title: 'leaderboard · orbit',
-    description: 'Public huddle leaderboard for Orbit. Every tracked channel counts; private channel stats stay hidden.',
+    description:
+      'Public huddle leaderboard for Orbit. Every tracked channel counts; private channel stats stay hidden.',
     active: 'leaderboard',
     signedIn,
     body: `
@@ -467,7 +469,12 @@ export function renderPublicProfile({ profile = {}, stats = {}, channels = [], s
     : `<span class="profile-avatar" style="display:grid;place-items:center;font-family:var(--font-heading);font-size:34px">${escapeHtml(initial)}</span>`;
   const subParts = [profile.pronouns, profile.realName].filter(Boolean).map(escapeHtml);
   const rows = channels.length
-    ? channels.map((channel) => `<div class="channel-row"><span class="cr-name">#${escapeHtml(channel.name)}</span><span class="cr-stat">${Number(channel.huddles || 0)} huddles · ${Math.round((Number(channel.seconds) || 0) / 360) / 10}h · ${Number(channel.points || 0)} points</span></div>`).join('')
+    ? channels
+        .map(
+          (channel) =>
+            `<div class="channel-row"><span class="cr-name">#${escapeHtml(channel.name)}</span><span class="cr-stat">${Number(channel.huddles || 0)} huddles · ${Math.round((Number(channel.seconds) || 0) / 360) / 10}h · ${Number(channel.points || 0)} points</span></div>`,
+        )
+        .join('')
     : '<div class="channel-row"><span class="cr-name">No public channel huddles yet.</span><span class="cr-stat"></span></div>';
   return publicShell({
     title: `${name} (@${profile.username}) · orbit`,

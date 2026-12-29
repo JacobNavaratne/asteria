@@ -4289,14 +4289,7 @@ export async function createStore(databasePath, options = {}) {
       persist();
     },
 
-    addManualPoints({
-      userId = '',
-      points = 0,
-      reason = '',
-      huddleId = '',
-      channelId = '',
-      awardedBy = '',
-    } = {}) {
+    addManualPoints({ userId = '', points = 0, reason = '', huddleId = '', channelId = '', awardedBy = '' } = {}) {
       const id = String(userId || '').trim();
       const delta = Math.trunc(Number(points) || 0);
       const why = String(reason || '').trim();

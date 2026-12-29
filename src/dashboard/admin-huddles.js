@@ -253,9 +253,8 @@ export function buildHuddleTimeline({ huddle, attendance = [], triggerLog = [], 
         kind: 'join',
         action: 'attendance_join',
         who: interval.user_id || '',
-        detail: '',
-        label: 'joined',
         detail: 'attendance interval',
+        label: 'joined',
       });
     }
     if (interval.left_at != null && Number(interval.left_at) > 0) {
@@ -441,14 +440,16 @@ export function renderAdminHuddleDetail({
             ? `<span class="ev-who"><b>${escapeHtml(whoName)}</b>${whoUsername ? `<em>${escapeHtml(whoUsername)}</em>` : ''}</span>`
             : '';
           const detail = event.detail ? `<span class="detail">${escapeHtml(event.detail)}</span>` : '';
-          const points = event.points !== null && event.points !== undefined
-            ? event.points
-            : event.whoPoints !== null && event.whoPoints !== undefined
-              ? event.whoPoints
-              : null;
-          const pointsLabel = points !== null
-            ? `<span class="ev-points${points < 0 ? ' negative' : ''}">${points > 0 ? '+' : ''}${points} pts</span>`
-            : '';
+          const points =
+            event.points !== null && event.points !== undefined
+              ? event.points
+              : event.whoPoints !== null && event.whoPoints !== undefined
+                ? event.whoPoints
+                : null;
+          const pointsLabel =
+            points !== null
+              ? `<span class="ev-points${points < 0 ? ' negative' : ''}">${points > 0 ? '+' : ''}${points} pts</span>`
+              : '';
           return `<li class="ev ${escapeHtml(event.kind)}">
   <div class="ev-main">
     ${avatar}
