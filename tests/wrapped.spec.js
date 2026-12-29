@@ -367,13 +367,17 @@ describe('wrapped page', () => {
     assert(html.includes('Freddie'), 'a huddle buddy is named');
     assert(html.includes('Eloise'), 'and the other one');
     assert(!html.includes('HuddleFM'), 'bots are not people you spent the year with');
-    assert(html.includes('2 people crossed paths'), 'the count is humans, not rows');
+    assert(html.includes('2 people shared a huddle'), 'the count is humans, not rows');
     assert(html.includes('class="start anim"'), 'the cover waits for a tap');
     assert(html.includes('id="wrapped-audio"'), 'the music bed is a real audio element');
     assert(html.includes('src="/assets/wrapped.mp3"'));
     assert(html.includes('data-id="months"'), 'the year strip is one of the slides');
     assert(html.includes('data-id="averages"'), 'and so are the averages');
     assert(html.includes('Music: Sumner'), 'the track is credited');
+    assert(html.includes('Space pause'), 'space pauses and the arrows move');
+    assert(!html.includes('P pause'), 'the old key legend is gone');
+    assert(html.includes('Start over'), 'the story is not a game');
+    assert(html.includes('aspect-ratio:9/16'), 'the frame keeps its shape on a short window');
     assert(html.includes('Save image'), 'the share slide offers a card');
     assert(html.includes('name="robots" content="noindex'), 'the story is not indexed');
     assert(html.includes('secret-lounge'), 'a channel with no stored name is asked for, not printed as an id');
