@@ -140,18 +140,21 @@ describe('public side', () => {
       assert.equal(res.status, 200);
       const text = await res.text();
       const data = JSON.parse(text);
-      assert.equal(data.totals.huddles, 1, 'only the public huddle is counted');
-      assert.equal(data.totals.people, 2, 'only people from public huddles');
-      assert.equal(data.totals.channels, 1, 'only the public channel is counted');
-      assert.equal(data.totals.seconds, 1800);
+      assert.equal(data.totals.huddles, 2, 'the public board covers every tracked channel');
+      assert.equal(data.totals.people, 3, 'aggregate people count covers tracked huddles');
+      assert.equal(data.totals.channels, 1, 'only the public channel is listed');
+      assert.equal(data.totals.seconds, 3600);
       assert.deepEqual(
         data.leaderboard.map((row) => [row.name, row.points]),
-        [['Name U1', 30]],
-        'opted-out people are dropped and private-channel points are excluded',
+        [
+          ['Name U3', 99],
+          ['Name U1', 30],
+        ],
+        'opted-out people and bots are dropped, while private-channel points still count',
       );
       assert.equal('userId' in data.leaderboard[0], false, 'no raw Slack ids in public rows');
       assert(!text.includes('secret-room'), 'private channel name never leaves the server');
-      assert(!text.includes('U3'), 'private-channel member does not appear');
+      assert(!text.includes('cpriv'), 'private channel id never leaves the server');
       assert.deepEqual(
         data.channels.map((channel) => channel.name),
         ['public-lounge'],

@@ -1,23 +1,25 @@
 /**
  * The public side of Orbit.
  *
- * Only public channels the bot is in contribute, and only people who have not
- * opted out of the leaderboard appear. Private channels, members, message
- * content, trigger logs and huddle pages never leave this module. No raw Slack
- * user ids are returned; display names and avatars are enough for a board.
+ * The leaderboard and aggregate totals cover every tracked channel the bot is
+ * in (the same board signed-in people see), subject to each person's opt-out.
+ * Private channel names, per-channel stats and huddle pages never leave this
+ * module: only public channels are listed in the channels section. No raw
+ * Slack user ids are returned; display names and avatars are enough for a board.
  */
 export async function buildPublicData({ store, botChannels, cachet }) {
   const channelIds = await Promise.resolve(botChannels?.list ? botChannels.list() : []).catch(() => []);
   const botSet = new Set(Array.isArray(channelIds) ? channelIds : []);
-  const tracked = store
-    .listTrackedHuddleChannels()
-    .filter((channel) => botSet.has(channel.channel_id) && Number(channel.is_private) === 0);
+  const trackedAll = store.listTrackedHuddleChannels().filter((channel) => botSet.has(channel.channel_id));
+  const tracked = trackedAll.filter((channel) => Number(channel.is_private) === 0);
   const publicIds = tracked.map((channel) => channel.channel_id);
   const publicSet = new Set(publicIds);
+  const scopeIds = trackedAll.map((channel) => channel.channel_id);
+  const scopeSet = new Set(scopeIds);
 
   const huddles = store
     .listHuddles()
-    .filter((huddle) => publicSet.has(huddle.channel_id) && huddle.status !== 'opted_out');
+    .filter((huddle) => scopeSet.has(huddle.channel_id) && huddle.status !== 'opted_out');
   const ended = huddles.filter((huddle) => huddle.status === 'ended');
   const durations = ended
     .map((huddle) => (Number(huddle.ended_at) || 0) - (Number(huddle.started_at) || 0))
@@ -46,7 +48,7 @@ export async function buildPublicData({ store, botChannels, cachet }) {
     }
   }
 
-  const rows = publicIds.length > 0 ? store.listHuddleLeaderboard(50, publicIds) : [];
+  const rows = scopeIds.length > 0 ? store.listHuddleLeaderboard(50, scopeIds) : [];
   const lookupIds = [...new Set([...rows.map((row) => row.user_id), ...people])];
   const profiles = cachet && lookupIds.length > 0 ? await cachet.list(lookupIds).catch(() => ({})) : {};
   const displayName = (userId) => {

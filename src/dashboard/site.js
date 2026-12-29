@@ -266,7 +266,7 @@ export function renderLanding({ signedIn = false, notice = '' } = {}) {
       <p class="link-line">${signedIn ? '<a class="inline" href="/dashboard">open your dashboard →</a>' : '<a class="inline" href="/login">Sign in with Slack →</a>'}</p>
       <section class="public-board" id="public-board" aria-live="polite">
         <h2>Live from the public channels</h2>
-        <p class="lede">Only public channels, only opted-in names, nothing private and never message content.</p>
+        <p class="lede">Every tracked channel counts toward the board. Private channel names and stats stay private, opted-out people are left off, and message content is never shown.</p>
         <div class="rows" id="public-stats"><div class="row"><span class="k">Loading…</span><span class="v"></span></div></div>
         <div class="lb" id="public-leaderboard"><p class="lb-empty">Loading the board…</p></div>
       </section>
