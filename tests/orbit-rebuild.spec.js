@@ -1,0 +1,651 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, it, mock } from 'node:test';
+import { resolvePermissions } from '../src/dashboard/permissions.js';
+import { createDashboardServer } from '../src/dashboard/server.js';
+import { createStore } from '../src/database/store.js';
+import { pickRandomTarget, TARGETS } from '../src/huddles/targets.js';
+import { createHuddleTracker } from '../src/huddles/tracker.js';
+
+let tempDirs = [];
+afterEach(() => {
+  for (const dir of tempDirs) fs.rmSync(dir, { recursive: true, force: true });
+  tempDirs = [];
+});
+
+async function createHarness(seed) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-rebuild-'));
+  tempDirs.push(dir);
+  const store = await createStore(path.join(dir, 'orbit.sqlite'), { ownerId: 'UOWNER' });
+  const cachet = {
+    list: async (ids) =>
+      Object.fromEntries(
+        (ids || []).map((id) => [
+          id,
+          {
+            displayName: id === 'UBOT' ? 'HuddleFM [bot]' : `Name ${id}`,
+            realName: `Real ${id}`,
+            pronouns: id === 'UOWNER' ? 'he/him' : '',
+            imageUrl: `https://cachet.test/${id}.png`,
+          },
+        ]),
+      ),
+    fetchProfile: async (id) => ({
+      slackUserId: id,
+      displayName: id === 'UBOT' ? 'HuddleFM [bot]' : `Name ${id}`,
+      realName: `Real ${id}`,
+      pronouns: '',
+      imageUrl: `https://cachet.test/${id}.png`,
+    }),
+    avatarUrl: (id) => `https://cachet.test/${id}/r`,
+    profileUrl: (id) => `https://cachet.test/${id}`,
+    clear() {},
+  };
+  const client = {
+    conversations: {
+      open: mock.fn(async ({ users }) => ({ channel: { id: `D${users}` } })),
+      join: mock.fn(async () => ({ ok: true })),
+      invite: mock.fn(async () => ({ ok: true })),
+      members: mock.fn(async () => ({ members: [] })),
+      info: mock.fn(async ({ channel }) => ({
+        channel: { id: channel, name: 'orbiting', num_members: 5, is_private: false },
+      })),
+    },
+    users: { info: mock.fn(async ({ user }) => ({ user: { id: user, name: user.toLowerCase() } })) },
+    auth: { test: mock.fn(async () => ({ user_id: 'UBOT', team_id: 'T1' })) },
+    chat: { postMessage: mock.fn(async () => ({ ts: '1.1' })) },
+  };
+  const botChannelIds = seed?.botChannelIds || ['Cpub'];
+  const server = createDashboardServer({
+    store,
+    client,
+    botChannels: {
+      list: async () => botChannelIds,
+      names: async () => ({}),
+      team: async () => 'T1',
+    },
+    cachet,
+    logger: { info() {}, warn() {}, error() {} },
+  });
+  await server.listen(0, '127.0.0.1');
+  const base = `http://127.0.0.1:${server.server.address().port}`;
+  if (seed?.seedStore) seed.seedStore(store);
+  return {
+    store,
+    client,
+    server,
+    base,
+    cookieFor(slackUserId) {
+      const token = server.auth.completeLogin({
+        slackUserId,
+        displayName: slackUserId,
+        permissions: resolvePermissions({ store, slackUserId }),
+      });
+      return `asteria_session=${token}`;
+    },
+    async stop() {
+      await server.close();
+      store.close();
+    },
+  };
+}
+
+const get = (harness, route, cookie) =>
+  fetch(`${harness.base}${route}`, { headers: cookie ? { cookie } : {}, redirect: 'manual' });
+const post = (harness, route, body, cookie) =>
+  fetch(`${harness.base}${route}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
+    body: JSON.stringify(body || {}),
+  });
+
+describe('settings, themes and public profiles', () => {
+  it('uses gruvbox first, catboy last, and persists the theme on the account', async () => {
+    const harness = await createHarness({
+      seedStore(store) {
+        store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
+      },
+    });
+    try {
+      const cookie = harness.cookieFor('UOWNER');
+      const page = await get(harness, '/settings', cookie);
+      assert.equal(page.status, 200);
+      const html = await page.text();
+      assert(html.includes('data-theme-choice="gruvbox"'));
+      assert(html.includes('data-theme-choice="catboy"'));
+      assert(
+        html.indexOf('data-theme-choice="gruvbox"') < html.indexOf('data-theme-choice="catboy"'),
+        'Catboy is last',
+      );
+      assert(html.includes('id="settings-username"'));
+      assert(html.includes('id="settings-profile-public"'));
+
+      const initial = await (await get(harness, '/api/me/settings', cookie)).json();
+      assert.equal(initial.theme, 'gruvbox');
+
+      const saved = await post(harness, '/api/me/settings', { theme: 'catboy' }, cookie);
+      assert.equal(saved.status, 200);
+      const themed = await (await get(harness, '/settings', cookie)).text();
+      assert.match(themed, /data-theme="catboy"/);
+      assert.equal((await post(harness, '/api/me/settings', { theme: 'light' }, cookie)).status, 400);
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  it('publishes a profile only when the user opts in and claims a username', async () => {
+    const harness = await createHarness({
+      seedStore(store) {
+        store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
+        store.upsertHuddleChannel({ channelId: 'Cpub', name: 'lounge', isPrivate: false, ownerIds: ['U1'] });
+        store.upsertHuddleChannel({ channelId: 'Cpriv', name: 'secret-plans', isPrivate: true, ownerIds: ['U2'] });
+        const now = 1800000000;
+        store.upsertHuddle({
+          callId: 'R1',
+          channelId: 'Cpub',
+          createdBy: 'U1',
+          startedAt: now - 3600,
+          endedAt: now - 1800,
+          status: 'ended',
+        });
+        store.upsertHuddle({
+          callId: 'R2',
+          channelId: 'Cpriv',
+          createdBy: 'U2',
+          startedAt: now - 3600,
+          endedAt: now - 1800,
+          status: 'ended',
+        });
+        store.upsertHuddleMember({ callId: 'R1', userId: 'U1', firstSeenAt: now - 3600, lastSeenAt: now - 1800 });
+        store.upsertHuddleMember({ callId: 'R2', userId: 'U1', firstSeenAt: now - 3600, lastSeenAt: now - 1800 });
+        store.awardHuddlePoints('U1', 42, 'Cpub');
+        store.awardHuddlePoints('U1', 9, 'Cpriv');
+      },
+    });
+    try {
+      const cookie = harness.cookieFor('U1');
+      const before = await get(harness, '/@u1name');
+      assert.equal(before.status, 404, 'no profile before opting in');
+
+      const saved = await post(harness, '/api/me/settings', { username: 'u1name', profilePublic: true }, cookie);
+      assert.equal(saved.status, 200);
+      const data = await saved.json();
+      assert.equal(data.username, 'u1name');
+      assert.equal(data.profilePublic, true);
+
+      const profile = await get(harness, '/@u1name');
+      assert.equal(profile.status, 200);
+      const html = await profile.text();
+      assert(html.includes('Name U1'));
+      assert(html.includes('lounge'));
+      assert(!html.includes('secret-plans'), 'private channels stay out of public profile breakdown');
+
+      const other = harness.cookieFor('U2');
+      const taken = await post(harness, '/api/me/settings', { username: 'u1name', profilePublic: false }, other);
+      assert.equal(taken.status, 409);
+
+      const bad = await post(harness, '/api/me/settings', { username: 'no spaces', profilePublic: true }, cookie);
+      assert.equal(bad.status, 400);
+
+      // Hiding it again makes the page vanish.
+      await post(harness, '/api/me/settings', { profilePublic: false }, cookie);
+      assert.equal((await get(harness, '/@u1name')).status, 404);
+    } finally {
+      await harness.stop();
+    }
+  });
+});
+
+describe('users admin, moderation and access', () => {
+  it('lists everyone with points via Cachet, and exposes detail stats', async () => {
+    const harness = await createHarness({
+      seedStore(store) {
+        store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
+        store.upsertHuddleChannel({ channelId: 'Cpub', name: 'lounge', isPrivate: false, ownerIds: ['UOWNER'] });
+        const now = 1800000000;
+        store.upsertHuddle({
+          callId: 'R1',
+          channelId: 'Cpub',
+          createdBy: 'U1',
+          startedAt: now - 3600,
+          endedAt: now - 1800,
+          status: 'ended',
+        });
+        store.upsertHuddleMember({ callId: 'R1', userId: 'U1', firstSeenAt: now - 3600, lastSeenAt: now - 1800 });
+        store.openHuddleAttendance('R1', 'U1', now - 3600);
+        store.closeHuddleAttendance('R1', 'U1', now - 1800);
+        store.awardHuddlePoints('U1', 30, 'Cpub');
+        store.awardHuddlePoints('U2', 12, 'Cpub');
+      },
+    });
+    try {
+      const owner = harness.cookieFor('UOWNER');
+      const res = await get(harness, '/api/admin/users', owner);
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      const u1 = data.users.find((u) => u.id === 'U1');
+      assert(u1, 'someone with points but no dashboard login is still listed');
+      assert.equal(u1.name, 'Name U1', 'Cachet supplies the profile');
+      assert.equal(u1.points, 30);
+      assert(data.users.some((u) => u.id === 'U2' && u.points === 12));
+      assert(data.counts.scored >= 2);
+
+      const detail = await (await get(harness, '/api/admin/users/U1', owner)).json();
+      assert.equal(detail.points, 30);
+      assert.equal(detail.huddleCount, 1);
+      assert.equal(detail.totalSeconds, 1800);
+      assert.equal(detail.name, 'Name U1');
+      assert.equal(detail.channels[0].channelName, 'lounge');
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  it('lets the owner ban and mark user bots, and those users cannot sign in or count', async () => {
+    const harness = await createHarness({
+      seedStore(store) {
+        store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
+        store.upsertHuddleChannel({ channelId: 'Cpub', name: 'lounge', isPrivate: false, ownerIds: ['UOWNER'] });
+        store.setLeaderboardTotals('UUSER0002', 20, 'Cpub');
+      },
+    });
+    try {
+      const owner = harness.cookieFor('UOWNER');
+      const ban = await post(harness, '/api/admin/users/UUSER0002', { banned: true }, owner);
+      assert.equal(ban.status, 200);
+      assert.equal((await ban.json()).user.banned, true);
+      assert.throws(() => harness.server.auth.issueMagicLink('UUSER0002', 'https://orbit.test'), /cannot sign in/i);
+
+      const user = harness.cookieFor('UUSER0003');
+      const bot = await post(harness, '/api/admin/users/UUSER0003', { isBot: true }, user);
+      assert.equal(bot.status, 403, 'a normal user cannot change flags');
+
+      const botRes = await post(harness, '/api/admin/users/UUSER0003', { isBot: true }, owner);
+      assert.equal(botRes.status, 200);
+      assert.equal((await botRes.json()).user.isBot, true);
+      assert.equal(harness.store.isDashboardUserBlocked('UUSER0003'), true);
+      const publicBoard = await (await get(harness, '/api/public')).json();
+      assert(!publicBoard.leaderboard.some((row) => row.name === 'Name UUSER0002'));
+      assert(!publicBoard.leaderboard.some((row) => row.name === 'Name UUSER0003'));
+
+      const cannotBanOwner = await post(harness, '/api/admin/users/UOWNER', { banned: true }, owner);
+      assert.equal(cannotBanOwner.status, 400);
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  it('lets the owner grant specific admin permissions without handing over everything', async () => {
+    const harness = await createHarness({
+      seedStore(store) {
+        store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
+      },
+    });
+    try {
+      const owner = harness.cookieFor('UOWNER');
+      const grant = await post(harness, '/api/admin/users/UHELPER1', { permissions: ['manage_targets'] }, owner);
+      assert.equal(grant.status, 200);
+      const helper = harness.cookieFor('UHELPER1');
+      assert.equal((await get(harness, '/admin', helper)).status, 200, 'granted users can open admin');
+      assert.equal((await get(harness, '/api/admin/targets', helper)).status, 200);
+      const targetSave = await post(
+        harness,
+        '/api/admin/targets',
+        { targetId: 'fastest-typer', enabled: false },
+        helper,
+      );
+      assert.equal(targetSave.status, 200, 'their permission covers targets');
+      const userWrite = await post(harness, '/api/admin/users/UBAN001', { banned: true }, helper);
+      assert.equal(userWrite.status, 403, 'but not user management');
+      const triggerWrite = await post(harness, '/api/admin/triggers', { name: 'x', triggerWords: ['x'] }, helper);
+      assert.equal(triggerWrite.status, 403);
+    } finally {
+      await harness.stop();
+    }
+  });
+});
+
+describe('targets, triggers, feedback and channel ban', () => {
+  it('lets the super admin switch targets off and picks a random enabled target', () => {
+    const picked = pickRandomTarget({ disabledTargetIds: ['first-in'], random: () => 0.99 });
+    assert.notEqual(picked.id, 'first-in');
+    assert(TARGETS.some((target) => target.id === 'no-messages'));
+    assert(TARGETS.some((target) => target.id === 'longest-time'));
+    assert(TARGETS.some((target) => target.id === 'most-reacted-message'));
+  });
+
+  it('stores target choices from the admin endpoint', async () => {
+    const harness = await createHarness({
+      seedStore(store) {
+        store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
+      },
+    });
+    try {
+      const owner = harness.cookieFor('UOWNER');
+      const list = await (await get(harness, '/api/admin/targets', owner)).json();
+      assert(
+        list.targets.every((target) => target.enabled),
+        'all targets start enabled',
+      );
+      const res = await post(
+        harness,
+        '/api/admin/targets',
+        { disabledTargetIds: ['first-in', 'shortest-message'] },
+        owner,
+      );
+      assert.equal(res.status, 200);
+      assert.deepEqual(harness.store.getDisabledTargetIds().sort(), ['first-in', 'shortest-message']);
+      const after = await (await get(harness, '/api/admin/targets', owner)).json();
+      assert.equal(after.targets.find((t) => t.id === 'first-in').enabled, false);
+      assert.equal(after.targets.find((t) => t.id === 'chattiest').enabled, true);
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  it('creates, lists and deletes configurable triggers', async () => {
+    const harness = await createHarness({
+      seedStore(store) {
+        store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
+      },
+    });
+    try {
+      const owner = harness.cookieFor('UOWNER');
+      const created = await post(
+        harness,
+        '/api/admin/triggers',
+        {
+          name: 'hello',
+          triggerWords: ['hi orbit'],
+          scope: 'threads',
+          matchMode: 'contains',
+          responseChoices: ['hey {{ user.slack }}', 'hello {{ user.slack }}'],
+          enabled: true,
+        },
+        owner,
+      );
+      assert.equal(created.status, 200);
+      const trigger = (await created.json()).trigger;
+      assert.equal(trigger.name, 'hello');
+      assert.deepEqual(trigger.trigger_words, ['hi orbit']);
+      assert.equal(trigger.scope, 'threads');
+      assert.equal((await get(harness, '/api/admin/triggers', owner)).status, 200);
+      harness.store.recordBotTriggerUse(trigger.id);
+      const listed = await (await get(harness, '/api/admin/triggers', owner)).json();
+      assert.equal(listed.triggers.find((t) => t.id === trigger.id).uses, 1, 'usage counts are tracked');
+
+      const deleted = await fetch(`${harness.base}/api/admin/triggers/${trigger.id}`, {
+        method: 'DELETE',
+        headers: { cookie: owner },
+      });
+      assert.equal(deleted.status, 200);
+      assert.equal((await (await get(harness, '/api/admin/triggers', owner)).json()).triggers.length, 0);
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  it('lets signed in people send feedback and the owner manage it', async () => {
+    const harness = await createHarness({
+      seedStore(store) {
+        store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
+      },
+    });
+    try {
+      const user = harness.cookieFor('UUSER001');
+      const owner = harness.cookieFor('UOWNER');
+      assert.equal((await post(harness, '/api/feedback', { body: 'hi' }, null)).status, 401);
+      const send = await post(harness, '/api/feedback', { body: 'the board is great', page: 'dashboard' }, user);
+      assert.equal(send.status, 200);
+      const mine = await (await get(harness, '/api/feedback', user)).json();
+      assert.equal(mine.feedback.length, 1);
+      assert.equal((await get(harness, '/api/admin/feedback', user)).status, 403);
+
+      const adminList = await (await get(harness, '/api/admin/feedback', owner)).json();
+      assert.equal(adminList.feedback.length, 1);
+      const id = adminList.feedback[0].id;
+      const resolved = await post(
+        harness,
+        `/api/admin/feedback/${id}`,
+        { status: 'resolved', adminReply: 'thanks' },
+        owner,
+      );
+      assert.equal(resolved.status, 200);
+      const resolvedBody = await resolved.json();
+      assert.equal(resolvedBody.feedback.status, 'resolved');
+      assert.equal(resolvedBody.feedback.admin_reply, 'thanks');
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  it('bans a channel from using the bot', async () => {
+    const harness = await createHarness({
+      seedStore(store) {
+        store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
+        store.upsertHuddleChannel({ channelId: 'Cpub', name: 'lounge', ownerIds: ['UOWNER'], isPrivate: false });
+      },
+    });
+    try {
+      const owner = harness.cookieFor('UOWNER');
+      const res = await post(harness, '/api/huddles/config', { channelId: 'Cpub', bot_banned: 1 }, owner);
+      assert.equal(res.status, 200);
+      const config = await (await get(harness, '/api/huddles/config', owner)).json();
+      assert.equal(config.channels[0].bot_banned, true);
+      assert.equal(harness.store.getHuddleChannel('Cpub').bot_banned, 1);
+    } finally {
+      await harness.stop();
+    }
+  });
+});
+
+describe('public board pagination and recaps removal', () => {
+  it('cuts the public leaderboard at ten per page and links public profiles', async () => {
+    const harness = await createHarness({
+      seedStore(store) {
+        store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
+        store.upsertHuddleChannel({ channelId: 'Cpub', name: 'lounge', isPrivate: false, ownerIds: ['UOWNER'] });
+        for (let i = 1; i <= 12; i += 1) {
+          const id = `U${String(i).padStart(8, '0')}`;
+          store.awardHuddlePoints(id, 100 - i, 'Cpub');
+        }
+        store.setDashboardUsername('U00000001', 'winner');
+        store.setDashboardProfilePublic('U00000001', true);
+      },
+    });
+    try {
+      const first = await (await get(harness, '/api/public?page=1&limit=10')).json();
+      assert.equal(first.leaderboard.length, 10);
+      assert.equal(first.pagination.totalPages, 2);
+      assert.equal(first.pagination.totalPeople, 12);
+      assert.equal(first.leaderboard[0].rank, 1);
+      assert.equal(first.leaderboard[0].points, 99);
+      assert.equal(first.leaderboard[0].profilePath, '/@winner');
+      assert.equal(first.leaderboard[1].profilePath, '');
+      const second = await (await get(harness, '/api/public?page=2&limit=10')).json();
+      assert.equal(second.leaderboard.length, 2);
+      assert.equal(second.leaderboard[0].rank, 11);
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  it('has no recaps routes or pages left', async () => {
+    const harness = await createHarness({
+      seedStore(store) {
+        store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
+        store.upsertHuddleChannel({ channelId: 'Cpub', name: 'lounge', isPrivate: false, ownerIds: ['UOWNER'] });
+      },
+    });
+    try {
+      const owner = harness.cookieFor('UOWNER');
+      assert.equal((await get(harness, '/recaps', owner)).status, 404);
+      assert.equal((await get(harness, '/lounge/recaps', owner)).status, 404);
+      assert.equal((await get(harness, '/api/recaps', owner)).status, 404);
+      const app = await (await get(harness, '/dashboard', owner)).text();
+      assert(!app.includes('>Recaps<'));
+    } finally {
+      await harness.stop();
+    }
+  });
+});
+
+describe('bot triggers and target choice in the tracker', () => {
+  function trackerHarness(store, client, botChannelIds = ['Cpub']) {
+    const handlers = {};
+    const app = {
+      event: (name, handler) => {
+        handlers[`event:${name}`] = handler;
+      },
+      message: (handler) => {
+        handlers.message = handler;
+      },
+      action: (id, handler) => {
+        handlers[`action:${id}`] = handler;
+      },
+      error: mock.fn(),
+    };
+    const tracker = createHuddleTracker({
+      app,
+      store,
+      client,
+      logger: { error: mock.fn(), info: mock.fn(), warn: mock.fn() },
+      ownerId: 'UOWNER',
+      botChannels: { list: mock.fn(async () => botChannelIds) },
+      baseUrl: 'https://orbit.test',
+    });
+    return { handlers, tracker };
+  }
+
+  it('fires a configurable trigger, replaces the user mention and counts uses', async () => {
+    const harness = await createHarness({
+      seedStore(store) {
+        store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
+        store.upsertHuddleChannel({
+          channelId: 'Cpub',
+          name: 'lounge',
+          ownerIds: ['UOWNER'],
+          isPrivate: false,
+          autoReplies: true,
+        });
+        store.saveBotTrigger({
+          name: 'hello',
+          triggerWords: ['hello orbit'],
+          scope: 'anywhere',
+          responseChoices: ['hi {{ user.slack }}!'],
+          enabled: true,
+        });
+      },
+    });
+    try {
+      const client = {
+        auth: { test: mock.fn(async () => ({ user_id: 'UBOT' })) },
+        users: { info: mock.fn(async ({ user }) => ({ user: { id: user, profile: { display_name: user } } })) },
+        chat: { postMessage: mock.fn(async () => ({ ts: '9.9' })), postEphemeral: mock.fn(async () => ({})) },
+        conversations: {
+          open: mock.fn(async () => ({ channel: { id: 'D1' } })),
+          replies: mock.fn(async () => ({ messages: [] })),
+        },
+      };
+      const { handlers, tracker } = trackerHarness(harness.store, client);
+      await handlers.message({
+        message: { channel: 'Cpub', user: 'U1', text: 'well hello orbit there', ts: '100.1' },
+      });
+      const posted = client.chat.postMessage.mock.calls.at(-1).arguments[0];
+      assert.equal(posted.channel, 'Cpub');
+      assert.equal(posted.text, 'hi <@U1>!');
+      assert.equal(harness.store.listBotTriggers()[0].uses, 1);
+      tracker.stop();
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  it('does not fire triggers in a channel that banned the bot', async () => {
+    const harness = await createHarness({
+      seedStore(store) {
+        store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
+        store.upsertHuddleChannel({
+          channelId: 'Cpub',
+          name: 'lounge',
+          ownerIds: ['UOWNER'],
+          isPrivate: false,
+          autoReplies: true,
+        });
+        store.setHuddleChannelFlag('Cpub', 'bot_banned', 1);
+        store.saveBotTrigger({
+          name: 'hello',
+          triggerWords: ['hello orbit'],
+          scope: 'anywhere',
+          responseChoices: ['nope'],
+          enabled: true,
+        });
+      },
+    });
+    try {
+      const client = {
+        auth: { test: mock.fn(async () => ({ user_id: 'UBOT' })) },
+        users: { info: mock.fn(async ({ user }) => ({ user: { id: user, profile: { display_name: user } } })) },
+        chat: { postMessage: mock.fn(async () => ({ ts: '9.9' })), postEphemeral: mock.fn(async () => ({})) },
+        conversations: {
+          open: mock.fn(async () => ({ channel: { id: 'D1' } })),
+          replies: mock.fn(async () => ({ messages: [] })),
+        },
+      };
+      const { handlers, tracker } = trackerHarness(harness.store, client);
+      await handlers.message({ message: { channel: 'Cpub', user: 'U1', text: 'hello orbit', ts: '100.1' } });
+      assert.equal(client.chat.postMessage.mock.callCount(), 0);
+      tracker.stop();
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  it('picks and stores a target when a huddle starts, respecting disabled targets', async () => {
+    const harness = await createHarness({
+      seedStore(store) {
+        store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
+        store.upsertHuddleChannel({ channelId: 'Cpub', name: 'lounge', ownerIds: ['UOWNER'], isPrivate: false });
+        const disabled = TARGETS.map((target) => target.id).filter((id) => id !== 'longest-message');
+        store.setDisabledTargetIds(disabled);
+      },
+    });
+    try {
+      const client = {
+        auth: { test: mock.fn(async () => ({ user_id: 'UBOT' })) },
+        users: { info: mock.fn(async ({ user }) => ({ user: { id: user, profile: { display_name: user } } })) },
+        chat: { postMessage: mock.fn(async () => ({ ts: '9.9' })) },
+        conversations: {
+          open: mock.fn(async () => ({ channel: { id: 'D1' } })),
+          replies: mock.fn(async () => ({ messages: [] })),
+        },
+      };
+      const { handlers, tracker } = trackerHarness(harness.store, client);
+      await handlers.message({
+        message: {
+          subtype: 'huddle_thread',
+          channel: 'Cpub',
+          ts: '172000.100000',
+          room: {
+            id: 'RTARGET1',
+            call_family: 'huddle',
+            created_by: 'UOWNER',
+            date_start: 172000,
+            date_end: 0,
+            thread_root_ts: '172000.000000',
+            channels: ['Cpub'],
+            participants: ['UOWNER'],
+            participant_history: ['UOWNER'],
+          },
+        },
+      });
+      const target = harness.store.getHuddleTarget('RTARGET1');
+      assert.equal(target.targetId, 'longest-message');
+      tracker.stop();
+    } finally {
+      await harness.stop();
+    }
+  });
+});

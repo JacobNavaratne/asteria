@@ -14,95 +14,111 @@ import {
 } from './ui.js';
 
 /**
- * Orbit's website: the public landing, the public leaderboard and the
- * signed-in app.
- *
- * The visual language lives in ui.js and is modelled on hugs.gideon.zip:
- * Crimson Pro + Platypi, paper noise, neutral greys, one rose accent and the
- * tall right-hand tab rail. The client script and endpoint contracts are the
- * same ones the bot and tracker maintain; this is a re-presentation.
+ * Orbit's public website and signed-in app, styled with the Hack Club design
+ * system (design.hackclub.com) in Gruvbox Dark.
  */
 
 const PUBLIC_STYLES = `
-.public-body{font-size:16px;line-height:1.5;font-weight:450;background:var(--bg-app);color:var(--text-default);font-variation-settings:'ROND' 50;overflow-x:hidden}
-.public-shell{display:flex;min-height:100vh}
-.public-main{flex:1;min-width:0;padding:2rem}
-.public-main>*{max-width:46rem;min-width:0}
-.public-side{display:none}
-.tabs{display:flex;gap:1.5rem}
-.tab{text-decoration:none;color:var(--muted);font-weight:500;white-space:nowrap;transition:color 180ms ease}
-.tab:hover{color:var(--text-default)}
-.tab.active{color:var(--accent);font-weight:650}
-.tabs-mobile{margin-bottom:1.75rem;padding-bottom:.65rem;border-bottom:1px solid var(--line);flex-wrap:wrap;font-size:1.4rem;line-height:1.2;letter-spacing:-.02em;gap:.15rem 1.15rem}
-.tabs-mobile .tab{display:inline-flex;align-items:center;min-height:2.75rem;padding:.35rem .1rem;position:relative;z-index:1}
-.public-foot{display:flex;flex-wrap:wrap;gap:.75rem 1.5rem;margin-top:2rem;font-size:1.1rem;color:var(--muted)}
-.public-foot a{color:var(--text-muted);text-decoration:none}
-.public-foot a:hover{color:var(--text-default);text-decoration:underline;text-underline-offset:2px}
-@media (min-width:1024px){
-  .public-main{padding:3rem}
-  .tabs-mobile,.foot-mobile{display:none}
-  .public-side{display:flex;flex-direction:column;width:17rem;flex:none;margin:3rem 3rem 3rem 0;padding-left:1.5rem;border-left:1px solid var(--line)}
-  .tabs-side{flex-direction:column;gap:.75rem;flex:1}
-  .tabs-side .tab{font-size:1.875rem;letter-spacing:-.02em;line-height:1.2;position:relative}
-  .tabs-side .tab.active::before{content:'';position:absolute;left:-1.56rem;top:.3rem;width:3px;height:1.5rem;border-radius:1px;background:var(--accent)}
-  .public-side .public-foot{flex-direction:column;gap:.5rem;margin-top:1.5rem;font-size:1.25rem}
-}
-.emoji{width:64px;height:64px;object-fit:contain;transform:rotate(6deg);animation:bob 1.4s ease-in-out infinite alternate}
-@keyframes bob{to{transform:rotate(6deg) translateY(-4px)}}
-@media (prefers-reduced-motion:reduce){.emoji{animation:none}}
-.home h1{margin:.5rem 0 0;font-size:clamp(2.5rem,6vw,3rem);line-height:1.05;font-weight:600;letter-spacing:-.025em}
-.home .subtitle{margin:1rem 0 0;font-size:1.5rem;color:var(--muted);line-height:1.35}
-.home .subtitle em{font-style:normal;color:var(--accent)}
-.notice{margin:0 0 1.25rem;padding:.75rem .9rem;border:1px solid var(--line);border-radius:.5rem;background:var(--panel);color:var(--text-default);font-size:.95rem}
-.commands{margin-top:2rem;border-top:1px solid var(--line);display:grid;grid-template-columns:1fr;column-gap:1rem}
-@media (min-width:1100px){.commands{grid-template-columns:1fr 1fr}}
-.command{padding:1rem 0 1.25rem;border-bottom:1px solid var(--line)}
-.command-label{margin:0;font-size:1.25rem;font-weight:600}
-.codebox{display:inline-flex;align-items:center;gap:.5rem;height:2.5rem;margin-top:.5rem;padding:0 .375rem 0 .75rem;border:1px solid var(--line);border-radius:.375rem;background:var(--panel);box-shadow:0 1px 2px rgb(0 0 0 / .04);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.95rem}
+.public-body{font-size:16px;line-height:1.5;font-weight:350;background:var(--bg-app);color:var(--text-default);overflow-x:hidden}
+.public-nav{position:sticky;top:0;z-index:40;display:flex;align-items:center;justify-content:space-between;gap:16px;
+  padding:14px clamp(16px,5vw,48px);background:rgba(29,32,33,.86);border-bottom:1px solid var(--border-default);
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.public-brand{display:inline-flex;align-items:center;gap:8px;color:var(--text-default);font-family:var(--font-heading);font-size:30px;line-height:1;text-decoration:none}
+.public-brand img{width:28px;height:28px;object-fit:contain}
+.public-nav-links{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.public-nav-links a{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:999px;color:var(--text-muted);font-weight:500;text-decoration:none}
+.public-nav-links a:hover{color:var(--text-default);background:var(--bg-hover)}
+.public-nav-links a.active{color:var(--text-default);background:var(--surface);box-shadow:var(--shadow-card)}
+.public-nav-links a.pill{background:var(--accent);color:var(--on-accent);font-weight:600;padding:0 18px}
+.public-nav-links a.pill:hover{background:var(--accent-hover);color:var(--on-accent)}
+.public-wrap{width:min(1080px,100%);margin:0 auto;padding:clamp(28px,5vw,56px) clamp(16px,5vw,32px) 64px}
+.hero{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,.65fr);gap:24px;align-items:center;margin-bottom:22px}
+.hero-copy .kicker{margin:0 0 10px;font-size:12px;font-weight:600;letter-spacing:.26em;text-transform:uppercase;color:var(--accent)}
+.hero h1{margin:0;font-family:var(--font-heading);font-size:clamp(64px,13vw,124px);line-height:.88;font-weight:400;letter-spacing:-.01em;color:var(--text-default)}
+.hero .subtitle{margin:18px 0 0;font-size:clamp(18px,2.4vw,24px);line-height:1.35;color:var(--muted);max-width:34ch}
+.hero .subtitle em{font-style:normal;color:var(--accent)}
+.hero-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:24px}
+.hero-art{display:grid;place-items:center;min-height:220px}
+.hero-art img{width:min(210px,44vw);height:auto;transform:rotate(5deg);filter:drop-shadow(0 14px 0 rgba(0,0,0,.28));animation:bob 1.5s ease-in-out infinite alternate}
+@keyframes bob{to{transform:rotate(5deg) translateY(-6px)}}
+@media (prefers-reduced-motion:reduce){.hero-art img{animation:none}}
+.notice{margin:0 0 16px;padding:12px 16px;border:1px solid var(--border-default);border-radius:14px;background:var(--surface);color:var(--text-default);font-size:14px}
+.pill-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.hc-pill{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 12px;border-radius:999px;background:var(--surface);border:1px solid var(--border-default);font-size:12.5px;color:var(--muted)}
+.hc-pill b{color:var(--text-default);font-weight:600}
+.stats-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:18px 0 26px}
+.stat-card{background:var(--surface);border-radius:16px;box-shadow:var(--shadow-card);padding:16px 18px}
+.stat-card .k{font-size:12px;color:var(--muted);font-weight:500}
+.stat-card .v{margin-top:8px;font-family:var(--font-heading);font-size:34px;line-height:1;font-variant-numeric:tabular-nums}
+.public-section{margin-top:30px}
+.public-section-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap}
+.public-section-head h1{margin:0;font-family:var(--font-heading);font-size:clamp(48px,9vw,84px);line-height:.9;font-weight:400}
+.public-section-head h2{margin:0;font-family:var(--font-heading);font-size:30px;font-weight:400;line-height:1}
+.public-section-head .lede{margin:0;color:var(--muted);font-size:14px;max-width:56ch}
+.cards-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.hc-card{background:var(--surface);border-radius:16px;box-shadow:var(--shadow-card);padding:18px}
+.hc-card h3{margin:0 0 6px;font-family:var(--font-heading);font-size:24px;font-weight:400}
+.hc-card p{margin:0;color:var(--muted);font-size:14px;line-height:1.5}
+.hc-card .emoji{font-size:24px;display:block;margin-bottom:8px}
+.steps{margin:14px 0 0;padding:0;list-style:none;display:grid;gap:8px}
+.steps li{display:flex;gap:10px;align-items:baseline;color:var(--muted);font-size:14px}
+.steps b{color:var(--accent);font-family:var(--font-mono);font-size:12px}
+.cmd-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}
+.cmd{background:var(--surface);border-radius:16px;box-shadow:var(--shadow-card);padding:16px 18px}
+.cmd-label{margin:0 0 8px;font-weight:600;font-size:14px}
+.codebox{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:0 8px 0 12px;border:1px solid var(--border-default);border-radius:999px;background:var(--bg-app);font-family:var(--font-mono);font-size:13px}
 .codebox .accent{color:var(--accent)}
-.copy-btn{display:grid;place-items:center;width:1.75rem;height:1.75rem;border:0;border-radius:4px;background:transparent;color:var(--muted);cursor:pointer}
-.copy-btn:hover{background:var(--line);color:var(--text-default)}
+.copy-btn{display:grid;place-items:center;width:28px;height:28px;border:0;border-radius:50%;background:transparent;color:var(--muted);cursor:pointer}
+.copy-btn:hover{background:var(--bg-hover);color:var(--text-default)}
 .copy-btn.copied{color:var(--accent)}
-.copy-btn.copy-failed{color:var(--muted);opacity:.6}
 .copy-btn svg{width:15px;height:15px}
-.link-line{margin:1.5rem 0 0;font-size:1.25rem;color:var(--muted);line-height:1.4}
+.link-line{margin:14px 0 0;font-size:16px;color:var(--muted)}
 .link-line a.inline{color:var(--accent);font-weight:600;text-decoration:none}
 .link-line a.inline:hover{color:var(--accent-hover);text-decoration:underline;text-underline-offset:2px}
-.public-board{margin-top:2.25rem;border-top:1px solid var(--line);padding-top:1.25rem}
-.public-board h2{margin:0;font-size:1.3rem;font-weight:600;letter-spacing:-.015em}
-.public-board .lede{margin:.35rem 0 0;color:var(--muted);font-size:1rem;line-height:1.5}
-.rows{margin-top:1.25rem;border-top:1px solid var(--line)}
-.row{display:flex;justify-content:space-between;align-items:baseline;gap:1.5rem;padding:.8rem 0;border-bottom:1px solid var(--line);font-size:1.125rem}
-.row .k{color:var(--muted);flex:0 0 auto}
-.row .v{font-weight:600;text-align:right;font-variant-numeric:tabular-nums;min-width:0;overflow-wrap:anywhere;word-break:break-word}
-.lb{margin-top:1.25rem;border-top:1px solid var(--line)}
-.lb-row{display:grid;grid-template-columns:1.5rem 2.3rem minmax(0,1fr) auto;align-items:center;gap:.75rem;padding:.75rem 0;border-bottom:1px solid var(--line)}
-.lb-rank{color:var(--muted);font-weight:600;font-variant-numeric:tabular-nums;font-size:.95rem}
+.rows{margin-top:12px;border-top:1px solid var(--border-default)}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding:11px 0;border-bottom:1px solid var(--border-default);font-size:15px}
+.row .k{color:var(--text-default);font-weight:500;flex:0 0 auto}
+.row .v{font-weight:500;text-align:right;color:var(--muted);min-width:0;overflow-wrap:anywhere}
+.row .v.private{font-style:italic}
+.lb{margin-top:12px;border-top:1px solid var(--border-default)}
+.lb-row{display:grid;grid-template-columns:2rem 2.5rem minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px 2px;border-bottom:1px solid var(--border-default);color:var(--text-default);text-decoration:none}
+a.lb-row:hover{background:var(--surface);border-radius:12px;text-decoration:none}
+.lb-rank{color:var(--muted);font-family:var(--font-mono);font-weight:600;font-size:13px}
 .lb-rank.top{color:var(--accent)}
-.lb-avatar-wrap{position:relative;width:2.3rem;height:2.3rem;display:grid;place-items:center;overflow:hidden;border-radius:50%;border:1px solid var(--line);background:var(--panel)}
-.lb-initial{color:var(--muted);font-size:.85rem;font-weight:650}
+.lb-avatar-wrap{position:relative;width:2.5rem;height:2.5rem;display:grid;place-items:center;overflow:hidden;border-radius:50%;border:1px solid var(--border-default);background:var(--surface)}
+.lb-initial{color:var(--muted);font-size:13px;font-weight:600}
 .lb-avatar{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .lb-avatar.broken{display:none}
 .lb-person{display:flex;flex-direction:column;min-width:0}
-.lb-name{font-size:1.05rem;font-weight:600;overflow-wrap:anywhere}
-.lb-sub{color:var(--muted);font-size:.9rem}
-.lb-total{display:flex;flex-direction:column;align-items:flex-end;font-weight:650;font-variant-numeric:tabular-nums}
-.lb-total-label{color:var(--muted);font-size:.78rem;font-weight:450}
-.lb-empty{padding:.85rem 0;border-bottom:1px solid var(--line);color:var(--muted);font-size:1rem;font-style:italic}
-.public-page h1{margin:.5rem 0 0;font-size:clamp(2.5rem,6vw,3rem);line-height:1.05;font-weight:600;letter-spacing:-.025em}
-.public-page .lede{margin:1rem 0 0;color:var(--muted);font-size:1.25rem;line-height:1.4}
-.public-channels{margin-top:1.75rem}
-.public-channels h2{margin:0;font-size:1.2rem;font-weight:600}
-@media (max-width:640px){
-  .public-main{padding:1.25rem}
-  .tabs-mobile{margin-bottom:1.25rem;padding-bottom:.5rem;font-size:1.25rem;gap:.1rem 1rem}
-  .tabs-mobile .tab{min-height:2.6rem}
-  .row{font-size:1rem;gap:1rem}
-  .lb-row{grid-template-columns:1.25rem 2.1rem minmax(0,1fr) auto;gap:.6rem}
-  .lb-avatar-wrap{width:2.1rem;height:2.1rem}
-  .lb-name{font-size:1rem}
-  .public-foot{font-size:1rem;gap:.5rem 1rem}
-  .link-line{font-size:1.15rem}
+.lb-name{font-size:16px;font-weight:600;overflow-wrap:anywhere}
+.lb-sub{color:var(--muted);font-size:12.5px}
+.lb-total{display:flex;flex-direction:column;align-items:flex-end;font-weight:600;font-variant-numeric:tabular-nums}
+.lb-total-label{color:var(--muted);font-size:11px;font-weight:400}
+.lb-empty{padding:16px 0;border-bottom:1px solid var(--border-default);color:var(--muted);font-size:15px}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;flex-wrap:wrap}
+.pager-info{font-size:13px;color:var(--muted)}
+.pager-btns{display:flex;gap:8px}
+.profile-head{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-bottom:18px}
+.profile-avatar{width:92px;height:92px;border-radius:50%;border:2px solid var(--border-default);object-fit:cover;background:var(--surface)}
+.profile-head h1{margin:0;font-family:var(--font-heading);font-size:56px;line-height:.95;font-weight:400}
+.profile-sub{color:var(--muted);font-size:15px;margin-top:4px}
+.public-foot{display:flex;flex-wrap:wrap;gap:10px 18px;margin-top:36px;padding-top:18px;border-top:1px solid var(--border-default);font-size:13px;color:var(--muted)}
+.public-foot a{color:var(--muted);text-decoration:none}
+.public-foot a:hover{color:var(--text-default);text-decoration:underline;text-underline-offset:2px}
+@media (max-width:820px){
+  .hero{grid-template-columns:1fr;gap:8px}
+  .hero-art{min-height:0;justify-items:start}
+  .hero-art img{width:120px}
+  .stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cards-3,.cmd-grid{grid-template-columns:1fr}
+}
+@media (max-width:560px){
+  .public-nav{padding:10px 14px}
+  .public-brand{font-size:24px}
+  .public-nav-links a{padding:0 10px;font-size:13px}
+  .lb-row{grid-template-columns:1.5rem 2.2rem minmax(0,1fr) auto;gap:9px}
+  .lb-avatar-wrap{width:2.2rem;height:2.2rem}
+  .profile-head h1{font-size:40px}
 }
 `;
 
@@ -111,27 +127,38 @@ const PUBLIC_NAV = [
   ['leaderboard', 'Leaderboard', '/leaderboard'],
 ];
 
-function publicTabs(active, cls) {
-  return PUBLIC_NAV.map(
+function publicHeader(active, signedIn) {
+  const links = PUBLIC_NAV.map(
     ([id, label, href]) =>
-      `<a class="tab${id === active ? ' active' : ''}" href="${href}"${
-        id === active ? ' aria-current="page"' : ''
-      }>${label}</a>`,
+      `<a class="${id === active ? 'active' : ''}" href="${href}"${id === active ? ' aria-current="page"' : ''}>${label}</a>`,
   ).join('');
+  return `<header class="public-nav">
+  <a class="public-brand" href="/"><img src="/assets/neocat-heart.png" alt="">orbit</a>
+  <nav class="public-nav-links" aria-label="Site">
+    ${links}
+    ${signedIn ? '<a class="pill" href="/dashboard">Open dashboard</a>' : '<a class="pill" href="/login">Sign in with Hack Club</a>'}
+  </nav>
+</header>`;
 }
 
 function publicFooter(signedIn) {
-  return `
-    ${signedIn ? '<a href="/dashboard">open dashboard</a>' : '<a href="/login">sign in with Slack</a>'}
+  return `<footer class="public-foot">
+    ${signedIn ? '<a href="/dashboard">open dashboard</a>' : '<a href="/login">sign in with Hack Club</a>'}
     <a href="/leaderboard">leaderboard</a>
     <a href="/health">status</a>
     <a href="https://github.com/JacobNavaratne/asteria" target="_blank" rel="noopener">source</a>
-    <a href="https://hugs.gideon.zip/" target="_blank" rel="noopener">design from hugs.gideon.zip</a>`;
+    <a href="https://hugs.gideon.zip/" target="_blank" rel="noopener">design seed: hugs.gideon.zip</a>
+    <a href="https://design.hackclub.com/" target="_blank" rel="noopener">Hack Club design system</a>
+    <a href="https://hackclub.com" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:6px">
+      <img src="/assets/hackclub-flag.svg" alt="" width="46" height="16" style="height:16px;width:auto"> for teens, by teens
+    </a>
+  </footer>`;
 }
 
 const PUBLIC_SCRIPT = `
 const $ = (id) => document.getElementById(id);
 const num = new Intl.NumberFormat();
+let publicPage = 1;
 function esc(value){
   return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
@@ -144,12 +171,70 @@ function hours(seconds){
   if (h >= 1) return h.toFixed(1);
   return (Math.round(h * 10) / 10).toString();
 }
-async function loadPublic(){
-  const board = $('public-board');
-  if (!board) return;
+function renderStats(data){
+  const stats = $('public-stats');
+  if (!stats) return;
+  const t = data.totals || {};
+  stats.innerHTML = [
+    ['Huddles tracked', num.format(t.huddles || 0)],
+    ['Hours in huddles', esc(hours(t.seconds))],
+    ['People', num.format(t.people || 0)],
+    ['Public channels', num.format(t.channels || 0)],
+  ].map(function (row) {
+    return '<div class="stat-card"><div class="k">' + row[0] + '</div><div class="v">' + row[1] + '</div></div>';
+  }).join('');
+}
+function renderChannels(data){
+  const ch = $('public-channels');
+  if (!ch) return;
+  const channels = data.channels || [];
+  ch.innerHTML = channels.length
+    ? channels.map(function (c) {
+        if (c.private) {
+          return '<div class="row"><span class="k">#' + esc(c.name) + '</span><span class="v private">Private channel · stats hidden</span></div>';
+        }
+        return '<div class="row"><span class="k">#' + esc(c.name) + '</span><span class="v">' +
+          num.format(c.huddles || 0) + ' huddles · ' + esc(hours(c.seconds)) + 'h · ' + num.format(c.people || 0) + ' people</span></div>';
+      }).join('')
+    : '<div class="row"><span class="k">No tracked channels yet.</span><span class="v"></span></div>';
+}
+function renderLeaderboard(data){
+  const list = $('public-leaderboard');
+  if (!list) return;
+  const rows = data.leaderboard || [];
+  if (!rows.length) {
+    list.innerHTML = '<p class="lb-empty">No points scored yet.</p>';
+  } else {
+    list.innerHTML = rows.map(function (row) {
+      const initial = esc((row.name || '?').slice(0, 1).toUpperCase());
+      const img = row.avatarUrl
+        ? '<span class="lb-avatar-wrap"><span class="lb-initial">' + initial + '</span><img class="lb-avatar" src="' + esc(row.avatarUrl) + '" alt="" loading="lazy" onerror="this.classList.add(\\'broken\\')"></span>'
+        : '<span class="lb-avatar-wrap"><span class="lb-initial">' + initial + '</span></span>';
+      const inner = '<span class="lb-rank' + (row.rank <= 3 ? ' top' : '') + '">' + num.format(row.rank) + '</span>' +
+        img +
+        '<span class="lb-person"><span class="lb-name">' + esc(row.name) + '</span></span>' +
+        '<span class="lb-total">' + num.format(row.points) + '<span class="lb-total-label">points</span></span>';
+      return row.profilePath
+        ? '<a class="lb-row" href="' + esc(row.profilePath) + '">' + inner + '</a>'
+        : '<div class="lb-row">' + inner + '</div>';
+    }).join('');
+  }
+  const pager = data.pagination || {};
+  const info = $('lb-page');
+  const prev = $('lb-prev');
+  const next = $('lb-next');
+  if (info) info.textContent = 'Page ' + (pager.page || 1) + ' of ' + (pager.totalPages || 1) + ' · ' + num.format(pager.totalPeople || 0) + ' people';
+  if (prev) prev.disabled = (pager.page || 1) <= 1;
+  if (next) next.disabled = (pager.page || 1) >= (pager.totalPages || 1);
+}
+async function loadPublic(page){
+  const hasBoard = Boolean($('public-leaderboard'));
+  const hasStats = Boolean($('public-stats'));
+  if (!hasBoard && !hasStats) return;
+  const wanted = hasBoard ? (page || publicPage) : 1;
   let data;
   try {
-    const res = await fetch('/api/public', { headers: { accept: 'application/json' } });
+    const res = await fetch('/api/public?page=' + wanted + '&limit=10', { headers: { accept: 'application/json' } });
     if (!res.ok) throw new Error('request failed');
     data = await res.json();
   } catch (error) {
@@ -157,178 +242,221 @@ async function loadPublic(){
     if (fallback) fallback.innerHTML = '<p class="lb-empty">Live numbers are unavailable right now. Try again in a moment.</p>';
     return;
   }
-  const t = data.totals || {};
-  const stats = $('public-stats');
-  if (stats) {
-    stats.innerHTML = [
-      ['Huddles tracked', num.format(t.huddles || 0)],
-      ['Hours in huddles', esc(hours(t.seconds))],
-      ['People', num.format(t.people || 0)],
-      ['Public channels', num.format(t.channels || 0)],
-    ].map(function (row) {
-      return '<div class="row"><span class="k">' + row[0] + '</span><span class="v">' + row[1] + '</span></div>';
-    }).join('');
-  }
-  const rows = data.leaderboard || [];
-  const list = $('public-leaderboard');
-  if (list) {
-    if (!rows.length) {
-      list.innerHTML = '<p class="lb-empty">No points scored in public channels yet.</p>';
-    } else {
-      list.innerHTML = rows.map(function (row) {
-        const initial = esc((row.name || '?').slice(0, 1).toUpperCase());
-        const img = row.avatarUrl
-          ? '<span class="lb-avatar-wrap"><span class="lb-initial">' + initial + '</span><img class="lb-avatar" src="' + esc(row.avatarUrl) + '" alt="" loading="lazy" onerror="this.classList.add(\\'broken\\')"></span>'
-          : '<span class="lb-avatar-wrap"><span class="lb-initial">' + initial + '</span></span>';
-        return '<div class="lb-row">' +
-          '<span class="lb-rank' + (row.rank <= 3 ? ' top' : '') + '">' + num.format(row.rank) + '</span>' +
-          img +
-          '<span class="lb-person"><span class="lb-name">' + esc(row.name) + '</span></span>' +
-          '<span class="lb-total">' + num.format(row.points) + '<span class="lb-total-label">points</span></span>' +
-        '</div>';
-      }).join('');
-    }
-  }
-  const ch = $('public-channels');
-  if (ch) {
-    const channels = data.channels || [];
-    ch.innerHTML = channels.length
-      ? channels.map(function (c) {
-          return '<div class="row"><span class="k">#' + esc(c.name) + '</span><span class="v">' +
-            num.format(c.huddles || 0) + ' huddles · ' + esc(hours(c.seconds)) + 'h · ' + num.format(c.people || 0) + ' people</span></div>';
-        }).join('')
-      : '<div class="row"><span class="k">No public channels have huddles yet.</span><span class="v"></span></div>';
-  }
+  publicPage = (data.pagination && data.pagination.page) || wanted;
+  renderStats(data);
+  renderChannels(data);
+  renderLeaderboard(data);
 }
 document.addEventListener('click', function (event) {
   const btn = event.target.closest && event.target.closest('[data-copy]');
-  if (!btn) return;
-  const text = btn.getAttribute('data-copy') || '';
-  const done = function(){ btn.classList.add('copied'); btn.innerHTML = ${JSON.stringify(ICON_CHECK)}; setTimeout(function(){ btn.classList.remove('copied'); btn.innerHTML = ${JSON.stringify(ICON_COPY)}; }, 1400); };
-  const fallback = function(){
-    const area = document.createElement('textarea');
-    area.value = text; area.style.position = 'fixed'; area.style.opacity = '0'; document.body.appendChild(area); area.select();
-    let ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
-    area.remove();
-    if (ok) { done(); return; }
-    btn.classList.add('copy-failed'); setTimeout(function(){ btn.classList.remove('copy-failed'); }, 1400);
-  };
-  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(fallback);
-  else fallback();
+  if (btn) {
+    const text = btn.getAttribute('data-copy') || '';
+    const done = function(){ btn.classList.add('copied'); btn.innerHTML = ${JSON.stringify(ICON_CHECK)}; setTimeout(function(){ btn.classList.remove('copied'); btn.innerHTML = ${JSON.stringify(ICON_COPY)}; }, 1400); };
+    const fallback = function(){
+      const area = document.createElement('textarea');
+      area.value = text; area.style.position = 'fixed'; area.style.opacity = '0'; document.body.appendChild(area); area.select();
+      let ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+      area.remove();
+      if (ok) { done(); return; }
+      btn.classList.add('copy-failed'); setTimeout(function(){ btn.classList.remove('copy-failed'); }, 1400);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(fallback);
+    else fallback();
+    return;
+  }
+  const prev = event.target.closest && event.target.closest('#lb-prev');
+  if (prev) { loadPublic(Math.max(1, publicPage - 1)); return; }
+  const next = event.target.closest && event.target.closest('#lb-next');
+  if (next) { loadPublic(publicPage + 1); }
 });
-loadPublic();
+loadPublic(1);
 `;
 
-/**
- * Sign in failures used to redirect here with ?error=slack and nothing read the
- * parameter, so a broken sign in looked like the button did nothing.
- */
-export const LANDING_NOTICES = {
-  slack: 'Slack did not finish the sign in. Try again, or DM Orbit for a sign in link.',
-  'dm-link': 'Slack sign in is not set up on this copy of Orbit. DM the bot and it will send you a link.',
-  expired: 'That sign in link has expired. Ask Orbit for a new one in Slack.',
-};
+function publicShell({ title, description, active, signedIn, body, scripts = '' }) {
+  return `<!doctype html>
+<html lang="en" data-view="${active}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(title)}</title>
+<meta name="description" content="${escapeHtml(description)}">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
+${THEME_BOOT}
+<style>${FONT_FACES}${TOKENS}${BASE}${PUBLIC_STYLES}</style>
+</head>
+<body class="public-body">
+${publicHeader(active, signedIn)}
+<main class="public-wrap">${body}${publicFooter(signedIn)}</main>
+${scripts ? `<script>${scripts}</script>` : ''}
+</body>
+</html>`;
+}
 
 export function renderLanding({ signedIn = false, notice = '' } = {}) {
   const noticeHtml = notice ? `<p class="notice" role="status">${escapeHtml(notice)}</p>` : '';
-  const foot = publicFooter(signedIn);
-  return `<!doctype html>
-<html lang="en" data-view="landing">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>orbit, huddles scored and remembered</title>
-<meta name="description" content="Orbit tracks huddles in Hack Club Slack, keeps the public leaderboard, and collects opt-in recaps. No audio and no scraping.">
-<meta name="color-scheme" content="light dark">
-<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
-${THEME_BOOT}
-<style>${FONT_FACES}${TOKENS}${BASE}${PUBLIC_STYLES}</style>
-</head>
-<body class="public-body">
-<div class="public-shell">
-  <main class="public-main">
-    <nav class="tabs tabs-mobile" aria-label="Site">${publicTabs('home', 'mobile')}</nav>
-    <section class="home" id="view-home">
+  return publicShell({
+    title: 'orbit · huddles scored and remembered',
+    description:
+      'Orbit tracks huddles in Hack Club Slack, keeps the public leaderboard and shows your huddle year. No audio and no scraping.',
+    active: 'home',
+    signedIn,
+    body: `
+  <section class="hero">
+    <div class="hero-copy">
       ${noticeHtml}
-      <img class="emoji" src="/assets/neocat-heart.png" alt="" width="64" height="64">
+      <p class="kicker">Hack Club Slack huddles</p>
       <h1>orbit</h1>
       <p class="subtitle">Huddles in the Hack Club Slack, <em>scored</em> and remembered.</p>
-      <div class="commands">
-        <div class="command">
-          <p class="command-label">see a huddle's stats</p>
-          <div class="codebox"><span><span class="accent">@Orbit</span> stats</span>
-            <button class="copy-btn" type="button" data-copy="@Orbit stats" aria-label="Copy @Orbit stats">${ICON_COPY}</button></div>
-        </div>
-        <div class="command">
-          <p class="command-label">open your dashboard</p>
-          <div class="codebox"><span>DM Orbit: <span class="accent">dashboard</span></span>
-            <button class="copy-btn" type="button" data-copy="dashboard" aria-label="Copy dashboard">${ICON_COPY}</button></div>
-        </div>
+      <div class="pill-row">
+        <span class="hc-pill"><b>No audio</b> stored</span>
+        <span class="hc-pill"><b>No message</b> content kept</span>
+        <span class="hc-pill"><b>Public</b> leaderboard</span>
       </div>
-      <p class="link-line">see who is leading the huddle board on <a class="inline" href="/leaderboard">the leaderboard ${ICON_ARROW}</a></p>
-      <p class="link-line">${signedIn ? '<a class="inline" href="/dashboard">open your dashboard →</a>' : '<a class="inline" href="/login">Sign in with Slack →</a>'}</p>
-      <section class="public-board" id="public-board" aria-live="polite">
-        <h2>Live from the public channels</h2>
-        <p class="lede">Every tracked channel counts toward the board. Private channel names and stats stay private, opted-out people are left off, and message content is never shown.</p>
-        <div class="rows" id="public-stats"><div class="row"><span class="k">Loading…</span><span class="v"></span></div></div>
-        <div class="lb" id="public-leaderboard"><p class="lb-empty">Loading the board…</p></div>
-      </section>
-      <div class="foot foot-mobile">${foot}</div>
-    </section>
-  </main>
-  <aside class="public-side">
-    <nav class="tabs tabs-side" aria-label="Site">${publicTabs('home', 'side')}</nav>
-    <div class="public-foot">${foot}</div>
-  </aside>
-</div>
-<script>${PUBLIC_SCRIPT}</script>
-</body>
-</html>`;
+      <div class="hero-actions">
+        ${signedIn ? '<a class="btn" href="/dashboard">Open your dashboard</a>' : '<a class="btn" href="/login">Sign in with Hack Club</a>'}
+        <a class="btn ghost" href="/leaderboard">See the leaderboard ${ICON_ARROW}</a>
+      </div>
+    </div>
+    <div class="hero-art">
+      <img src="/assets/neocat-heart.png" alt="" width="210" height="210">
+    </div>
+  </section>
+
+  <section aria-label="Public stats">
+    <div class="stats-grid" id="public-stats">
+      <div class="stat-card"><div class="k">Loading</div><div class="v">…</div></div>
+    </div>
+  </section>
+
+  <section class="public-section">
+    <div class="public-section-head">
+      <h2>What Orbit does</h2>
+      <p class="lede">Everything is measured from huddle metadata: who joined, when they left, and the shape of the thread. Message text is read only for a live target and never stored.</p>
+    </div>
+    <div class="cards-3">
+      <article class="hc-card"><span class="emoji">🎧</span><h3>Tracks huddles</h3><p>Scores proven time in huddles, awards points when they end, and gives every huddle its own page.</p></article>
+      <article class="hc-card"><span class="emoji">🎯</span><h3>Draws a target</h3><p>A random target is picked when a huddle starts: longest message, longest stretch, fastest typer and more.</p></article>
+      <article class="hc-card"><span class="emoji">📊</span><h3>Keeps the board</h3><p>A public leaderboard of every tracked channel. Private channels keep their names and hide their stats.</p></article>
+    </div>
+  </section>
+
+  <section class="public-section">
+    <div class="public-section-head">
+      <h2>Try it in Slack</h2>
+    </div>
+    <div class="cmd-grid">
+      <div class="cmd">
+        <p class="cmd-label">see a huddle's stats</p>
+        <div class="codebox"><span><span class="accent">@Orbit</span> stats</span>
+          <button class="copy-btn" type="button" data-copy="@Orbit stats" aria-label="Copy @Orbit stats">${ICON_COPY}</button></div>
+      </div>
+      <div class="cmd">
+        <p class="cmd-label">get a dashboard sign in link</p>
+        <div class="codebox"><span>DM Orbit: <span class="accent">dashboard</span></span>
+          <button class="copy-btn" type="button" data-copy="dashboard" aria-label="Copy dashboard">${ICON_COPY}</button></div>
+      </div>
+    </div>
+    <p class="link-line">See who is leading on <a class="inline" href="/leaderboard">the leaderboard ${ICON_ARROW}</a></p>
+  </section>`,
+    scripts: PUBLIC_SCRIPT,
+  });
 }
 
-/** The public leaderboard page. Same data as the landing preview, full list. */
+/** The public leaderboard page: top 10 per page, public stats and channels. */
 export function renderPublicLeaderboard({ signedIn = false, notice = '' } = {}) {
   const noticeHtml = notice ? `<p class="notice" role="status">${escapeHtml(notice)}</p>` : '';
-  const foot = publicFooter(signedIn);
-  return `<!doctype html>
-<html lang="en" data-view="leaderboard">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>leaderboard · orbit</title>
-<meta name="description" content="Public huddle leaderboard for Orbit. Public channels and opted-in members only.">
-<meta name="color-scheme" content="light dark">
-<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
-${THEME_BOOT}
-<style>${FONT_FACES}${TOKENS}${BASE}${PUBLIC_STYLES}</style>
-</head>
-<body class="public-body">
-<div class="public-shell">
-  <main class="public-main">
-    <nav class="tabs tabs-mobile" aria-label="Site">${publicTabs('leaderboard', 'mobile')}</nav>
-    <section class="public-page" id="public-board" aria-live="polite">
-      ${noticeHtml}
+  return publicShell({
+    title: 'leaderboard · orbit',
+    description:
+      'Public huddle leaderboard for Orbit. Every tracked channel counts; private channel stats stay hidden.',
+    active: 'leaderboard',
+    signedIn,
+    body: `
+  ${noticeHtml}
+  <div class="public-section-head">
+    <div>
+      <p class="kicker">Public board</p>
       <h1>leaderboard</h1>
-      <p class="lede">Points from huddles in public channels. One point a minute for proven time, plus small bonuses for starting and ranking.</p>
-      <div class="rows" id="public-stats"><div class="row"><span class="k">Loading…</span><span class="v"></span></div></div>
-      <div class="lb" id="public-leaderboard"><p class="lb-empty">Loading the board…</p></div>
-      <section class="public-channels"><h2>Public channels</h2><div class="rows" id="public-channels"></div></section>
-    </section>
-    <div class="foot foot-mobile">${foot}</div>
-  </main>
-  <aside class="public-side">
-    <nav class="tabs tabs-side" aria-label="Site">${publicTabs('leaderboard', 'side')}</nav>
-    <div class="public-foot">${foot}</div>
-  </aside>
-</div>
-<script>${PUBLIC_SCRIPT}</script>
-</body>
-</html>`;
+      <p class="lede" style="margin-top:10px">One point a minute for proven time, plus bonuses for starting, ranking and completing the huddle target. Ten people per page.</p>
+    </div>
+  </div>
+  <div class="stats-grid" id="public-stats">
+    <div class="stat-card"><div class="k">Loading</div><div class="v">…</div></div>
+  </div>
+  <section class="public-section" aria-live="polite">
+    <div class="public-section-head"><h2>People</h2><span class="pager-info" id="lb-page">Loading…</span></div>
+    <div class="lb" id="public-leaderboard"><p class="lb-empty">Loading the board…</p></div>
+    <div class="pager">
+      <div class="pager-info">Opted-out people, banned accounts and user bots are left off.</div>
+      <div class="pager-btns">
+        <button class="btn ghost tiny" type="button" id="lb-prev">Previous</button>
+        <button class="btn ghost tiny" type="button" id="lb-next">Next</button>
+      </div>
+    </div>
+  </section>
+  <section class="public-section">
+    <div class="public-section-head"><h2>Channels</h2><p class="lede">Public channels show all stats. Private channel names are visible, but their stats stay hidden.</p></div>
+    <div class="rows" id="public-channels"></div>
+  </section>`,
+    scripts: PUBLIC_SCRIPT,
+  });
 }
 
-/**
- * A standalone page for the states that are not a view: 404, 403, 500.
- */
+export function renderPublicProfile({ profile = {}, stats = {}, channels = [], signedIn = false } = {}) {
+  const name = profile.name || 'Orbit member';
+  const initial = (name.match(/[a-z0-9]/i) || ['?'])[0].toUpperCase();
+  const avatar = profile.avatarUrl
+    ? `<img class="profile-avatar" src="${escapeAttr(profile.avatarUrl)}" alt="" onerror="this.style.display='none'">`
+    : `<span class="profile-avatar" style="display:grid;place-items:center;font-family:var(--font-heading);font-size:34px">${escapeHtml(initial)}</span>`;
+  const subParts = [profile.pronouns, profile.realName].filter(Boolean).map(escapeHtml);
+  const rows = channels.length
+    ? channels
+        .map(
+          (channel) =>
+            `<div class="row"><span class="k">#${escapeHtml(channel.name)}</span><span class="v">${Number(channel.huddles || 0)} huddles · ${Math.round((Number(channel.seconds) || 0) / 360) / 10}h · ${Number(channel.points || 0)} points</span></div>`,
+        )
+        .join('')
+    : '<div class="row"><span class="k">No public channel huddles yet.</span><span class="v"></span></div>';
+  return publicShell({
+    title: `${name} (@${profile.username}) · orbit`,
+    description: `Huddle stats for ${name} on Orbit.`,
+    active: 'leaderboard',
+    signedIn,
+    body: `
+  <div class="profile-head">
+    ${avatar}
+    <div>
+      <p class="kicker" style="margin:0 0 4px;font-family:var(--font-mono);font-size:13px;color:var(--accent)">@${escapeHtml(profile.username)}</p>
+      <h1>${escapeHtml(name)}</h1>
+      ${subParts.length ? `<p class="profile-sub">${subParts.join(' · ')}</p>` : ''}
+    </div>
+  </div>
+  <div class="stats-grid">
+    <div class="stat-card"><div class="k">Points</div><div class="v">${Number(stats.points || 0).toLocaleString()}</div></div>
+    <div class="stat-card"><div class="k">Rank</div><div class="v">${stats.rank ? '#' + Number(stats.rank) : '-'}</div></div>
+    <div class="stat-card"><div class="k">Huddles</div><div class="v">${Number(stats.huddles || 0).toLocaleString()}</div></div>
+    <div class="stat-card"><div class="k">Hours in huddles</div><div class="v">${(Math.round(((Number(stats.seconds) || 0) / 3600) * 10) / 10).toLocaleString()}</div></div>
+  </div>
+  <section class="public-section">
+    <div class="public-section-head"><h2>Public channels</h2></div>
+    <div class="rows">${rows}</div>
+  </section>
+  <p class="link-line"><a class="inline" href="/leaderboard">Back to the leaderboard ${ICON_ARROW}</a></p>`,
+  });
+}
+
+export const LANDING_NOTICES = {
+  'hackclub-auth':
+    'Sign in with Hack Club is not configured on this copy of Orbit yet. Add HACKCLUB_AUTH_CLIENT_ID and HACKCLUB_AUTH_CLIENT_SECRET.',
+  hackclub: 'Hack Club Auth did not finish the sign in. Try again, or DM Orbit for a sign in link.',
+  'hackclub-slack':
+    'Your Hack Club account is not linked to a Hack Club Slack account yet. Sign in to Slack once, then try again.',
+  banned: 'That account cannot sign in to Orbit right now.',
+  'slack-removed': 'Slack sign in has been replaced by Sign in with Hack Club.',
+  expired: 'That sign in link has expired. Ask Orbit for a new one in Slack.',
+};
+
 export function renderErrorPage({ title = 'Not found', heading, body = '', status = 404 } = {}) {
   return `<!doctype html>
 <html lang="en">
@@ -368,7 +496,7 @@ const TITLES = {
   settings: 'Settings',
   huddles: 'Huddles',
   channels: 'Channels',
-  recaps: 'Recaps',
+  feedback: 'Feedback',
   'j-log': 'Daily update',
   users: 'Users',
   messages: 'Messages',
@@ -382,7 +510,7 @@ const NAV_ICONS = {
   wrapped: '🎬',
   huddles: '🎧',
   channels: '#️⃣',
-  recaps: '📝',
+  feedback: '💬',
   'j-log': '📣',
   opencode: '🪙',
   users: '👥',
@@ -391,31 +519,59 @@ const NAV_ICONS = {
   settings: '🎨',
 };
 
-function navItems(view, { role, isAdminViewer }) {
+function navItems(view, { role, isAdminViewer, grants = [] }) {
   const owner = role === 'owner';
-  const manager = role === 'manager' || owner;
+  const manager = role === 'manager' || owner || grants.includes('manage_channels');
   const admin = owner || isAdminViewer;
-  const items = [
-    ['dashboard', 'Dashboard', true],
-    ['wrapped', 'Wrapped', true],
-    ['huddles', 'Huddles', manager],
-    ['channels', 'Channels', manager],
-    ['recaps', 'Recaps', manager],
-    ['j-log', 'Daily update', owner],
-    ['opencode', 'OpenCode', admin],
-    ['users', 'Users', admin],
-    ['messages', 'Messages', admin],
-    ['admin', 'Admin', admin],
-    ['settings', 'Settings', true],
+  const fullAdmin = owner || role === 'fake_admin' || grants.includes('view_admin');
+  const usersAccess = fullAdmin || grants.includes('manage_users');
+  const groups = [
+    {
+      label: 'Orbit',
+      items: [
+        ['dashboard', 'Dashboard', true],
+        ['wrapped', 'Wrapped', true],
+        ['feedback', 'Feedback', true],
+      ],
+    },
+    {
+      label: 'Huddles',
+      items: [
+        ['huddles', 'Huddles', manager],
+        ['channels', 'Channels', manager],
+      ],
+    },
+    {
+      label: 'Admin',
+      items: [
+        ['admin', 'Admin', admin],
+        ['users', 'Users', usersAccess],
+        ['messages', 'Messages', fullAdmin],
+        ['j-log', 'Daily update', owner || role === 'fake_admin'],
+        ['opencode', 'OpenCode', fullAdmin],
+      ],
+    },
+    {
+      label: 'You',
+      items: [['settings', 'Settings', true]],
+    },
   ];
-  return items
-    .filter(([, , allowed]) => allowed)
-    .map(
-      ([id, label, allowed]) =>
-        `<a class="nav-item${id === view ? ' on' : ''}" href="/${id === 'dashboard' ? 'dashboard' : id}"${
-          id === view ? ' aria-current="page"' : ''
-        }><span class="nav-icon">${NAV_ICONS[id] || '•'}</span><span>${label}</span></a>`,
-    )
+  return groups
+    .map((group) => {
+      const links = group.items
+        .filter(([, , allowed]) => allowed)
+        .map(
+          ([id, label]) =>
+            `<a class="nav-item${id === view ? ' on' : ''}" href="/${id}"${
+              id === view ? ' aria-current="page"' : ''
+            }><span class="nav-icon">${NAV_ICONS[id] || '•'}</span><span>${label}</span></a>`,
+        )
+        .join('');
+      if (!links) {
+        return '';
+      }
+      return `<details class="nav-group" open><summary>${group.label}</summary>${links}</details>`;
+    })
     .join('');
 }
 
@@ -425,16 +581,21 @@ export function renderApp({
   role = null,
   displayRole = null,
   displayName = '',
-  theme = 'system',
+  userProfile = null,
+  theme = 'gruvbox',
   joinPrompt = null,
   isAdminViewer = false,
+  grants = [],
   view = 'dashboard',
 } = {}) {
   const body = VIEWS[view] ? VIEWS[view]({ role, isAdminViewer }) : VIEWS.dashboard();
-  const themeId = ORBIT_THEMES.some((entry) => entry.id === theme) ? theme : 'system';
-  const themeAttr = themeId === 'system' ? '' : ` data-theme="${escapeAttr(themeId)}"`;
-  const who = displayName || displayRole || role || 'member';
+  const themeId = ORBIT_THEMES.some((entry) => entry.id === theme) ? theme : 'gruvbox';
+  const themeAttr = ` data-theme="${escapeAttr(themeId)}"`;
+  const who = userProfile?.displayName || userProfile?.realName || displayName || displayRole || role || 'member';
   const roleLabel = displayRole || role || 'member';
+  const avatarHtml = userProfile?.imageUrl
+    ? `<img class="avatar-dot" src="${escapeAttr(userProfile.imageUrl)}" alt="" style="object-fit:cover">`
+    : `<span class="avatar-dot">${ORBIT_MARK_SVG}</span>`;
   const joinModal = joinPrompt
     ? `<div class="modal-backdrop" id="join-prompt" data-channel-id="${escapeAttr(joinPrompt.id)}" data-channel-name="${escapeAttr(joinPrompt.name)}" role="dialog" aria-modal="true" aria-labelledby="join-title">
   <div class="modal-card join-modal">
@@ -467,10 +628,10 @@ ${THEME_BOOT}
   <aside class="sidebar">
     <a class="brand" href="/dashboard"><img src="/assets/neocat-heart.png" alt="" class="brand-emoji"><span>Orbit</span></a>
     <div class="sidebar-label">Orbit</div>
-    <nav class="side-nav" aria-label="Sections">${navItems(view, { role, isAdminViewer })}</nav>
+    <nav class="side-nav" aria-label="Sections">${navItems(view, { role, isAdminViewer, grants })}</nav>
     <div class="sidebar-foot">
       <div class="user-chip">
-        <span class="avatar-dot">${ORBIT_MARK_SVG}</span>
+        ${avatarHtml}
         <div>
           <div class="user-name" id="who">${escapeHtml(who)}</div>
           <div class="user-role"><span class="dot" id="state-dot"></span><span id="state-text">live</span><span class="user-role-name">${escapeHtml(roleLabel)}</span></div>
@@ -526,6 +687,7 @@ const APP_STYLES = `
 .theme-swatch.dark{background:#0a0a0a;color:#fb7185;border-color:#262626}
 .theme-swatch.system{background:linear-gradient(105deg,#ffffff 0 50%,#0a0a0a 50% 100%);color:#fb7185;border-color:#d4d4d4}
 .theme-swatch.catboy{background:linear-gradient(135deg,#0b1222,#17223a 55%,#3a1631);color:#7dd3fc;border-color:#334a73}
+.theme-swatch.gruvbox{background:linear-gradient(135deg,#1d2021,#282828 55%,#3c3836);color:#fabd2f;border-color:#504945}
 .theme-meta{display:grid;gap:2px}
 .theme-name{font-size:13px;font-weight:650}
 .theme-desc{font-size:11.5px;color:var(--text-muted);line-height:1.35}
@@ -542,6 +704,59 @@ const APP_STYLES = `
 .join-error{margin-top:10px;font-size:12px;color:var(--crimson);line-height:1.45}
 .join-open{display:inline-block;margin-top:10px;font-size:12.5px;font-weight:600;color:var(--accent)}
 .activity-detail{font-family:var(--font-mono);font-size:11.5px;color:var(--text-muted);overflow-wrap:anywhere}
+.admin-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px;padding:4px;background:var(--surface);border-radius:999px;box-shadow:var(--shadow-card);width:fit-content;max-width:100%;overflow-x:auto}
+.admin-tab{display:inline-flex;align-items:center;min-height:34px;padding:0 14px;border:0;border-radius:999px;background:transparent;color:var(--text-muted);font-weight:600;font-size:12.5px;cursor:pointer;white-space:nowrap}
+.admin-tab:hover{color:var(--text-default);background:var(--bg-hover)}
+.admin-tab.on{background:var(--accent);color:var(--on-accent)}
+.admin-panel{display:block}
+.check-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.check-item{display:flex;align-items:flex-start;gap:10px;padding:11px 12px;border-radius:12px;border:1px solid var(--border-default);background:var(--bg-sheet);cursor:pointer}
+.check-item:hover{border-color:var(--border-strong)}
+.check-item input{margin-top:3px;width:16px;height:16px;accent-color:var(--accent)}
+.check-item .ci-name{font-weight:600;font-size:13px}
+.check-item .ci-desc{display:block;color:var(--text-muted);font-size:12px;margin-top:2px;line-height:1.4}
+.check-item .ci-meta{display:block;color:var(--text-faint);font-family:var(--font-mono);font-size:11px;margin-top:3px}
+.user-modal{max-width:720px;max-height:min(86vh,820px);overflow-y:auto}
+.modal-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.modal-title{font-family:var(--font-heading);font-size:24px;line-height:1.05}
+.ud-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:12px}
+.ud-head .av{width:52px;height:52px;font-size:18px}
+.ud-name{font-family:var(--font-heading);font-size:28px;line-height:1}
+.ud-sub{color:var(--text-muted);font-size:12.5px;margin-top:3px}
+.ud-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}
+.ud-stat{padding:10px 12px;border-radius:12px;background:var(--bg-sheet);border:1px solid var(--border-default)}
+.ud-stat .k{font-size:11px;color:var(--text-muted)}
+.ud-stat .v{font-family:var(--font-heading);font-size:24px;line-height:1.05;margin-top:4px}
+.ud-block{margin-top:14px;padding-top:12px;border-top:1px solid var(--border-default)}
+.ud-block h3{font-family:var(--font-heading);font-size:20px;font-weight:400;margin:0 0 8px}
+.ud-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.ud-perms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.ud-huddles{display:grid;gap:4px;max-height:220px;overflow:auto}
+.ud-huddle{display:flex;justify-content:space-between;gap:10px;font-size:12.5px;padding:6px 0;border-bottom:1px solid var(--border-default)}
+.trigger-list{display:grid;gap:10px}
+.trigger-card{background:var(--surface);border-radius:14px;box-shadow:var(--shadow-card);padding:14px 16px}
+.trigger-card .tc-top{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
+.trigger-card .tc-name{font-weight:600;font-size:14px}
+.trigger-card .tc-words{font-family:var(--font-mono);font-size:11.5px;color:var(--text-muted);margin-top:4px;overflow-wrap:anywhere}
+.trigger-card .tc-responses{font-size:12.5px;color:var(--text-muted);margin-top:6px;white-space:pre-wrap;overflow-wrap:anywhere}
+.feedback-admin-item{background:var(--surface);border-radius:14px;box-shadow:var(--shadow-card);padding:14px 16px;margin-bottom:10px}
+.feedback-admin-item .fa-top{display:flex;justify-content:space-between;gap:10px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+.feedback-admin-item p{margin:0 0 8px;font-size:13.5px;white-space:pre-wrap;overflow-wrap:anywhere}
+.feedback-admin-item textarea{min-height:54px}
+.channel-cards{display:grid;gap:12px}
+.channel-card{background:var(--surface);border-radius:16px;box-shadow:var(--shadow-card);padding:16px 18px}
+.channel-card .cc-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.channel-card .cc-name{font-family:var(--font-heading);font-size:24px;line-height:1.05}
+.channel-card .cc-id{font-family:var(--font-mono);font-size:11.5px;color:var(--text-muted);margin-top:2px}
+.channel-card .cc-flags{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
+.channel-card .cc-flag{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--border-default);border-radius:12px;background:var(--bg-sheet);font-size:12.5px}
+.channel-card .cc-flag.danger{border-color:color-mix(in oklab,var(--crimson) 40%,transparent)}
+.channel-card .cc-managers{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+.channel-card .cc-managers-label{font-size:11.5px;color:var(--text-muted);font-weight:500}
+.channel-card .cc-add{width:150px}
+@media (max-width:900px){.channel-card .cc-flags{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:560px){.channel-card .cc-flags{grid-template-columns:1fr}.channel-card .cc-add{width:100%}}
+@media (max-width:700px){.ud-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.ud-perms,.check-grid{grid-template-columns:1fr}}
 @media (max-width:900px){.theme-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:560px){
   .wrapped-callout{flex-wrap:wrap;padding:12px 14px}
@@ -570,8 +785,6 @@ const VIEWS = {
     </div>
     ${manager ? '<div class="actions"><a class="btn ghost" href="/huddles">All huddles</a></div>' : ''}
   </div>
-
-  <section class="agree-wrap hidden" id="agreement" aria-live="polite"></section>
 
   <section class="kpis" aria-label="Summary">
     <div class="kpi"><div class="k">Huddles live</div><div class="v" id="k-active"><span class="skel" style="width:30px"></span></div><div class="h">right now</div></div>
@@ -646,53 +859,64 @@ const VIEWS = {
     <div>
       <p class="kicker">channels</p>
       <h1>Channels</h1>
-      <div class="desc">What Orbit does in each channel. Changes save as you toggle them.</div>
+      <div class="desc">Simple switches per channel. Changes save as you toggle them. Private channel names are always shown; their stats stay hidden from public pages.</div>
     </div>
     <div class="actions"><span class="saved" id="ch-saved">saved</span></div>
   </div>
-  <div class="panel flush"><div class="table-wrap"><table>
-    <thead><tr><th>Channel</th><th>Tracking</th><th>Replies</th><th>Managers only</th><th>Condensed</th><th>Paused</th><th>Managers</th></tr></thead>
-    <tbody id="channels-config"><tr><td colspan="7" class="empty-cell"><span class="skel" style="width:220px"></span></td></tr></tbody>
-  </table></div></div>
+  <div id="channels-config" class="channel-cards"><div class="panel"><span class="skel" style="width:220px"></span></div></div>
   <section class="section" id="available-section" style="margin-top:20px"></section>`,
 
-  recaps: () => `  <div class="page-head">
+  feedback: () => `  <div class="page-head">
     <div>
-      <p class="kicker">recaps</p>
-      <h1>Recaps</h1>
-      <div class="desc">Share a channel page so people can submit their own moments. Submissions appear here for review.</div>
+      <p class="kicker">feedback</p>
+      <h1>Feedback</h1>
+      <div class="desc">Tell us what is working, what is broken, or what Orbit should do next.</div>
     </div>
   </div>
-  <div class="panel flush"><div class="table-wrap"><table>
-    <thead><tr><th>Channel</th><th class="num">Submissions</th><th>Page</th><th></th></tr></thead>
-    <tbody id="recap-channels"><tr><td colspan="4" class="empty-cell"><span class="skel" style="width:200px"></span></td></tr></tbody>
-  </table></div></div>
-  <section class="section hidden" id="recap-view-section" style="margin-top:20px">
-    <div class="section-head"><h2 id="recap-view-title">Submissions</h2></div>
-    <div class="panel flush"><div class="table-wrap"><table>
-      <thead><tr><th>When</th><th>Who</th><th>Moment</th><th>Links</th></tr></thead>
-      <tbody id="recap-view"></tbody>
-    </table></div></div>
-  </section>`,
+  <div class="split">
+    <section class="section">
+      <div class="panel" style="padding:16px;display:grid;gap:12px">
+        <div class="field"><label for="feedback-body">Your feedback</label>
+          <textarea id="feedback-body" maxlength="4000" placeholder="What should change?"></textarea></div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <button class="btn" type="button" id="feedback-send">Send feedback</button>
+          <span class="saved" id="feedback-status"></span>
+        </div>
+      </div>
+    </section>
+    <aside class="section">
+      <div class="section-head"><h2>Your recent feedback</h2></div>
+      <div class="panel" id="feedback-list"><p class="small muted">Loading...</p></div>
+    </aside>
+  </div>`,
 
   users: () => `  <div class="page-head">
     <div>
       <p class="kicker">users</p>
       <h1>Users</h1>
-      <div class="desc">Everyone with a way into Orbit, and what they can do.</div>
+      <div class="desc">Everyone who has scored points, signed in or helps run a channel. Click a person for stats, info and controls.</div>
     </div>
-    <div class="actions"><input class="input" id="users-search" type="search" placeholder="Search people" aria-label="Search people"></div>
+    <div class="actions"><input class="input users-search" id="users-search" type="search" placeholder="Search name, id or role" aria-label="Search people"></div>
   </div>
   <div class="kpis four">
-    <div class="kpi"><div class="k">Owners</div><div class="v" id="u-owner">0</div></div>
-    <div class="kpi"><div class="k">Managers</div><div class="v" id="u-manager">0</div></div>
-    <div class="kpi"><div class="k">Members</div><div class="v" id="u-user">0</div></div>
-    <div class="kpi"><div class="k">Total</div><div class="v" id="u-total">0</div></div>
+    <div class="kpi"><div class="k">People</div><div class="v" id="u-total">0</div></div>
+    <div class="kpi"><div class="k">Scored points</div><div class="v" id="u-scored">0</div></div>
+    <div class="kpi"><div class="k">User bots</div><div class="v" id="u-bots">0</div></div>
+    <div class="kpi"><div class="k">Banned</div><div class="v" id="u-banned">0</div></div>
   </div>
   <div class="panel flush"><div class="table-wrap"><table>
-    <thead><tr><th>Person</th><th>Role</th><th>Last sign in</th><th>Leaderboard</th><th></th></tr></thead>
-    <tbody id="users-body"><tr><td colspan="5" class="empty-cell"><span class="skel" style="width:200px"></span></td></tr></tbody>
-  </table></div></div>`,
+    <thead><tr><th>Person</th><th class="num">Points</th><th>Role</th><th>Status</th><th>Profile</th><th>Last sign in</th><th></th></tr></thead>
+    <tbody id="users-body"><tr><td colspan="7" class="empty-cell"><span class="skel" style="width:200px"></span></td></tr></tbody>
+  </table></div></div>
+  <div class="modal-backdrop hidden" id="user-modal" role="dialog" aria-modal="true" aria-labelledby="user-modal-title">
+    <div class="modal-card user-modal">
+      <div class="modal-top">
+        <div id="user-modal-title" class="modal-title">Person</div>
+        <button class="btn ghost tiny" type="button" id="user-modal-close">Close</button>
+      </div>
+      <div id="user-modal-body"><p class="small muted">Loading...</p></div>
+    </div>
+  </div>`,
 
   messages: () => `  <div class="page-head">
     <div>
@@ -727,58 +951,127 @@ const VIEWS = {
     <div>
       <p class="kicker">admin</p>
       <h1>Admin</h1>
-      <div class="desc">What the integration can and cannot see.</div>
+      <div class="desc">Everything Orbit can do, in one place. Pick a section below.</div>
     </div>
-    <div class="actions"><a class="btn" href="/admin/huddles">Huddle timelines</a></div>
+    <div class="actions"><a class="btn ghost" href="/admin/huddles">Huddle timelines</a></div>
   </div>
-  <div class="section">
-    <div class="section-head"><h2>Orchard runtime</h2><span class="tag" id="orchard-status">loading</span></div>
-    <div class="kpis four">
-      <div class="kpi"><div class="k">Memory</div><div class="v" id="orchard-memory">…</div><div class="h" id="orchard-memory-sub">of limit</div></div>
-      <div class="kpi"><div class="k">CPU</div><div class="v" id="orchard-cpu">…</div><div class="h" id="orchard-cpu-sub">request</div></div>
-      <div class="kpi"><div class="k">Postgres</div><div class="v" id="orchard-postgres">…</div><div class="h" id="orchard-postgres-sub">query</div></div>
-      <div class="kpi"><div class="k">Uptime</div><div class="v" id="orchard-uptime">…</div><div class="h" id="orchard-node">process</div></div>
-    </div>
-    <div class="panel"><div class="kv-list" id="orchard-details"></div>
-      <div class="panel-actions"><button class="btn ghost tiny" type="button" onclick="initAdmin()">Refresh stats</button></div>
-    </div>
+  <div class="admin-tabs" role="tablist" aria-label="Admin sections">
+    <button class="admin-tab on" type="button" role="tab" data-admin-tab="overview">Overview</button>
+    <button class="admin-tab" type="button" role="tab" data-admin-tab="targets">Targets</button>
+    <button class="admin-tab" type="button" role="tab" data-admin-tab="triggers">Triggers</button>
+    <button class="admin-tab" type="button" role="tab" data-admin-tab="feedback">Feedback</button>
+    <button class="admin-tab" type="button" role="tab" data-admin-tab="activity">Activity</button>
   </div>
-  <div class="section"><div class="section-head"><h2>Slack permissions</h2></div>
-    <div class="panel flush"><div class="table-wrap"><table>
-      <thead><tr><th>Permission</th><th>Status</th><th>Detail</th></tr></thead>
-      <tbody id="admin-permissions"></tbody></table></div></div></div>
-  <div class="section"><div class="section-head"><h2>Huddles without a channel</h2></div>
-    <div class="panel flush"><div class="table-wrap"><table>
-      <thead><tr><th>Total</th><th>No channel</th><th>No thread</th><th>Active</th><th>Ended</th></tr></thead>
-      <tbody id="admin-orphans"></tbody></table></div></div></div>
-  <div class="section"><div class="section-head"><h2>Membership</h2></div>
-    <div class="panel flush"><div class="table-wrap"><table>
-      <thead><tr><th>Item</th><th>Value</th></tr></thead>
-      <tbody id="admin-membership"></tbody></table></div></div></div>
-  <div class="section"><div class="section-head"><h2>Maintenance</h2><span class="saved" id="maint-status"></span></div>
-    <div class="panel">
-      <p class="small muted">Owner actions. Save snapshot writes the current database to Orchard Postgres now. Clear caches makes Orbit ask Slack for channel info again.</p>
-      <div class="panel-actions">
-        <button class="btn tiny" type="button" data-maint="snapshot">Save snapshot now</button>
-        <button class="btn ghost tiny" type="button" data-maint="clear-caches">Clear caches</button>
+
+  <section class="admin-panel" data-admin-panel="overview">
+    <div class="section">
+      <div class="section-head"><h2>Orchard runtime</h2><span class="tag" id="orchard-status">loading</span></div>
+      <div class="kpis four">
+        <div class="kpi"><div class="k">Memory</div><div class="v" id="orchard-memory">…</div><div class="h" id="orchard-memory-sub">of limit</div></div>
+        <div class="kpi"><div class="k">CPU</div><div class="v" id="orchard-cpu">…</div><div class="h" id="orchard-cpu-sub">request</div></div>
+        <div class="kpi"><div class="k">Postgres</div><div class="v" id="orchard-postgres">…</div><div class="h" id="orchard-postgres-sub">query</div></div>
+        <div class="kpi"><div class="k">Uptime</div><div class="v" id="orchard-uptime">…</div><div class="h" id="orchard-node">process</div></div>
+      </div>
+      <div class="panel"><div class="kv-list" id="orchard-details"></div>
+        <div class="panel-actions"><button class="btn ghost tiny" type="button" onclick="initAdmin()">Refresh stats</button></div>
       </div>
     </div>
-  </div>
-  <div class="section"><div class="section-head"><h2>Recent activity</h2><span class="tag" id="activity-count">last 25</span></div>
-    <div class="panel flush"><div class="table-wrap"><table>
-      <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Detail</th><th>Channel</th></tr></thead>
-      <tbody id="admin-activity"><tr><td colspan="5" class="empty-cell"><span class="skel" style="width:180px"></span></td></tr></tbody></table></div></div>
-  </div>`,
+    <div class="section"><div class="section-head"><h2>Maintenance</h2><span class="saved" id="maint-status"></span></div>
+      <div class="panel">
+        <p class="small muted">Owner actions. Save snapshot writes the current database to Orchard Postgres now. Clear caches makes Orbit ask Slack for channel info again.</p>
+        <div class="panel-actions">
+          <button class="btn tiny" type="button" data-maint="snapshot">Save snapshot now</button>
+          <button class="btn ghost tiny" type="button" data-maint="clear-caches">Clear caches</button>
+        </div>
+      </div>
+    </div>
+    <div class="section"><div class="section-head"><h2>Slack permissions</h2></div>
+      <div class="panel flush"><div class="table-wrap"><table>
+        <thead><tr><th>Permission</th><th>Status</th><th>Detail</th></tr></thead>
+        <tbody id="admin-permissions"></tbody></table></div></div></div>
+    <div class="section"><div class="section-head"><h2>Huddles without a channel</h2></div>
+      <div class="panel flush"><div class="table-wrap"><table>
+        <thead><tr><th>Total</th><th>No channel</th><th>No thread</th><th>Active</th><th>Ended</th></tr></thead>
+        <tbody id="admin-orphans"></tbody></table></div></div></div>
+    <div class="section"><div class="section-head"><h2>Membership</h2></div>
+      <div class="panel flush"><div class="table-wrap"><table>
+        <thead><tr><th>Item</th><th>Value</th></tr></thead>
+        <tbody id="admin-membership"></tbody></table></div></div></div>
+  </section>
+
+  <section class="admin-panel hidden" data-admin-panel="targets">
+    <div class="section">
+      <div class="section-head"><h2>Huddle targets</h2><span class="tag" id="targets-count"></span></div>
+      <div class="panel">
+        <p class="small muted" style="margin-bottom:12px">Each huddle draws one random target when it starts. Tick the targets that can be drawn; untick the rest to switch them off.</p>
+        <div class="check-grid" id="admin-targets-list"><p class="small muted">Loading...</p></div>
+        <div class="panel-actions">
+          <button class="btn tiny" type="button" id="targets-save">Save targets</button>
+          <span class="saved" id="targets-status"></span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="admin-panel hidden" data-admin-panel="triggers">
+    <div class="section">
+      <div class="section-head"><h2>Triggers and responses</h2><span class="tag" id="triggers-count"></span></div>
+      <div class="panel" style="margin-bottom:12px">
+        <p class="small muted" style="margin-bottom:12px">Trigger words, where they work, and the replies to choose from. Use <span class="mono">{{ user.slack }}</span> in a reply to mention whoever triggered it. Use counts are shown next to each trigger.</p>
+        <input type="hidden" id="trigger-id">
+        <div class="split" style="align-items:start">
+          <div style="display:grid;gap:10px">
+            <div class="field"><label for="trigger-name">Name</label><input class="input" id="trigger-name" placeholder="e.g. golf"></div>
+            <div class="field"><label for="trigger-words">Trigger words or phrases (one per line)</label><textarea id="trigger-words" placeholder="golf&#10;inspector"></textarea></div>
+            <div class="field"><label for="trigger-scope">Where it fires</label>
+              <select id="trigger-scope">
+                <option value="anywhere">Anywhere in channels</option>
+                <option value="threads">Only in threads</option>
+                <option value="huddle_threads">Only in huddle threads</option>
+                <option value="dm">Only in DMs</option>
+              </select></div>
+            <div class="field"><label for="trigger-match">Match</label>
+              <select id="trigger-match"><option value="contains">Contains</option><option value="exact">Exact message</option><option value="starts_with">Starts with</option></select></div>
+          </div>
+          <div style="display:grid;gap:10px">
+            <div class="field"><label for="trigger-responses">Response choices (one per line, picked at random)</label><textarea id="trigger-responses" style="min-height:150px" placeholder="hey {{ user.slack }}, i dont play golf"></textarea></div>
+            <label class="small" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="trigger-enabled" checked> Enabled</label>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <button class="btn tiny" type="button" id="trigger-save">Save trigger</button>
+              <button class="btn ghost tiny" type="button" id="trigger-reset">New trigger</button>
+              <span class="saved" id="trigger-status"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div id="admin-triggers-list" class="trigger-list"><p class="small muted">Loading...</p></div>
+    </div>
+  </section>
+
+  <section class="admin-panel hidden" data-admin-panel="feedback">
+    <div class="section">
+      <div class="section-head"><h2>Feedback</h2><span class="tag" id="feedback-count"></span></div>
+      <div id="admin-feedback-list"><p class="small muted">Loading...</p></div>
+    </div>
+  </section>
+
+  <section class="admin-panel hidden" data-admin-panel="activity">
+    <div class="section"><div class="section-head"><h2>Recent activity</h2><span class="tag" id="activity-count">last 25</span></div>
+      <div class="panel flush"><div class="table-wrap"><table>
+        <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Detail</th><th>Channel</th></tr></thead>
+        <tbody id="admin-activity"><tr><td colspan="5" class="empty-cell"><span class="skel" style="width:180px"></span></td></tr></tbody></table></div></div>
+    </div>
+  </section>`,
 
   settings: () => `  <div class="page-head">
     <div>
       <p class="kicker">settings</p>
       <h1>Settings</h1>
-      <div class="desc">Appearance, your account, and the Slack channel.</div>
+      <div class="desc">Appearance, your public profile, your account and the Slack channel.</div>
     </div>
   </div>
   <section class="section">
-    <div class="section-head"><h2>Appearance</h2><span class="tag" id="theme-current">system</span></div>
+    <div class="section-head"><h2>Appearance</h2><span class="tag" id="theme-current">gruvbox</span></div>
     <div class="panel">
       <p class="small muted" style="margin-bottom:12px">Choose how Orbit looks. Saved to your account and remembered in this browser.</p>
       <div class="theme-grid" role="radiogroup" aria-label="Theme">
@@ -792,6 +1085,31 @@ const VIEWS = {
         ).join('')}
       </div>
       <span class="saved" id="theme-saved">saved</span>
+    </div>
+  </section>
+  <section class="section">
+    <div class="section-head"><h2>Public profile</h2><span class="tag" id="profile-state">private</span></div>
+    <div class="panel">
+      <p class="small muted" style="margin-bottom:12px">Pick a username for your public Orbit page. It shows your points and public channel stats only. Nothing is published until you turn it on.</p>
+      <div class="split" style="align-items:end">
+        <div class="field">
+          <label for="settings-username">Username</label>
+          <div style="display:flex;align-items:center;gap:8px">
+            <span class="mono muted">orbit.navaratne.uk/@</span>
+            <input class="input" id="settings-username" maxlength="30" placeholder="your-name" autocomplete="off" spellcheck="false">
+          </div>
+        </div>
+        <div class="field">
+          <label>Visibility</label>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <label class="sw"><input type="checkbox" id="settings-profile-public" aria-label="Publish my public profile"><i></i></label>
+            <span class="small muted">Publicly available</span>
+            <button class="btn tiny" type="button" id="settings-profile-save">Save profile</button>
+            <span class="saved" id="settings-profile-status"></span>
+          </div>
+        </div>
+      </div>
+      <p class="small muted" id="settings-profile-link" style="margin-top:10px"></p>
     </div>
   </section>
   <div class="grid-2">
@@ -844,6 +1162,18 @@ const VIEWS = {
           </div>
           <div class="field"><label for="q-reply">Reply prompt</label><input class="input" id="q-reply"></div>
           <div><button class="btn" type="button" id="q-save">Save question</button></div>
+        </div>
+      </div>
+      <div class="section"><div class="section-head"><h2>Personal channel</h2><span class="saved" id="p-saved"></span></div>
+        <div class="panel" style="padding:16px;display:grid;gap:12px">
+          <div class="field"><label for="p-welcome">Welcome message</label><textarea id="p-welcome" placeholder="Welcome {user}!"></textarea></div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+            <div class="field"><label for="p-welcomer">Welcomer</label><select id="p-welcomer"><option value="1">On</option><option value="0">Off</option></select></div>
+            <div class="field"><label for="p-timezone">Timezone</label><input class="input" id="p-timezone" placeholder="UTC"></div>
+          </div>
+          <div class="field"><label for="p-botname">Bot display name</label><input class="input" id="p-botname" placeholder="Jacob's Orbit"></div>
+          <div class="field"><label for="p-rules">Rules canvas URL</label><input class="input" id="p-rules" placeholder="https://..."></div>
+          <div><button class="btn" type="button" id="p-save">Save personal channel</button></div>
         </div>
       </div>
     </div>
@@ -1009,11 +1339,13 @@ function huddleRows(rows){
 
 function boardRows(rows, viewer){
   if (!rows || !rows.length) return '<li><span class="empty">No points yet.</span></li>';
-  return rows.map(function (row) {
+  return rows.slice(0, 10).map(function (row) {
     const me = viewer && viewer.userId === row.userId;
+    const person = personCell(row.displayName, row.imageUrl, row.userId);
+    const linked = row.profilePath ? '<a href="' + esc(row.profilePath) + '" style="color:inherit;text-decoration:none">' + person + '</a>' : person;
     return '<li' + (me ? ' class="me"' : '') + '>' +
       '<span class="r">' + row.rank + '</span>' +
-      personCell(row.displayName, row.imageUrl, row.userId) +
+      linked +
       '<span class="p">' + num.format(row.points) + '</span>' +
     '</li>';
   }).join('');
@@ -1036,49 +1368,45 @@ function channelRows(channels){
   }).join('');
 }
 
-async function initAgreement(){
-  const slot = $('agreement');
-  if (!slot) return;
-
-  function render(data){
-    slot.classList.remove('hidden');
-    if (data.required) {
-      slot.innerHTML =
-        '<div class="agree">' +
-          '<div>' +
-            '<p class="kicker">one thing first</p>' +
-            '<h2>' + esc(data.title) + '</h2>' +
-            '<p class="agree-body">' + esc(data.body) + '</p>' +
-            '<p class="hint">' + esc(data.note) + '</p>' +
-          '</div>' +
-          '<div class="agree-actions">' +
-            '<button class="btn" type="button" data-agree="1">Allow</button>' +
-            '<button class="btn ghost" type="button" data-agree="0">No thanks</button>' +
-          '</div>' +
-        '</div>';
-      return;
+async function initFeedback(){
+  const body = $('feedback-body');
+  const send = $('feedback-send');
+  const status = $('feedback-status');
+  const list = $('feedback-list');
+  async function load(){
+    try {
+      const data = await api('/api/feedback');
+      const rows = data.feedback || [];
+      list.innerHTML = rows.length
+        ? rows.map(function (item) {
+            return '<div class="feedback-item">' +
+              '<p>' + esc(item.body) + '</p>' +
+              '<div class="small muted" style="margin-top:6px">' +
+                (item.status === 'resolved' ? '<span class="tag ok">resolved</span>' : '<span class="tag">open</span>') +
+                ' <span class="mono">' + esc(String(item.created_at || '').slice(0, 16)) + '</span></div>' +
+              (item.admin_reply ? '<p class="small" style="margin-top:8px"><b>Reply:</b> ' + esc(item.admin_reply) + '</p>' : '') +
+            '</div>';
+          }).join('')
+        : '<p class="small muted">No feedback yet.</p>';
+    } catch (error) {
+      list.innerHTML = '<p class="small muted">Could not load feedback.</p>';
     }
-    slot.innerHTML =
-      '<div class="agree-row">' +
-        '<span>' + esc(data.title) + ':</span>' +
-        '<span class="tag ' + (data.agreed ? 'ok' : '') + '">' + (data.agreed ? 'allowed' : 'off') + '</span>' +
-        '<button class="linkish small" type="button" data-agree="' + (data.agreed ? '0' : '1') + '">' +
-          (data.agreed ? 'Turn off' : 'Turn on') +
-        '</button>' +
-      '</div>';
   }
-
-  slot.addEventListener('click', function (event) {
-    const button = event.target.closest('button[data-agree]');
-    if (!button) return;
-    const agreed = button.dataset.agree === '1';
-    button.disabled = true;
-    api('/api/me/agreement', { method: 'POST', body: JSON.stringify({ agreed: agreed }) })
-      .then(render)
-      .catch(function () { button.disabled = false; });
+  if (send) send.addEventListener('click', function () {
+    const text = body.value.trim();
+    if (!text) { if (status) status.textContent = 'write something first'; return; }
+    send.disabled = true;
+    if (status) status.textContent = '';
+    api('/api/feedback', { method: 'POST', body: JSON.stringify({ body: text, page: view }) })
+      .then(function () {
+        body.value = '';
+        if (status) { status.textContent = 'sent'; status.classList.add('on'); setTimeout(function () { status.classList.remove('on'); }, 1600); }
+        load();
+      })
+      .catch(function () { if (status) status.textContent = 'not sent'; })
+      .finally(function () { send.disabled = false; });
   });
-
-  api('/api/me/agreement').then(render).catch(function () {});
+  load();
 }
 
 async function initMyPoints(){
@@ -1205,28 +1533,38 @@ function slug(name){
 async function initChannels(){
   const saved = $('ch-saved');
   function flash(){ if (!saved) return; saved.classList.add('on'); setTimeout(function () { saved.classList.remove('on'); }, 1200); }
+  const FLAG_HINTS = {
+    enabled: 'Tracking on',
+    auto_replies: 'Bot replies',
+    restrict_triggers: 'Managers only',
+    condensed_review: 'Condensed review',
+    paused: 'Paused for 12h',
+    bot_banned: 'Bot banned',
+  };
 
   async function load(){
     const data = await api('/api/huddles/config');
-    const rows = data.channels.map(function (c) {
+    const cards = data.channels.map(function (c) {
       const managers = (c.owners || []).map(function (o) {
         return '<span class="chip">' + (o.name ? esc(o.name) : '') +
           '<img src="/avatar?u=' + encodeURIComponent(o.id) + '" alt="" onerror="this.style.display=\\'none\\'">' +
           '<button type="button" data-remove="' + esc(c.channelId) + ':' + esc(o.id) + '" aria-label="Remove manager">&times;</button></span>';
       }).join('');
-      return '<tr data-channel="' + esc(c.channelId) + '">' +
-        '<td data-label="Channel"><div class="stack"><span class="name">' + esc(c.name || c.channelId) + '</span><span class="sub mono">' + esc(c.channelId) + '</span></div></td>' +
-        Object.keys(FLAG_LABELS).map(function (flag) {
-          const checked = flag === 'paused' ? c.paused : c[flag] === true || c[flag] === 1 || c[flag] === '1' || c[flag];
-          // A bare switch with no name is a mystery to a screen reader.
-          return '<td data-label="' + esc(FLAG_LABELS[flag]) + '"><label class="sw"><input type="checkbox" data-flag="' + flag + '" aria-label="' +
-            esc((c.name || c.channelId) + ': ' + FLAG_LABELS[flag]) + '"' + (checked ? ' checked' : '') + '><i></i></label></td>';
-        }).join('') +
-        '<td data-label="Managers"><div class="chips">' + managers +
-          '<input class="input" style="width:110px" placeholder="U0ABC123" data-add="' + esc(c.channelId) + '"></div></td>' +
-      '</tr>';
+      const vis = c.visibility || 'unknown';
+      const visTag = vis === 'public' ? '<span class="tag ok">public</span>' : vis === 'private' ? '<span class="tag warn">private · stats hidden</span>' : '<span class="tag">visibility unknown</span>';
+      const flags = Object.keys(FLAG_HINTS).map(function (flag) {
+        const checked = flag === 'paused' ? c.paused : flag === 'bot_banned' ? Boolean(c.bot_banned) : Boolean(c[flag]);
+        return '<div class="cc-flag' + (flag === 'bot_banned' ? ' danger' : '') + '"><span>' + FLAG_HINTS[flag] + '</span>' +
+          '<label class="sw"><input type="checkbox" data-flag="' + flag + '" aria-label="' + esc((c.name || c.channelId) + ': ' + FLAG_HINTS[flag]) + '"' + (checked ? ' checked' : '') + '><i></i></label></div>';
+      }).join('');
+      return '<article class="channel-card" data-channel="' + esc(c.channelId) + '">' +
+        '<div class="cc-head"><div><div class="cc-name">#' + esc(c.name || c.channelId) + '</div><div class="cc-id">' + esc(c.channelId) + '</div></div><div>' + visTag + '</div></div>' +
+        '<div class="cc-flags">' + flags + '</div>' +
+        '<div class="cc-managers"><span class="cc-managers-label">Managers</span>' + (managers || '<span class="small muted">none yet</span>') +
+          '<input class="input cc-add" placeholder="U0ABC123" data-add="' + esc(c.channelId) + '"></div>' +
+      '</article>';
     }).join('');
-    $('channels-config').innerHTML = rows || '<tr><td colspan="7" class="empty-cell">No channels configured.</td></tr>';
+    $('channels-config').innerHTML = cards || '<div class="panel"><p class="small muted">No channels configured.</p></div>';
 
     const available = data.available || [];
     const section = $('available-section');
@@ -1235,36 +1573,37 @@ async function initChannels(){
         ? '<div class="section-head"><h2>Not tracked yet</h2><span class="tag">' + available.length + '</span></div>' +
           '<div class="panel flush"><div class="table-wrap"><table><thead><tr><th>Channel</th><th></th></tr></thead><tbody>' +
           available.map(function (c) {
-            return '<tr><td data-label="Channel">' + esc(c.name || c.channelId) + '</td><td data-label="" class="act"><button class="btn ghost tiny" data-track="' + esc(c.channelId) + '">Track</button></td></tr>';
+            return '<tr><td data-label="Channel">#' + esc(c.name || c.channelId) + '</td><td data-label="" class="act"><button class="btn ghost tiny" data-track="' + esc(c.channelId) + '">Track</button></td></tr>';
           }).join('') + '</tbody></table></div></div>'
         : '';
     }
   }
 
-  $('channels-config').addEventListener('change', function (event) {
+  const container = $('channels-config');
+  container.addEventListener('change', function (event) {
     const input = event.target.closest('input[data-flag]');
     if (!input) return;
-    const row = input.closest('tr');
-    const channelId = row.dataset.channel;
+    const card = input.closest('[data-channel]');
+    const channelId = card.dataset.channel;
     const flag = input.dataset.flag;
     const body = { channelId: channelId };
-    body[flag] = input.checked ? 1 : 0;
+    if (flag === 'paused') body.paused = input.checked;
+    else body[flag] = input.checked ? 1 : 0;
     api('/api/huddles/config', { method: 'POST', body: JSON.stringify(body) })
       .then(flash)
       .catch(function () { input.checked = !input.checked; });
   });
 
-  $('channels-config').addEventListener('click', function (event) {
+  container.addEventListener('click', function (event) {
     const remove = event.target.closest('button[data-remove]');
     if (remove) {
       const parts = remove.dataset.remove.split(':');
       api('/api/huddles/owners', { method: 'POST', body: JSON.stringify({ channelId: parts[0], remove: parts[1] }) })
         .then(load).catch(function () {});
-      return;
     }
   });
 
-  $('channels-config').addEventListener('keydown', function (event) {
+  container.addEventListener('keydown', function (event) {
     const input = event.target.closest('input[data-add]');
     if (!input || event.key !== 'Enter') return;
     event.preventDefault();
@@ -1282,112 +1621,438 @@ async function initChannels(){
   });
 
   load().catch(function () {
-    $('channels-config').innerHTML = '<tr><td colspan="7" class="empty-cell">Could not load channels.</td></tr>';
-  });
-}
-
-async function initRecaps(){
-  const data = await api('/api/huddles/config');
-  $('recap-channels').innerHTML = data.channels.map(function (c) {
-    const s = slug(c.name || c.channelId) || c.channelId;
-    return '<tr><td data-label="Channel"><div class="stack"><span class="name">' + esc(c.name || c.channelId) + '</span><span class="sub mono">/' + esc(s) + '/recaps</span></div></td>' +
-      '<td data-label="Submissions" class="num">' + num.format(c.recapCount || 0) + '</td>' +
-      '<td data-label="Page"><a class="linkish small" href="/' + encodeURIComponent(s) + '/recaps" target="_blank" rel="noopener">Open page</a></td>' +
-      '<td data-label="" class="act"><button class="btn ghost tiny" data-view="' + esc(c.channelId) + '" data-name="' + esc(c.name || c.channelId) + '">Review</button></td></tr>';
-  }).join('') || '<tr><td colspan="4" class="empty-cell">No channels yet.</td></tr>';
-
-  $('recap-channels').addEventListener('click', async function (event) {
-    const button = event.target.closest('button[data-view]');
-    if (!button) return;
-    const channelId = button.dataset.view;
-    $('recap-view-title').textContent = 'Submissions · ' + button.dataset.name;
-    $('recap-view-section').classList.remove('hidden');
-    $('recap-view').innerHTML = '<tr><td colspan="4" class="empty-cell">loading</td></tr>';
-    try {
-      const submissions = await api('/api/recaps?channelId=' + encodeURIComponent(channelId));
-      $('recap-view').innerHTML = submissions.recaps.length
-        ? submissions.recaps.map(function (entry) {
-            return '<tr><td data-label="When" class="nowrap">' + esc(String(entry.created_at || '').slice(0, 16)) + '</td>' +
-              '<td data-label="Who" class="mono small">' + esc(entry.user_id) + '</td>' +
-              '<td data-label="Moment" style="white-space:normal">' + esc(entry.body) + '</td>' +
-              '<td data-label="Links" class="small">' + (entry.links || []).map(function (link) {
-                return '<a href="' + esc(link) + '" target="_blank" rel="noopener">' + esc(link.replace(/^https:\\/\\//, '')) + '</a>';
-              }).join('<br>') + '</td></tr>';
-          }).join('')
-        : '<tr><td colspan="4" class="empty-cell">No submissions.</td></tr>';
-    } catch (error) {
-      $('recap-view').innerHTML = '<tr><td colspan="4" class="empty-cell">Could not load submissions.</td></tr>';
-    }
+    $('channels-config').innerHTML = '<div class="panel"><p class="small muted">Could not load channels.</p></div>';
   });
 }
 
 async function initUsers(){
-  const data = await api('/api/admin/users');
-  const counts = data.counts || {};
-  $('u-owner').textContent = counts.owner || 0;
-  $('u-manager').textContent = counts.manager || 0;
-  $('u-user').textContent = counts.user || 0;
-  $('u-total').textContent = data.users.length;
+  let data = await api('/api/admin/users');
+  function setCounts(){
+    const counts = data.counts || {};
+    $('u-total').textContent = counts.total != null ? counts.total : data.users.length;
+    $('u-scored').textContent = counts.scored || 0;
+    $('u-bots').textContent = counts.bots || 0;
+    $('u-banned').textContent = counts.banned || 0;
+  }
+  setCounts();
   const search = $('users-search');
-  function render(){
+  const modal = $('user-modal');
+  const modalBody = $('user-modal-body');
+  const modalTitle = $('user-modal-title');
+  let activeId = '';
+  function closeModal(){ modal.classList.add('hidden'); activeId = ''; }
+  function statusTags(user){
+    const tags = [];
+    if (user.banned) tags.push('<span class="tag bad">banned</span>');
+    if (user.isBot) tags.push('<span class="tag warn">user bot</span>');
+    if (user.fakeAdmin) tags.push('<span class="tag">admin</span>');
+    if (!tags.length) tags.push('<span class="tag">active</span>');
+    return tags.join(' ');
+  }
+  function renderList(){
     const q = search ? search.value.trim().toLowerCase() : '';
     const rows = data.users.filter(function (user) {
       if (!q) return true;
-      return String(user.name || '').toLowerCase().includes(q) || String(user.id).toLowerCase().includes(q) || String(user.role || '').toLowerCase().includes(q);
+      return [user.name, user.id, user.role, user.username, user.slackUsername].join(' ').toLowerCase().includes(q);
     });
     $('users-body').innerHTML = rows.map(function (user) {
-      return '<tr>' +
-        '<td data-label="Person">' + personCell(user.name, '/avatar?u=' + encodeURIComponent(user.id), user.id) + '</td>' +
+      const avatar = user.avatarUrl
+        ? '<img class="av" src="' + esc(user.avatarUrl) + '" alt="" loading="lazy">'
+        : '<span class="av">' + esc((user.name || '?').slice(0, 2).toUpperCase()) + '</span>';
+      const profile = user.profilePublic && user.username
+        ? '<a class="linkish small" href="/@' + encodeURIComponent(user.username) + '" target="_blank" rel="noopener">/@' + esc(user.username) + '</a>'
+        : (user.username ? '<span class="small muted">@' + esc(user.username) + ' (private)</span>' : '<span class="small muted">none</span>');
+      return '<tr data-user="' + esc(user.id) + '" style="cursor:pointer">' +
+        '<td data-label="Person"><span class="cell-person">' + avatar + '<span class="stack"><span class="name">' + esc(user.name || user.id) + '</span><span class="sub">' + esc(user.pronouns ? user.pronouns + ' · ' : '') + esc(user.id) + '</span></span></span></td>' +
+        '<td data-label="Points" class="num">' + num.format(user.points || 0) + '</td>' +
         '<td data-label="Role"><span class="tag' + (user.role === 'owner' ? ' ok' : '') + '">' + esc(user.role) + '</span></td>' +
+        '<td data-label="Status">' + statusTags(user) + '</td>' +
+        '<td data-label="Profile">' + profile + '</td>' +
         '<td data-label="Last sign in" class="nowrap small muted">' + (user.lastLoginAt ? esc(String(user.lastLoginAt).slice(0, 16)) : 'never') + '</td>' +
-        '<td data-label="Leaderboard">' + (user.optedIn ? 'on' : 'off') + '</td>' +
-        '<td data-label="" class="act"><button class="btn ghost tiny" data-fake="' + esc(user.id) + '" data-on="' + (user.fakeAdmin ? '1' : '0') + '">Admin: ' + (user.fakeAdmin ? 'on' : 'off') + '</button></td>' +
+        '<td data-label="" class="act"><button class="btn ghost tiny" type="button" data-open-user="' + esc(user.id) + '">Open</button></td>' +
       '</tr>';
-    }).join('') || '<tr><td colspan="5" class="empty-cell">No users.</td></tr>';
+    }).join('') || '<tr><td colspan="7" class="empty-cell">No people found.</td></tr>';
   }
-  render();
-  if (search) search.addEventListener('input', render);
+  function renderDetail(u){
+    const perms = (u.permissionChoices || data.permissionChoices || []).map(function (perm) {
+      const checked = (u.permissions || []).includes(perm.id) ? ' checked' : '';
+      return '<label class="check-item"><input type="checkbox" data-ud-perm value="' + esc(perm.id) + '"' + checked + '>' +
+        '<span><span class="ci-name">' + esc(perm.label) + '</span><span class="ci-desc">' + esc(perm.description || '') + '</span></span></label>';
+    }).join('');
+    const channels = (u.channels || []).map(function (c) {
+      return '<div class="ud-huddle"><span>#' + esc(c.channelName) + '</span><span class="muted">' + num.format(c.huddles) + ' huddles · ' + num.format(c.points) + ' pts · ' + dur(c.seconds) + '</span></div>';
+    }).join('') || '<p class="small muted">No huddles recorded.</p>';
+    const huddles = (u.recentHuddles || []).map(function (h) {
+      const when = new Date((Number(h.startedAt) || 0) * 1000).toISOString().slice(0, 10);
+      return '<div class="ud-huddle"><span><a href="/admin/huddles/' + encodeURIComponent(h.callId) + '">' + esc(h.callId) + '</a> · #' + esc(h.channelName || h.channelId) + '</span><span class="muted">' + when + ' · ' + dur(h.seconds) + ' · ' + num.format(h.points || 0) + ' pts</span></div>';
+    }).join('') || '<p class="small muted">No recent huddles.</p>';
+    const managed = (u.managedChannels || []).map(function (c) { return '#' + c.name; }).join(', ');
+    const avatar = u.avatarUrl
+      ? '<img class="av" src="' + esc(u.avatarUrl) + '" alt="">'
+      : '<span class="av">' + esc((u.name || '?').slice(0, 2).toUpperCase()) + '</span>';
+    modalTitle.textContent = u.name || u.id;
+    modalBody.innerHTML =
+      '<div class="ud-head">' + avatar + '<div><div class="ud-name">' + esc(u.name || u.id) + '</div>' +
+        '<div class="ud-sub">' + (u.username ? '@' + esc(u.username) + ' · ' : '') + esc(u.role) + (u.pronouns ? ' · ' + esc(u.pronouns) : '') + ' · ' + esc(u.id) + '</div></div>' +
+        '<div style="margin-left:auto">' + statusTags(u) + '</div></div>' +
+      '<div class="ud-stats">' +
+        '<div class="ud-stat"><div class="k">Points</div><div class="v">' + num.format(u.points || 0) + '</div></div>' +
+        '<div class="ud-stat"><div class="k">Rank</div><div class="v">' + (u.rank ? '#' + u.rank : '-') + '</div></div>' +
+        '<div class="ud-stat"><div class="k">Huddles</div><div class="v">' + num.format(u.huddleCount || 0) + '</div></div>' +
+        '<div class="ud-stat"><div class="k">Time</div><div class="v" style="font-size:18px">' + dur(u.totalSeconds || 0) + '</div></div>' +
+      '</div>' +
+      '<div class="ud-block"><h3>Account</h3><div class="kv-list">' +
+        '<div class="k">Slack username</div><div class="v">' + esc(u.slackUsername || '-') + '</div>' +
+        '<div class="k">Hack Club Auth</div><div class="v">' + (u.hackclubId ? 'linked' : 'not linked') + '</div>' +
+        '<div class="k">Email</div><div class="v">' + esc(u.email || '-') + '</div>' +
+        '<div class="k">Last sign in</div><div class="v">' + esc(String(u.lastLoginAt || 'never').slice(0, 16)) + '</div>' +
+        '<div class="k">Managed channels</div><div class="v">' + esc(managed || 'none') + '</div>' +
+      '</div></div>' +
+      '<div class="ud-block"><h3>Moderation</h3>' +
+        '<div class="ud-actions" style="margin-bottom:8px">' +
+          '<label class="small" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="ud-banned"' + (u.banned ? ' checked' : '') + '> Banned (cannot sign in, off the board)</label>' +
+          '<label class="small" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="ud-isbot"' + (u.isBot ? ' checked' : '') + '> User bot (cannot sign in, earn or count as a person)</label>' +
+        '</div>' +
+        '<div class="ud-actions"><button class="btn tiny" type="button" id="ud-save-flags">Save moderation</button><span class="saved" id="ud-flags-status"></span></div>' +
+      '</div>' +
+      '<div class="ud-block"><h3>Access</h3><p class="small muted" style="margin-bottom:8px">Give this person access to specific parts of Orbit.</p>' +
+        '<div class="ud-perms">' + perms + '</div>' +
+        '<div class="ud-actions" style="margin-top:10px"><button class="btn tiny" type="button" id="ud-save-perms">Save access</button><span class="saved" id="ud-perms-status"></span></div>' +
+      '</div>' +
+      '<div class="ud-block"><h3>Public profile</h3>' +
+        '<div class="split" style="align-items:end">' +
+          '<div class="field"><label for="ud-username">Username</label><input class="input" id="ud-username" maxlength="30" value="' + esc(u.username || '') + '" placeholder="username"></div>' +
+          '<div class="field"><label>Visibility</label><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><label class="sw"><input type="checkbox" id="ud-public"' + (u.profilePublic ? ' checked' : '') + '><i></i></label><span class="small muted">Public page</span><button class="btn tiny" type="button" id="ud-save-profile">Save profile</button><span class="saved" id="ud-profile-status"></span></div></div>' +
+        '</div>' +
+        (u.username && u.profilePublic ? '<p class="small muted" style="margin-top:8px">Live at <a href="/@' + encodeURIComponent(u.username) + '" target="_blank" rel="noopener">/@' + esc(u.username) + '</a></p>' : '') +
+      '</div>' +
+      '<div class="ud-block"><h3>Channels</h3><div class="ud-huddles">' + channels + '</div></div>' +
+      '<div class="ud-block"><h3>Recent huddles</h3><div class="ud-huddles">' + huddles + '</div></div>';
+
+    function save(patch, statusId, message){
+      const statusEl = $(statusId);
+      if (statusEl) statusEl.textContent = 'saving...';
+      return api('/api/admin/users/' + encodeURIComponent(u.id), { method: 'POST', body: JSON.stringify(patch) })
+        .then(function (res) {
+          if (statusEl) { statusEl.textContent = message || 'saved'; statusEl.classList.add('on'); setTimeout(function () { statusEl.classList.remove('on'); }, 1200); }
+          renderDetail(res.user);
+          refreshList();
+        })
+        .catch(function (error) {
+          if (statusEl) statusEl.textContent = (error && error.message === 'sike') ? 'SIKE' : ((error && error.message) || 'failed');
+        });
+    }
+    const flagsBtn = $('ud-save-flags');
+    if (flagsBtn) flagsBtn.onclick = function () {
+      save({ banned: Boolean($('ud-banned').checked), isBot: Boolean($('ud-isbot').checked) }, 'ud-flags-status');
+    };
+    const permsBtn = $('ud-save-perms');
+    if (permsBtn) permsBtn.onclick = function () {
+      const chosen = Array.from(modalBody.querySelectorAll('[data-ud-perm]')).filter(function (el) { return el.checked; }).map(function (el) { return el.value; });
+      save({ permissions: chosen }, 'ud-perms-status');
+    };
+    const profileBtn = $('ud-save-profile');
+    if (profileBtn) profileBtn.onclick = function () {
+      save({ username: $('ud-username').value.trim().toLowerCase().replace(/^@/, ''), profilePublic: Boolean($('ud-public').checked) }, 'ud-profile-status');
+    };
+  }
+  async function refreshList(){
+    try {
+      data = await api('/api/admin/users');
+      setCounts();
+      renderList();
+    } catch (error) {}
+  }
+  async function openUser(id){
+    activeId = id;
+    modal.classList.remove('hidden');
+    modalTitle.textContent = 'Person';
+    modalBody.innerHTML = '<p class="small muted">Loading...</p>';
+    try {
+      const detail = await api('/api/admin/users/' + encodeURIComponent(id));
+      if (activeId === id) renderDetail(detail);
+    } catch (error) {
+      modalBody.innerHTML = '<p class="small muted">' + esc((error && error.message) || 'Could not load this person.') + '</p>';
+    }
+  }
+  renderList();
+  if (search) search.addEventListener('input', renderList);
   $('users-body').addEventListener('click', function (event) {
-    const button = event.target.closest('button[data-fake]');
-    if (!button) return;
-    button.disabled = true;
-    api('/api/admin/fake-admins', { method: 'POST', body: JSON.stringify({ userId: button.dataset.fake, enabled: button.dataset.on !== '1' }) })
-      .then(initUsers)
-      .catch(function () { button.disabled = false; });
+    const row = event.target.closest('[data-user], [data-open-user]');
+    if (!row) return;
+    openUser(row.dataset.openUser || row.dataset.user);
+  });
+  $('user-modal-close').onclick = closeModal;
+  modal.addEventListener('click', function (event) { if (event.target === modal) closeModal(); });
+  document.addEventListener('keydown', function (event) { if (event.key === 'Escape' && !modal.classList.contains('hidden')) closeModal(); });
+}
+
+async function initMessages(){
+  try {
+    const data = await api('/api/admin/users');
+    $('m-people').innerHTML = data.users.map(function (user) {
+      return '<option value="' + esc(user.id) + '">' + esc(user.name || user.id) + '</option>';
+    }).join('');
+  } catch (error) {}
+
+  const preview = function () {
+    const text = $('m-text').value.trim();
+    $('m-preview').innerHTML = esc(text || 'Your message') + '<br><br><span class="muted">from @jacob</span>';
+  };
+  $('m-text').addEventListener('input', preview);
+  $('m-send').addEventListener('click', function () {
+    const userId = $('m-user').value.trim().toUpperCase();
+    const text = $('m-text').value.trim();
+    const status = $('m-status');
+    if (!userId || !text) { status.textContent = 'need a person and a message'; return; }
+    $('m-send').disabled = true;
+    status.textContent = '';
+    api('/api/admin/messages', { method: 'POST', body: JSON.stringify({ userId: userId, text: text }) })
+      .then(function () { status.textContent = 'sent'; $('m-text').value = ''; preview(); })
+      .catch(function () { status.textContent = 'not sent'; })
+      .finally(function () { $('m-send').disabled = false; });
   });
 }
 
-let maintenanceBound = false;
-function bindMaintenance(){
-  if (maintenanceBound) return;
-  maintenanceBound = true;
+let adminTabsBound = false;
+function bindAdminTabs(){
+  if (adminTabsBound) return;
+  adminTabsBound = true;
   document.addEventListener('click', function (event) {
-    const button = event.target.closest('button[data-maint]');
-    if (!button) return;
-    const status = $('maint-status');
-    button.disabled = true;
-    if (status) { status.classList.remove('on'); status.textContent = 'working'; }
-    api('/api/admin/maintenance', { method: 'POST', body: JSON.stringify({ action: button.dataset.maint }) })
-      .then(function (res) {
-        if (!status) return;
-        status.textContent = res.action === 'snapshot'
-          ? (res.remote ? 'snapshot saved to Orchard' : 'snapshot saved locally')
-          : 'caches cleared';
-        status.classList.add('on');
-        setTimeout(function () { status.classList.remove('on'); }, 2400);
-      })
-      .catch(function (error) {
-        if (status) status.textContent = error && error.message === 'sike' ? '' : 'failed';
-      })
-      .finally(function () { button.disabled = false; });
+    const tab = event.target.closest('[data-admin-tab]');
+    if (!tab) return;
+    const name = tab.dataset.adminTab;
+    document.querySelectorAll('[data-admin-tab]').forEach(function (el) { el.classList.toggle('on', el === tab); });
+    document.querySelectorAll('[data-admin-panel]').forEach(function (panel) {
+      panel.classList.toggle('hidden', panel.dataset.adminPanel !== name);
+    });
   });
 }
 
-function initSettings(){
+async function initAdmin(){
+  bindMaintenance();
+  bindAdminTabs();
+  const data = await api('/api/admin');
+  const orc = data.orchard || {};
+  const statusEl = $('orchard-status');
+  if (statusEl) {
+    statusEl.textContent = orc.status || 'unknown';
+    statusEl.className = 'tag ' + ((orc.status || '').toLowerCase() === 'running' ? 'ok' : '');
+  }
+  $('orchard-memory').textContent = (orc.memoryMB || 0) + ' / ' + (orc.memoryLimitMB || 0) + ' MB';
+  $('orchard-memory-sub').textContent = (orc.memoryPct || 0) + '% of limit';
+  $('orchard-cpu').textContent = (orc.cpuPct || 0) + '%';
+  $('orchard-cpu-sub').textContent = 'request ' + (orc.cpuRequestMilli || 0) + 'm';
+  $('orchard-postgres').textContent = orc.postgres ? (orc.dbSizeMB || 0) + ' MB' : 'local sqlite';
+  $('orchard-postgres-sub').textContent = orc.postgres ? (orc.dbLatencyMs || 0) + ' ms query' : 'not on Orchard Postgres';
+  $('orchard-uptime').textContent = dur(orc.uptimeSeconds || 0);
+  $('orchard-node').textContent = orc.node || 'node';
+  const details = [
+    ['Deployment', esc(orc.deployment || 'orbit')],
+    ['Status', esc(orc.status || 'unknown')],
+    ['Build tag', '<span class="mono">' + esc(orc.buildTag || 'dev') + '</span>'],
+    ['Pod', '<span class="mono">' + esc(orc.pod || '') + '</span>'],
+    ['Node', '<span class="mono">' + esc(orc.node || '') + '</span>'],
+    ['Process uptime', esc(dur(orc.uptimeSeconds || 0))],
+    ['Requests since start', num.format(orc.requestsSinceStart || 0)],
+    ['Postgres connected', orc.postgres ? 'yes' : 'no (local sqlite)'],
+    ['Database size', orc.postgres ? esc(String(orc.dbSizeMB || 0)) + ' MB' : 'n/a'],
+    ['DB query latency', orc.postgres ? esc(String(orc.dbLatencyMs || 0)) + ' ms' : 'n/a'],
+    ['Health endpoint', '<a href="/health" target="_blank" rel="noopener">/health</a>'],
+  ];
+  const det = $('orchard-details');
+  if (det) det.innerHTML = details.map(function (row) {
+    return '<div class="k">' + row[0] + '</div><div class="v">' + row[1] + '</div>';
+  }).join('');
+  $('admin-permissions').innerHTML = data.permissions.map(function (p) {
+    return '<tr><td data-label="Permission">' + esc(p.label) + '</td><td data-label="Status"><span class="tag ' + (p.granted ? 'ok' : 'bad') + '">' + (p.granted ? 'granted' : 'missing') + '</span></td><td data-label="Detail" class="small muted">' + esc(p.detail) + '</td></tr>';
+  }).join('');
+  const o = data.orphans;
+  $('admin-orphans').innerHTML = '<tr><td data-label="Total" class="num">' + o.total + '</td><td data-label="No channel" class="num">' + o.noChannel + '</td><td data-label="No thread" class="num">' + o.noThread + '</td><td data-label="Active" class="num">' + o.active + '</td><td data-label="Ended" class="num">' + o.ended + '</td></tr>';
+  $('admin-membership').innerHTML = Object.keys(data.membership).map(function (key) {
+    return '<tr><td data-label="Item">' + esc(key) + '</td><td data-label="Value" class="small muted" style="white-space:normal">' + esc(data.membership[key]) + '</td></tr>';
+  }).join('');
+  const activity = data.recentActivity || [];
+  const activityBody = $('admin-activity');
+  if (activityBody) {
+    activityBody.innerHTML = activity.length
+      ? activity.map(function (row) {
+          return '<tr>' +
+            '<td data-label="When" class="nowrap small muted">' + esc(String(row.at || '').slice(0, 16)) + '</td>' +
+            '<td data-label="Who" class="mono small">' + esc(row.userId || 'system') + '</td>' +
+            '<td data-label="Action"><span class="tag">' + esc(row.action) + '</span></td>' +
+            '<td data-label="Detail" class="activity-detail">' + esc(row.detail || '') + '</td>' +
+            '<td data-label="Channel" class="small muted">' + (row.channelName ? '#' + esc(row.channelName) : esc(row.channelId || '')) + '</td>' +
+          '</tr>';
+        }).join('')
+      : '<tr><td colspan="5" class="empty-cell">Nothing logged yet.</td></tr>';
+  }
+  const activityCount = $('activity-count');
+  if (activityCount) activityCount.textContent = activity.length + ' recent';
+
+  // Targets
+  try {
+    const tdata = await api('/api/admin/targets');
+    let targets = tdata.targets || [];
+    function renderTargets(){
+      $('admin-targets-list').innerHTML = targets.map(function (t) {
+        return '<label class="check-item"><input type="checkbox" data-target-id="' + esc(t.id) + '"' + (t.enabled ? ' checked' : '') + '>' +
+          '<span><span class="ci-name">' + esc(t.label) + '</span><span class="ci-desc">' + esc(t.blurb) + '</span>' +
+          '<span class="ci-meta">' + esc(t.metric) + ' · ' + esc(t.direction) + '</span></span></label>';
+      }).join('');
+      $('targets-count').textContent = targets.filter(function (t) { return t.enabled; }).length + ' of ' + targets.length + ' enabled';
+    }
+    renderTargets();
+    const saveTargets = $('targets-save');
+    if (saveTargets) saveTargets.onclick = function () {
+      const disabled = Array.from(document.querySelectorAll('[data-target-id]')).filter(function (el) { return !el.checked; }).map(function (el) { return el.dataset.targetId; });
+      const status = $('targets-status');
+      saveTargets.disabled = true;
+      api('/api/admin/targets', { method: 'POST', body: JSON.stringify({ disabledTargetIds: disabled }) })
+        .then(function (res) {
+          targets = targets.map(function (t) { return Object.assign({}, t, { enabled: (res.enabledTargets || []).includes(t.id) }); });
+          renderTargets();
+          if (status) { status.textContent = 'saved'; status.classList.add('on'); setTimeout(function () { status.classList.remove('on'); }, 1400); }
+        })
+        .catch(function (error) { if (status) status.textContent = (error && error.message) || 'failed'; })
+        .finally(function () { saveTargets.disabled = false; });
+    };
+  } catch (error) {}
+
+  // Triggers
+  let triggers = [];
+  function resetTriggerForm(){
+    $('trigger-id').value = '';
+    $('trigger-name').value = '';
+    $('trigger-words').value = '';
+    $('trigger-scope').value = 'anywhere';
+    $('trigger-match').value = 'contains';
+    $('trigger-responses').value = '';
+    $('trigger-enabled').checked = true;
+  }
+  function renderTriggerList(){
+    $('triggers-count').textContent = triggers.length + ' configured';
+    $('admin-triggers-list').innerHTML = triggers.length
+      ? triggers.map(function (t) {
+          const choices = t.response_choices || [];
+          return '<div class="trigger-card">' +
+            '<div class="tc-top"><div><div class="tc-name">' + esc(t.name) + (t.enabled ? '' : ' <span class="tag warn">off</span>') + '</div>' +
+            '<div class="tc-words">' + esc((t.trigger_words || []).join(', ')) + ' · ' + esc(t.scope) + ' · ' + esc(t.match_mode) + '</div></div>' +
+            '<div class="ud-actions"><span class="tag">' + num.format(t.uses || 0) + ' uses</span>' +
+            '<button class="btn ghost tiny" type="button" data-edit-trigger="' + t.id + '">Edit</button>' +
+            '<button class="btn danger tiny" type="button" data-delete-trigger="' + t.id + '">Delete</button></div></div>' +
+            '<div class="tc-responses">' + esc(choices.join('\\n')) + '</div>' +
+          '</div>';
+        }).join('')
+      : '<p class="small muted">No triggers yet. Add one above.</p>';
+  }
+  function fillTrigger(t){
+    $('trigger-id').value = t.id;
+    $('trigger-name').value = t.name || '';
+    $('trigger-words').value = (t.trigger_words || []).join('\\n');
+    $('trigger-scope').value = t.scope || 'anywhere';
+    $('trigger-match').value = t.match_mode || 'contains';
+    $('trigger-responses').value = (t.response_choices || []).join('\\n');
+    $('trigger-enabled').checked = Boolean(t.enabled);
+    $('trigger-name').focus();
+  }
+  try {
+    const trdata = await api('/api/admin/triggers');
+    triggers = trdata.triggers || [];
+    renderTriggerList();
+    const triggerList = $('admin-triggers-list');
+    triggerList.onclick = function (event) {
+      const editBtn = event.target.closest('[data-edit-trigger]');
+      if (editBtn) {
+        const found = triggers.find(function (t) { return String(t.id) === String(editBtn.dataset.editTrigger); });
+        if (found) fillTrigger(found);
+        return;
+      }
+      const delBtn = event.target.closest('[data-delete-trigger]');
+      if (delBtn) {
+        const id = delBtn.dataset.deleteTrigger;
+        api('/api/admin/triggers/' + encodeURIComponent(id), { method: 'DELETE' })
+          .then(function () { triggers = triggers.filter(function (t) { return String(t.id) !== String(id); }); renderTriggerList(); })
+          .catch(function () {});
+      }
+    };
+    $('trigger-save').onclick = function () {
+      const id = $('trigger-id').value;
+      const status = $('trigger-status');
+      const body = {
+        id: id ? Number(id) : null,
+        name: $('trigger-name').value.trim(),
+        triggerWords: $('trigger-words').value.split('\\n').map(function (w) { return w.trim(); }).filter(Boolean),
+        scope: $('trigger-scope').value,
+        matchMode: $('trigger-match').value,
+        responseChoices: $('trigger-responses').value.split('\\n').map(function (w) { return w.trim(); }).filter(Boolean),
+        enabled: $('trigger-enabled').checked,
+      };
+      api('/api/admin/triggers', { method: 'POST', body: JSON.stringify(body) })
+        .then(function (res) {
+          const saved = res.trigger;
+          const idx = triggers.findIndex(function (t) { return String(t.id) === String(saved.id); });
+          if (idx >= 0) triggers[idx] = saved; else triggers.push(saved);
+          renderTriggerList();
+          resetTriggerForm();
+          if (status) { status.textContent = 'saved'; status.classList.add('on'); setTimeout(function () { status.classList.remove('on'); }, 1400); }
+        })
+        .catch(function (error) { if (status) status.textContent = (error && error.message) || 'failed'; });
+    };
+    $('trigger-reset').onclick = resetTriggerForm;
+  } catch (error) {}
+
+  // Feedback
+  try {
+    const fdata = await api('/api/admin/feedback');
+    const rows = fdata.feedback || [];
+    $('feedback-count').textContent = rows.length + ' total';
+    const list = $('admin-feedback-list');
+    function renderFeedback(){
+      list.innerHTML = rows.length
+        ? rows.map(function (item) {
+            return '<div class="feedback-admin-item" data-feedback-id="' + item.id + '">' +
+              '<div class="fa-top"><div><b>' + esc(item.userName || item.user_id || 'someone') + '</b> <span class="small muted">' + esc(String(item.created_at || '').slice(0, 16)) + (item.page ? ' · ' + esc(item.page) : '') + '</span></div>' +
+              '<span class="tag ' + (item.status === 'resolved' ? 'ok' : '') + '">' + esc(item.status) + '</span></div>' +
+              '<p>' + esc(item.body) + '</p>' +
+              '<div class="field" style="margin-bottom:8px"><label for="fb-reply-' + item.id + '">Reply</label><textarea id="fb-reply-' + item.id + '">' + esc(item.admin_reply || '') + '</textarea></div>' +
+              '<div class="ud-actions"><button class="btn tiny" type="button" data-fb-save="' + item.id + '">Save reply</button>' +
+              '<button class="btn ghost tiny" type="button" data-fb-toggle="' + item.id + '">' + (item.status === 'resolved' ? 'Reopen' : 'Mark resolved') + '</button>' +
+              '<button class="btn danger tiny" type="button" data-fb-delete="' + item.id + '">Delete</button></div>' +
+            '</div>';
+          }).join('')
+        : '<p class="small muted">No feedback yet.</p>';
+    }
+    renderFeedback();
+    list.onclick = function (event) {
+      const saveBtn = event.target.closest('[data-fb-save]');
+      const toggleBtn = event.target.closest('[data-fb-toggle]');
+      const delBtn = event.target.closest('[data-fb-delete]');
+      const id = saveBtn?.dataset.fbSave || toggleBtn?.dataset.fbToggle || delBtn?.dataset.fbDelete;
+      if (!id) return;
+      const item = rows.find(function (r) { return String(r.id) === String(id); });
+      if (!item) return;
+      if (delBtn) {
+        api('/api/admin/feedback/' + encodeURIComponent(id), { method: 'DELETE' })
+          .then(function () { const i = rows.indexOf(item); if (i >= 0) rows.splice(i, 1); renderFeedback(); })
+          .catch(function () {});
+        return;
+      }
+      const body = saveBtn
+        ? { adminReply: ($('fb-reply-' + id) || {}).value || '' }
+        : { status: item.status === 'resolved' ? 'open' : 'resolved' };
+      api('/api/admin/feedback/' + encodeURIComponent(id), { method: 'POST', body: JSON.stringify(body) })
+        .then(function (res) { Object.assign(item, res.feedback); renderFeedback(); })
+        .catch(function () {});
+    };
+  } catch (error) {}
+}
+
+async function initSettings(){
   const grid = document.querySelector('.theme-grid');
   const current = $('theme-current');
   const saved = $('theme-saved');
-  const DEFAULT_THEME = 'system';
+  const DEFAULT_THEME = 'gruvbox';
 
   function apply(theme){
     if (!theme || theme === DEFAULT_THEME) document.documentElement.removeAttribute('data-theme');
@@ -1426,12 +2091,51 @@ function initSettings(){
     if (account) {
       account.innerHTML = [
         ['Display name', esc(data.displayName || 'not set')],
+        ['Pronouns', esc(data.pronouns || 'not set')],
         ['Role', esc(data.role || 'member')],
         ['Leaderboard', data.leaderboardOptIn ? 'visible' : 'hidden'],
       ].map(function (row) {
         return '<div class="k">' + row[0] + '</div><div class="v">' + row[1] + '</div>';
       }).join('');
     }
+
+    const usernameInput = $('settings-username');
+    const publicToggle = $('settings-profile-public');
+    const profileSave = $('settings-profile-save');
+    const profileState = $('profile-state');
+    const profileLink = $('settings-profile-link');
+    const profileStatus = $('settings-profile-status');
+    function renderProfile(username, isPublic) {
+      if (publicToggle) publicToggle.checked = Boolean(isPublic);
+      if (profileState) {
+        profileState.textContent = isPublic ? 'public' : 'private';
+        profileState.className = 'tag' + (isPublic ? ' ok' : '');
+      }
+      if (profileLink) {
+        profileLink.innerHTML = username
+          ? (isPublic ? 'Your page: <a href="/@' + encodeURIComponent(username) + '" target="_blank" rel="noopener">/@' + esc(username) + '</a>' : 'Preview is private until you turn it on. Pick a username and flip the switch.')
+          : 'Choose a username to claim your Orbit page.';
+      }
+    }
+    if (usernameInput && !usernameInput.value) usernameInput.value = data.username || data.slugSuggestion || '';
+    renderProfile(data.username || '', data.profilePublic);
+    if (profileSave) profileSave.addEventListener('click', function () {
+      profileSave.disabled = true;
+      if (profileStatus) profileStatus.textContent = '';
+      api('/api/me/settings', {
+        method: 'POST',
+        body: JSON.stringify({
+          username: usernameInput ? usernameInput.value.trim().toLowerCase().replace(/^@/, '') : '',
+          profilePublic: Boolean(publicToggle && publicToggle.checked),
+        }),
+      }).then(function (res) {
+        renderProfile(res.username || '', res.profilePublic);
+        if (profileStatus) { profileStatus.textContent = 'saved'; profileStatus.classList.add('on'); setTimeout(function () { profileStatus.classList.remove('on'); }, 1400); }
+      }).catch(function (error) {
+        if (profileStatus) profileStatus.textContent = (error && error.message) || 'not saved';
+      }).finally(function () { profileSave.disabled = false; });
+    });
+
     const slot = $('settings-optin-slot');
     if (slot) {
       slot.innerHTML = '<div class="optin-row" style="border-bottom:0;margin-bottom:0;padding-bottom:0">' +
@@ -1485,94 +2189,6 @@ function initSettings(){
   }).catch(function () {});
 }
 
-async function initMessages(){
-  try {
-    const data = await api('/api/admin/users');
-    $('m-people').innerHTML = data.users.map(function (user) {
-      return '<option value="' + esc(user.id) + '">' + esc(user.name || user.id) + '</option>';
-    }).join('');
-  } catch (error) {}
-
-  const preview = function () {
-    const text = $('m-text').value.trim();
-    $('m-preview').innerHTML = esc(text || 'Your message') + '<br><br><span class="muted">from @jacob</span>';
-  };
-  $('m-text').addEventListener('input', preview);
-  $('m-send').addEventListener('click', function () {
-    const userId = $('m-user').value.trim().toUpperCase();
-    const text = $('m-text').value.trim();
-    const status = $('m-status');
-    if (!userId || !text) { status.textContent = 'need a person and a message'; return; }
-    $('m-send').disabled = true;
-    status.textContent = '';
-    api('/api/admin/messages', { method: 'POST', body: JSON.stringify({ userId: userId, text: text }) })
-      .then(function () { status.textContent = 'sent'; $('m-text').value = ''; preview(); })
-      .catch(function () { status.textContent = 'not sent'; })
-      .finally(function () { $('m-send').disabled = false; });
-  });
-}
-
-async function initAdmin(){
-  bindMaintenance();
-  const data = await api('/api/admin');
-  const orc = data.orchard || {};
-  const statusEl = $('orchard-status');
-  if (statusEl) {
-    statusEl.textContent = orc.status || 'unknown';
-    statusEl.className = 'tag ' + ((orc.status || '').toLowerCase() === 'running' ? 'ok' : '');
-  }
-  $('orchard-memory').textContent = (orc.memoryMB || 0) + ' / ' + (orc.memoryLimitMB || 0) + ' MB';
-  $('orchard-memory-sub').textContent = (orc.memoryPct || 0) + '% of limit';
-  $('orchard-cpu').textContent = (orc.cpuPct || 0) + '%';
-  $('orchard-cpu-sub').textContent = 'request ' + (orc.cpuRequestMilli || 0) + 'm';
-  $('orchard-postgres').textContent = orc.postgres ? (orc.dbSizeMB || 0) + ' MB' : 'local sqlite';
-  $('orchard-postgres-sub').textContent = orc.postgres ? (orc.dbLatencyMs || 0) + ' ms query' : 'not on Orchard Postgres';
-  $('orchard-uptime').textContent = dur(orc.uptimeSeconds || 0);
-  $('orchard-node').textContent = orc.node || 'node';
-  const details = [
-    ['Deployment', esc(orc.deployment || 'orbit')],
-    ['Status', esc(orc.status || 'unknown')],
-    ['Build tag', '<span class="mono">' + esc(orc.buildTag || 'dev') + '</span>'],
-    ['Pod', '<span class="mono">' + esc(orc.pod || '') + '</span>'],
-    ['Node', '<span class="mono">' + esc(orc.node || '') + '</span>'],
-    ['Process uptime', esc(dur(orc.uptimeSeconds || 0))],
-    ['Requests since start', num.format(orc.requestsSinceStart || 0)],
-    ['Postgres connected', orc.postgres ? 'yes' : 'no (local sqlite)'],
-    ['Database size', orc.postgres ? esc(String(orc.dbSizeMB || 0)) + ' MB' : 'n/a'],
-    ['DB query latency', orc.postgres ? esc(String(orc.dbLatencyMs || 0)) + ' ms' : 'n/a'],
-    ['Health endpoint', '<a href="/health" target="_blank" rel="noopener">/health ↗</a>'],
-  ];
-  const det = $('orchard-details');
-  if (det) det.innerHTML = details.map(function (row) {
-    return '<div class="k">' + row[0] + '</div><div class="v">' + row[1] + '</div>';
-  }).join('');
-  $('admin-permissions').innerHTML = data.permissions.map(function (p) {
-    return '<tr><td data-label="Permission">' + esc(p.label) + '</td><td data-label="Status"><span class="tag ' + (p.granted ? 'ok' : 'bad') + '">' + (p.granted ? 'granted' : 'missing') + '</span></td><td data-label="Detail" class="small muted">' + esc(p.detail) + '</td></tr>';
-  }).join('');
-  const o = data.orphans;
-  $('admin-orphans').innerHTML = '<tr><td data-label="Total" class="num">' + o.total + '</td><td data-label="No channel" class="num">' + o.noChannel + '</td><td data-label="No thread" class="num">' + o.noThread + '</td><td data-label="Active" class="num">' + o.active + '</td><td data-label="Ended" class="num">' + o.ended + '</td></tr>';
-  $('admin-membership').innerHTML = Object.keys(data.membership).map(function (key) {
-    return '<tr><td data-label="Item">' + esc(key) + '</td><td data-label="Value" class="small muted" style="white-space:normal">' + esc(data.membership[key]) + '</td></tr>';
-  }).join('');
-  const activity = data.recentActivity || [];
-  const activityBody = $('admin-activity');
-  if (activityBody) {
-    activityBody.innerHTML = activity.length
-      ? activity.map(function (row) {
-          return '<tr>' +
-            '<td data-label="When" class="nowrap small muted">' + esc(String(row.at || '').slice(0, 16)) + '</td>' +
-            '<td data-label="Who" class="mono small">' + esc(row.userId || 'system') + '</td>' +
-            '<td data-label="Action"><span class="tag">' + esc(row.action) + '</span></td>' +
-            '<td data-label="Detail" class="activity-detail">' + esc(row.detail || '') + '</td>' +
-            '<td data-label="Channel" class="small muted">' + (row.channelName ? '#' + esc(row.channelName) : esc(row.channelId || '')) + '</td>' +
-          '</tr>';
-        }).join('')
-      : '<tr><td colspan="5" class="empty-cell">Nothing logged yet.</td></tr>';
-  }
-  const activityCount = $('activity-count');
-  if (activityCount) activityCount.textContent = activity.length + ' recent';
-}
-
 async function initJLog(){
   const data = await api('/api/j-log');
   const s = data.settings;
@@ -1583,6 +2199,11 @@ async function initJLog(){
   $('q-time').value = s.daily_question_send_time || '09:00';
   $('q-enabled').value = Number(s.daily_question_enabled) ? '1' : '0';
   $('q-reply').value = s.daily_question_reply_text || '';
+  $('p-welcome').value = s.welcome_message_content || '';
+  $('p-welcomer').value = Number(s.welcomer_enabled) ? '1' : '0';
+  $('p-timezone').value = s.timezone || 'UTC';
+  $('p-botname').value = s.bot_display_name || '';
+  $('p-rules').value = s.rules_canvas_url || '';
   $('q-history').innerHTML = (data.recentQuestions || []).map(function (q) {
     return '<li><span class="n">' + esc(q) + '</span></li>';
   }).join('') || '<li><span class="empty">Nothing yet.</span></li>';
@@ -1604,6 +2225,18 @@ async function initJLog(){
       daily_question_enabled: Number($('q-enabled').value),
       daily_question_reply_text: $('q-reply').value,
     }) }).catch(function () {});
+  });
+  $('p-save').addEventListener('click', function () {
+    api('/api/j-log/settings', { method: 'POST', body: JSON.stringify({
+      welcome_message_content: $('p-welcome').value,
+      welcomer_enabled: Number($('p-welcomer').value),
+      timezone: $('p-timezone').value,
+      bot_display_name: $('p-botname').value,
+      rules_canvas_url: $('p-rules').value,
+    }) }).then(function () {
+      var el = $('p-saved');
+      if (el) { el.textContent = 'saved'; el.classList.add('on'); setTimeout(function () { el.classList.remove('on'); }, 1400); }
+    }).catch(function () {});
   });
 }
 
@@ -1643,10 +2276,10 @@ async function initOpencode(){
 }
 
 initJoinPrompt();
-if (view === 'dashboard') { initAgreement(); initMyPoints().catch(function () {}); initDashboard(); }
+if (view === 'dashboard') { initMyPoints().catch(function () {}); initDashboard(); }
 else if (view === 'huddles') initHuddles().catch(function () {});
 else if (view === 'channels') initChannels().catch(function () {});
-else if (view === 'recaps') initRecaps().catch(function () {});
+else if (view === 'feedback') initFeedback();
 else if (view === 'users') initUsers().catch(function () {});
 else if (view === 'messages') initMessages().catch(function () {});
 else if (view === 'admin') initAdmin().catch(function () {});

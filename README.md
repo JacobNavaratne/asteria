@@ -42,8 +42,8 @@ Orbit is split into two halves: **Orbit Channel Management**, which runs your pe
 - A Slack app created from the manifest in this repository.
 - A Slack Bot User OAuth Token.
 - A Slack App-Level Token with the `connections:write` scope.
-- A Hack Club AI API key.
-- A valid Hack Club AI model name, such as `qwen/qwen3-32b`.
+- Optional: a Hack Club AI API key (only used for the optional Daily Question).
+- A Hack Club Auth OAuth app (client ID and secret) for signing in to the website.
 - A Hack Club Nest server (or any Debian-based server) to run it on.
 
 ## Quick Start
@@ -91,7 +91,10 @@ If you change scopes in the manifest later, reinstall the app in Slack so the ne
 | `SLACK_SIGNING_SECRET`          | Yes      | Loaded for Bolt configuration consistency.                | None                               |
 | `PERSONAL_CHANNEL_OWNER_ID`     | Yes      | Slack user ID of the only person allowed to edit Orbit. | None                               |
 | `PERSONAL_CHANNEL_ID`           | Yes      | The Slack channel Orbit manages.                        | None                               |
-| `HACKCLUB_AI_KEY`               | Yes      | Hack Club AI API key.                                     | None                               |
+| `HACKCLUB_AUTH_CLIENT_ID`       | Yes      | Hack Club Auth app client ID.                              | None                               |
+| `HACKCLUB_AUTH_CLIENT_SECRET`   | Yes      | Hack Club Auth app client secret.                          | None                               |
+| `PUBLIC_URL`                    | Yes      | Public origin, used for auth redirects and DM links.       | `https://orbit.navaratne.uk`       |
+| `HACKCLUB_AI_KEY`               | No       | Hack Club AI API key (only for Daily Questions).            | None                               |
 | `HACKCLUB_AI_MODEL`             | No       | Hack Club AI model to use for Daily Questions.            | `qwen/qwen3-32b`                   |
 | `HACKCLUB_AI_BASE_URL`          | No       | OpenAI-compatible Hack Club AI base URL.                  | `https://ai.hackclub.com/proxy/v1` |
 | `ASTERIA_DB_PATH`               | No       | Path to the SQLite database file.                         | `./data/asteria.sqlite`            |
@@ -301,8 +304,10 @@ Orbit uses the OpenAI-compatible Hack Club AI endpoint at `https://ai.hackclub.c
 
 ## Design credits
 
-The website's visual language takes heavy inspiration from [JacobNavaratne/xmas-notes](https://github.com/JacobNavaratne/xmas-notes)
-(Allo type, neutral light/dark surfaces, hairline cards, a single rose accent, compact admin shell,
-sticky mobile tab strip and card-style tables on phones). It also builds on the base site design
-from [hugs.gideon.zip](https://hugs.gideon.zip/) by Gideon ([heygideon/hugs-bot](https://github.com/heygideon/hugs-bot)).
-Allo and the other bundled fonts are under the SIL Open Font License (see `assets/fonts/OFL-*.txt`).
+The website uses the [Hack Club design system](https://design.hackclub.com/) in Gruvbox Dark
+(Phantom Sans and Zarathustra type, pill controls, sticker cards and semantic tokens). Early layout
+work took inspiration from [JacobNavaratne/xmas-notes](https://github.com/JacobNavaratne/xmas-notes),
+and the base site design seed came from [hugs.gideon.zip](https://hugs.gideon.zip/) by Gideon
+([heygideon/hugs-bot](https://github.com/heygideon/hugs-bot)). The bundled fonts are under their
+respective open font licenses (see `assets/fonts/OFL-*.txt`). Hack Club art and the flag come from
+Hack Club's public assets.

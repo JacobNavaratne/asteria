@@ -221,7 +221,6 @@ const POINT_GROUPS = {
  * @param {Array}  input.members     every member row for those huddles
  * @param {Array}  input.attendance  every attendance row for those huddles
  * @param {Array}  input.awards      this person's award rows
- * @param {Array}  input.recaps      this person's recaps
  * @param {string} input.timezone    IANA zone the wall clock bins use
  * @param {number} input.year
  * @param {object} input.rank        { rank, ranked, points } or null when unknown
@@ -232,7 +231,6 @@ export function buildWrappedReport({
   members = [],
   attendance = [],
   awards = [],
-  recaps = [],
   timezone = 'UTC',
   year = new Date().getUTCFullYear(),
   rank = null,
@@ -373,18 +371,6 @@ export function buildWrappedReport({
     .sort((a, b) => b.points - a.points)
     .map((group) => ({ ...group, ...POINT_GROUPS[group.kind] }));
 
-  const recapList = recaps
-    .map((row) => {
-      const created = DateTime.fromSQL(String(row.created_at || ''), { zone: 'utc' });
-      return {
-        body: String(row.body || '').trim(),
-        channelName: String(row.channel_name || row.channel_id || ''),
-        date: created.isValid ? created.setZone(zone).toFormat('d LLL') : '',
-      };
-    })
-    .filter((recap) => recap.body)
-    .slice(0, 3);
-
   const first = attended[0]?.huddle || null;
   const last = attended.at(-1)?.huddle || null;
   const streak = longestDailyStreak(days);
@@ -445,7 +431,6 @@ export function buildWrappedReport({
   const sameStarts = sameStartsEntry && sameStartsEntry.count >= 2 ? sameStartsEntry : null;
 
   const messageAwards = pointGroups.get('message')?.count || 0;
-  const recapsWritten = recaps.filter((row) => String(row.body || '').trim()).length;
 
   return {
     userId,
@@ -487,7 +472,6 @@ export function buildWrappedReport({
     lateNight,
     earlyBird,
     sameStarts,
-    recapsWritten,
     longest: longest
       ? {
           seconds: longest.seconds,
@@ -509,7 +493,6 @@ export function buildWrappedReport({
     buddies: buddyList,
     channels: [...channels.values()].sort((a, b) => b.huddles - a.huddles || b.seconds - a.seconds).slice(0, 5),
     points: { total: pointTotal, breakdown, messageAwards },
-    recaps: recapList,
     weekdayNames: WEEKDAYS,
   };
 }

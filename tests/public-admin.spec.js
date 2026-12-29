@@ -153,12 +153,17 @@ describe('public side', () => {
         'opted-out people and bots are dropped, while private-channel points still count',
       );
       assert.equal('userId' in data.leaderboard[0], false, 'no raw Slack ids in public rows');
-      assert(!text.includes('secret-room'), 'private channel name never leaves the server');
+      assert(text.includes('secret-room'), 'private channel names are never hidden');
       assert(!text.includes('cpriv'), 'private channel id never leaves the server');
-      assert.deepEqual(
-        data.channels.map((channel) => channel.name),
-        ['public-lounge'],
-      );
+      const privateRow = data.channels.find((channel) => channel.name === 'secret-room');
+      assert(privateRow, 'the private channel is listed by name');
+      assert.equal(privateRow.private, true);
+      assert.equal(privateRow.huddles, null, 'private channel stats stay hidden');
+      assert.equal(privateRow.seconds, null);
+      assert.equal(privateRow.people, null);
+      const publicRow = data.channels.find((channel) => channel.name === 'public-lounge');
+      assert.equal(publicRow.private, false);
+      assert.equal(publicRow.huddles, 1, 'public channels show all stats');
 
       const page = await fetch(`${harness.base}/leaderboard`);
       assert.equal(page.status, 200);

@@ -2,18 +2,17 @@
  * The public side of Orbit.
  *
  * The leaderboard and aggregate totals cover every tracked channel the bot is
- * in (the same board signed-in people see), subject to each person's opt-out.
- * Private channel names, per-channel stats and huddle pages never leave this
- * module: only public channels are listed in the channels section. No raw
- * Slack user ids are returned; display names and avatars are enough for a board.
+ * in (the same board signed-in people see), subject to each person's opt-out,
+ * ban or user-bot flag. Private channel names are shown because they are part
+ * of the workspace's channel list, but their stats and people stay hidden.
+ * Public channels show all of their stats. No raw Slack user ids are returned.
  */
-export async function buildPublicData({ store, botChannels, cachet }) {
+export async function buildPublicData({ store, botChannels, cachet, page = 1, pageSize = 10 }) {
   const channelIds = await Promise.resolve(botChannels?.list ? botChannels.list() : []).catch(() => []);
   const botSet = new Set(Array.isArray(channelIds) ? channelIds : []);
   const trackedAll = store.listTrackedHuddleChannels().filter((channel) => botSet.has(channel.channel_id));
   const tracked = trackedAll.filter((channel) => Number(channel.is_private) === 0);
   const publicIds = tracked.map((channel) => channel.channel_id);
-  const publicSet = new Set(publicIds);
   const scopeIds = trackedAll.map((channel) => channel.channel_id);
   const scopeSet = new Set(scopeIds);
 
@@ -48,48 +47,70 @@ export async function buildPublicData({ store, botChannels, cachet }) {
     }
   }
 
-  const rows = scopeIds.length > 0 ? store.listHuddleLeaderboard(50, scopeIds) : [];
+  const dashboardRows = typeof store.listDashboardUsers === 'function' ? store.listDashboardUsers() : [];
+  const userById = new Map(dashboardRows.map((row) => [row.slack_user_id, row]));
+  const blocked = new Set(
+    dashboardRows.filter((row) => Number(row.banned) === 1 || Number(row.is_bot) === 1).map((row) => row.slack_user_id),
+  );
+  const rows = scopeIds.length > 0 ? store.listHuddleLeaderboardAll(scopeIds) : [];
   const lookupIds = [...new Set([...rows.map((row) => row.user_id), ...people])];
   const profiles = cachet && lookupIds.length > 0 ? await cachet.list(lookupIds).catch(() => ({})) : {};
   const displayName = (userId) => {
     const profile = profiles[userId] || {};
-    return profile.displayName || profile.realName || 'Orbit member';
+    return profile.displayName || profile.realName || userById.get(userId)?.display_name || 'Orbit member';
   };
-  const isBot = (name) => /\[bot\]$/i.test(String(name || ''));
-  const leaderboard = [];
+  const isBot = (userId, name) =>
+    blocked.has(userId) || Boolean(userById.get(userId)?.is_bot) || /\[bot\]$/i.test(String(name || ''));
+  const allLeaderboard = [];
   for (const row of rows) {
+    if (blocked.has(row.user_id)) {
+      continue;
+    }
     const name = displayName(row.user_id);
-    if (isBot(name)) {
+    if (isBot(row.user_id, name)) {
       continue;
     }
     const profile = profiles[row.user_id] || {};
-    leaderboard.push({
-      rank: leaderboard.length + 1,
+    const userRow = userById.get(row.user_id);
+    const publicUsername = userRow && Number(userRow.profile_public) === 1 && userRow.username ? userRow.username : '';
+    allLeaderboard.push({
+      rank: allLeaderboard.length + 1,
       name,
       points: Number(row.points) || 0,
       avatarUrl: profile.imageUrl || (cachet ? cachet.avatarUrl(row.user_id) : ''),
+      profilePath: publicUsername ? `/@${publicUsername}` : '',
     });
   }
-  const humanPeople = [...people].filter((userId) => !isBot(displayName(userId))).length;
+  const safePageSize = Math.max(1, Math.min(50, Number(pageSize) || 10));
+  const totalPages = Math.max(1, Math.ceil(allLeaderboard.length / safePageSize));
+  const safePage = Math.min(Math.max(1, Number(page) || 1), totalPages);
+  const leaderboard = allLeaderboard.slice((safePage - 1) * safePageSize, safePage * safePageSize);
+  const humanPeople = [...people].filter((userId) => !isBot(userId, displayName(userId))).length;
 
   const names =
-    typeof botChannels?.names === 'function' && publicIds.length > 0
-      ? await botChannels.names(publicIds).catch(() => ({}))
+    typeof botChannels?.names === 'function' && scopeIds.length > 0
+      ? await botChannels.names(scopeIds).catch(() => ({}))
       : {};
-  const byId = new Map(tracked.map((channel) => [channel.channel_id, channel]));
-  const channels = publicIds
-    .map((id) => {
+  const byId = new Map(trackedAll.map((channel) => [channel.channel_id, channel]));
+  const channels = trackedAll
+    .map((channel) => {
+      const id = channel.channel_id;
+      const row = byId.get(id) || channel;
+      const name = row?.name || names[id] || channel.name || id;
+      if (Number(row.is_private) !== 0) {
+        // Name is public. Stats and people are not.
+        return { name, private: true, huddles: null, seconds: null, people: null };
+      }
       const bucket = perChannel.get(id) || { huddles: 0, seconds: 0, people: new Set() };
-      const row = byId.get(id);
       return {
-        name: row?.name || names[id] || id,
+        name,
+        private: false,
         huddles: bucket.huddles,
         seconds: bucket.seconds,
         people: bucket.people.size,
       };
     })
-    .filter((channel) => channel.huddles > 0)
-    .sort((a, b) => b.huddles - a.huddles || b.seconds - a.seconds);
+    .sort((a, b) => (b.huddles || 0) - (a.huddles || 0) || a.name.localeCompare(b.name));
 
   return {
     generatedAt: new Date().toISOString(),
@@ -102,6 +123,12 @@ export async function buildPublicData({ store, botChannels, cachet }) {
       channels: publicIds.length,
     },
     leaderboard,
+    pagination: {
+      page: safePage,
+      pageSize: safePageSize,
+      totalPages,
+      totalPeople: allLeaderboard.length,
+    },
     channels,
   };
 }

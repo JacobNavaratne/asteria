@@ -47,12 +47,14 @@ export async function createOrbitRuntime() {
   });
 
   const logger = app.logger;
-  const aiService = createHackClubAiService({
-    apiKey: environment.hackClubAiKey,
-    baseUrl: environment.hackClubAiBaseUrl,
-    model: environment.hackClubAiModel,
-    logger,
-  });
+  const aiService = environment.hackClubAiKey
+    ? createHackClubAiService({
+        apiKey: environment.hackClubAiKey,
+        baseUrl: environment.hackClubAiBaseUrl,
+        model: environment.hackClubAiModel,
+        logger,
+      })
+    : null;
 
   const scheduler = createScheduler({
     store,

@@ -29,7 +29,9 @@ export function loadEnvironment() {
     personalChannelId: requireValue('PERSONAL_CHANNEL_ID'),
     // Where the dashboard lives, used to build sign in links the bot DMs out.
     publicUrl: (process.env.PUBLIC_URL || process.env.ASTERIA_PUBLIC_URL || '').replace(/\/+$/, ''),
-    hackClubAiKey: requireValue('HACKCLUB_AI_KEY'),
+    // Optional. Hack Club AI is only used to write the optional daily question;
+    // everything else in Orbit works without it.
+    hackClubAiKey: process.env.HACKCLUB_AI_KEY ?? '',
     hackClubAiModel: process.env.HACKCLUB_AI_MODEL ?? 'qwen/qwen3-32b',
     hackClubAiBaseUrl: process.env.HACKCLUB_AI_BASE_URL ?? 'https://ai.hackclub.com/proxy/v1',
     databasePath: process.env.ASTERIA_DB_PATH ?? './data/asteria.sqlite',

@@ -281,7 +281,7 @@ ${THEME_BOOT}
     target?.label
       ? `<p class="note target"><b>Huddle target:</b> ${escapeHtml(target.label)}${
           target.blurb ? ` · ${escapeHtml(target.blurb)}` : ''
-        }${targetWinners ? ` · won by ${escapeHtml(targetWinners)}` : ' · nobody completed it'}</p>`
+        }${targetWinners ? ` · won by ${escapeHtml(targetWinners)}` : isLive ? ' · in play' : ' · nobody completed it'}</p>`
       : ''
   }
   ${

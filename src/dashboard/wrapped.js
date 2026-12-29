@@ -384,7 +384,7 @@ function renderSlides({ report, viewer }) {
   </div>
   <div class="spacer"></div>
   <p class="lede anim" style="--i:3">${escapeHtml(averageSentence(report))}</p>
-  ${report.points.messageAwards || report.recapsWritten ? `<p class="fine anim" style="--i:4">${report.points.messageAwards ? `${escapeHtml(numberLabel(report.points.messageAwards))} best-message awards. ` : ''}${report.recapsWritten ? `${escapeHtml(numberLabel(report.recapsWritten))} recaps written.` : ''}</p>` : ''}`,
+  ${report.points.messageAwards ? `<p class="fine anim" style="--i:4">${escapeHtml(numberLabel(report.points.messageAwards))} best-message awards.</p>` : ''}`,
   });
 
   // 10. Longest
@@ -492,22 +492,7 @@ function renderSlides({ report, viewer }) {
   </div>`,
   });
 
-  // 14. Recaps
-  if (report.recaps.length > 0) {
-    const quote = report.recaps[0];
-    slides.push({
-      id: 'recaps',
-      ms: 11000,
-      html: `
-  <p class="kicker anim" style="--i:0">In your words</p>
-  <blockquote class="quote anim" style="--i:1">${escapeHtml(quote.body.slice(0, 260))}${quote.body.length > 260 ? '…' : ''}</blockquote>
-  <p class="attrib anim" style="--i:2">${escapeHtml(channelLabel(quote.channelName))}${quote.date ? ` · ${escapeHtml(quote.date)}` : ''}</p>
-  <div class="spacer"></div>
-  <p class="fine anim" style="--i:3">${report.recapsWritten > 1 ? `One of ${escapeHtml(numberLabel(report.recapsWritten))} recaps you wrote in Orbit.` : 'A recap you wrote in Orbit.'}</p>`,
-    });
-  }
-
-  // 15. Share
+  // 14. Share
   const cards = [
     report.totals.huddles && { label: 'Huddles', value: numberLabel(report.totals.huddles) },
     { label: 'Time', value: compactDuration(report.totals.seconds) },

@@ -332,7 +332,7 @@ export function createHomeHandlers({
       changes.push(`trigger access ${after.restrictTriggers ? 'owners only' : 'anyone'}`);
     }
     if (before.condensed !== after.condensed) {
-      changes.push(`condensed recaps ${after.condensed ? 'on' : 'off'}`);
+      changes.push(`condensed reviews ${after.condensed ? 'on' : 'off'}`);
     }
     if (before.pausedUntil !== after.pausedUntil) {
       changes.push(after.pausedUntil > Math.floor(Date.now() / 1000) ? 'paused' : 'resumed');

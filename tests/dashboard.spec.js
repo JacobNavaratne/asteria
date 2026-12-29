@@ -74,23 +74,16 @@ async function startDashboard(overrides = {}) {
 }
 
 async function signIn(harness, { slackUserId = 'U0AEYDUCLKF' } = {}) {
-  const send = await fetch(`${harness.base}/api/auth/code`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ slackUserId }),
-  });
-  assert.equal(send.status, 200, 'code request accepted');
-  // Read the real code out of the DM the bot just sent, the way a person would.
-  const dm = harness.client.chat.postMessage.mock.calls.at(-1).arguments[0].text;
-  const code = dm.match(/\*(\d{6})\*/)[1];
-  const body = await fetch(`${harness.base}/api/auth/verify`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ slackUserId, code }),
-  });
-  assert.equal(body.status, 200, 'verification accepted');
-  const cookie = body.headers.get('set-cookie').split(';')[0];
-  return { cookie, role: (await body.json()).role };
+  const link = harness.dashboard.auth.issueMagicLink(slackUserId, harness.base);
+  const token = new URL(link).searchParams.get('token');
+  const response = await fetch(`${harness.base}/auth/magic?token=${encodeURIComponent(token)}`, { redirect: 'manual' });
+  assert.equal(response.status, 302, 'magic link accepted');
+  const cookie = response.headers
+    .getSetCookie()
+    .map((value) => value.split(';')[0])
+    .join('; ');
+  const role = resolvePermissions({ store: harness.store, slackUserId }).role;
+  return { cookie, role };
 }
 
 describe('cachet directory', () => {
@@ -161,10 +154,10 @@ describe('dashboard server', () => {
       assert.equal(landing.status, 200);
       assert.match(landing.headers.get('content-type'), /text\/html/);
       const landingHtml = await landing.text();
-      assert.match(landingHtml, /Orbit/);
+      assert.match(landingHtml, /orbit/);
       assert.match(landingHtml, /<em>scored<\/em> and remembered/, 'the public page explains the product');
-      assert.match(landingHtml, /--accent:#e11d48/, 'the rose accent comes from xmas-notes');
-      assert.match(landingHtml, /prefers-color-scheme:dark/, 'and it follows the system theme');
+      assert.match(landingHtml, /--accent:#fabd2f/, 'the gruvbox yellow accent is used');
+      assert.match(landingHtml, /color-scheme:dark/, 'everything is dark');
       assert.match(landingHtml, /hugs\.gideon\.zip/, 'the design base is credited');
 
       const anonymous = await fetch(`${harness.base}/dashboard`, { redirect: 'manual' });
@@ -200,46 +193,14 @@ describe('dashboard server', () => {
     }
   });
 
-  it('verifies a Slack member id by DM code before creating a session', async () => {
+  it('no longer exposes the old Slack sign in endpoints', async () => {
     const harness = await startDashboard();
     try {
-      assert.equal((await fetch(`${harness.base}/api/stats`)).status, 401, 'stats need a session');
-
-      const bad = await fetch(`${harness.base}/api/auth/verify`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ slackUserId: 'U0AEYDUCLKF', code: '999999' }),
-      });
-      assert.equal(bad.status, 400, 'a wrong code is rejected');
-      assert.equal(harness.client.conversations.open.mock.callCount(), 0, 'and no DM was needed');
-
-      const signedIn = await signIn(harness);
-      assert.equal(signedIn.role, ROLES.OWNER);
-      assert.equal(harness.client.chat.postMessage.mock.callCount(), 1, 'the code was DMd once');
-      assert.match(harness.client.chat.postMessage.mock.calls[0].arguments[0].text, /sign-in code is \*\d{6}\*/);
-
-      const mine = await fetch(`${harness.base}/api/stats`, { headers: { cookie: signedIn.cookie } });
-      const body = await mine.json();
-      assert.equal(body.viewer.signedIn, true);
-      assert.equal(body.viewer.isOwner, true);
-    } finally {
-      await harness.stop();
-    }
-  });
-
-  it('rejects a Slack id that does not look like one before messaging anyone', async () => {
-    const harness = await startDashboard();
-    try {
-      const response = await fetch(`${harness.base}/api/auth/code`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ slackUserId: 'not-an-id' }),
-      });
-      // A typo is the visitor's to fix, so it gets a 400 that says what to
-      // type rather than a 500 that blames us.
-      assert.equal(response.status, 400);
-      assert.match((await response.json()).error, /Slack member ID/);
-      assert.equal(harness.client.conversations.open.mock.callCount(), 0);
+      assert.equal((await fetch(`${harness.base}/api/auth/code`, { method: 'POST' })).status, 404);
+      assert.equal((await fetch(`${harness.base}/api/auth/verify`, { method: 'POST' })).status, 404);
+      const old = await fetch(`${harness.base}/auth/slack/callback?code=x&state=y`, { redirect: 'manual' });
+      assert.equal(old.status, 302);
+      assert.equal(old.headers.get('location'), '/?notice=slack-removed');
     } finally {
       await harness.stop();
     }
@@ -358,65 +319,6 @@ describe('dashboard server', () => {
     }
   });
 
-  it('asks the recap agreement once per person and keeps the answer', async () => {
-    const store = await createTestStore();
-    const harness = await startDashboard({ store });
-    try {
-      const anon = await fetch(`${harness.base}/api/me/agreement`);
-      assert.equal(anon.status, 401, 'signed-out visitors are not asked');
-
-      const user = await signIn(harness, { slackUserId: 'U0PLAIN01' });
-      const first = await (
-        await fetch(`${harness.base}/api/me/agreement`, { headers: { cookie: user.cookie } })
-      ).json();
-      assert.equal(first.required, true, 'the question is open on the first visit');
-      assert.equal(first.agreed, null, 'no answer is invented for them');
-      assert.match(first.body, /huddle history/, 'it says what the answer covers');
-      assert.match(first.note, /never reads or stores your messages/, 'and what it does not');
-
-      const bad = await fetch(`${harness.base}/api/me/agreement`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', cookie: user.cookie },
-        body: JSON.stringify({ agreed: 'yes please' }),
-      });
-      assert.equal(bad.status, 400, 'only a real answer is stored');
-
-      const allow = await fetch(`${harness.base}/api/me/agreement`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', cookie: user.cookie },
-        body: JSON.stringify({ agreed: true }),
-      });
-      assert.equal(allow.status, 200);
-      const allowed = await allow.json();
-      assert.equal(allowed.required, false);
-      assert.equal(allowed.agreed, true);
-
-      const again = await (
-        await fetch(`${harness.base}/api/me/agreement`, { headers: { cookie: user.cookie } })
-      ).json();
-      assert.equal(again.required, false, 'answered once, asked no more');
-      assert.equal(again.agreed, true);
-
-      const off = await (
-        await fetch(`${harness.base}/api/me/agreement`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', cookie: user.cookie },
-          body: JSON.stringify({ agreed: false }),
-        })
-      ).json();
-      assert.equal(off.agreed, false, 'and it can be changed later');
-      assert.equal(off.required, false);
-
-      const other = await signIn(harness, { slackUserId: 'U0PLAIN02' });
-      const otherView = await (
-        await fetch(`${harness.base}/api/me/agreement`, { headers: { cookie: other.cookie } })
-      ).json();
-      assert.equal(otherView.required, true, 'one person answering does not answer for anyone else');
-    } finally {
-      await harness.stop();
-    }
-  });
-
   it('lets the owner send a DM as the bot, signed off from @jacob', async () => {
     const store = await createTestStore();
     const harness = await startDashboard({ store });
@@ -530,55 +432,24 @@ describe('dashboard server', () => {
     }
   });
 
-  it('explains itself when Slack will not let the bot open a DM', async () => {
-    const client = createSlackClientDouble();
-    client.conversations.open = mock.fn(async () => {
-      throw Object.assign(new Error('An API error occurred: channel_not_found'), {
-        data: { error: 'channel_not_found' },
-      });
-    });
-    const harness = await startDashboard({ client });
-    try {
-      const response = await fetch(`${harness.base}/api/auth/code`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ slackUserId: 'U0AEYDUCLKF' }),
-      });
-      assert.equal(response.status, 400, 'the visitor can fix this, so it is not a 500');
-      assert.match((await response.json()).error, /start a chat with the Orbit bot/);
-      // A code that was never delivered must not sit in memory waiting to be
-      // guessed for ten minutes.
-      const verify = await fetch(`${harness.base}/api/auth/verify`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ slackUserId: 'U0AEYDUCLKF', code: '424242' }),
-      });
-      assert.equal(verify.status, 400);
-      assert.match((await verify.json()).error, /Request a new code first/);
-    } finally {
-      await harness.stop();
-    }
-  });
-
-  it('sends /login home with an explanation when the app has no oauth client', async () => {
+  it('sends /login home with an explanation when Hack Club Auth is not configured', async () => {
     const harness = await startDashboard();
     try {
       const response = await fetch(`${harness.base}/login`, { redirect: 'manual' });
       assert.equal(response.status, 302);
-      // The landing page has to say why, otherwise the button looks broken.
-      assert.equal(response.headers.get('location'), '/?notice=dm-link');
-      const landing = await fetch(`${harness.base}/?notice=dm-link`);
+      assert.equal(response.headers.get('location'), '/?notice=hackclub-auth');
+      const landing = await fetch(`${harness.base}/?notice=hackclub-auth`);
       const html = await landing.text();
-      assert.match(html, /DM the bot and it will send you a link/);
+      assert.match(html, /Sign in with Hack Club is not configured/);
     } finally {
       await harness.stop();
     }
   });
 
-  it('rejects a forged Slack callback state', async () => {
+  it('rejects a forged Hack Club Auth callback state', async () => {
     const harness = await startDashboard();
     try {
-      const response = await fetch(`${harness.base}/auth/slack/callback?code=x&state=forged`);
+      const response = await fetch(`${harness.base}/auth/hackclub/callback?code=x&state=forged`);
       assert.equal(response.status, 400);
     } finally {
       await harness.stop();
@@ -874,7 +745,7 @@ describe('the rebuilt site', () => {
       'the public page never asks for signed in data',
     );
     assert.doesNotMatch(landing, /U0[A-Z0-9]{7,}/, 'no real account ids on the public page');
-    assert.match(landing, /Sign in with Slack/);
+    assert.match(landing, /Sign in with Hack Club/);
     assert.match(landing, /hugs\.gideon\.zip/, 'credits the design base');
   });
 
@@ -887,19 +758,29 @@ describe('the rebuilt site', () => {
     assert.doesNotMatch(app, /member id/i, 'no member-id sign in form');
   });
 
-  it('ships the design tokens and no em dashes', () => {
+  it('ships the gruvbox and Hack Club design tokens and no em dashes', () => {
     const html = renderLanding({}) + renderApp({ signedIn: true, role: 'owner', view: 'dashboard' });
-    assert.match(html, /--accent:#e11d48/);
-    assert.match(html, /--accent:#fb7185/, 'with a dark-mode rose too');
-    assert.match(html, /prefers-color-scheme:dark/);
-    assert.match(html, /font-family:'Allo'/, 'uses the xmas-notes Allo face');
-    assert.match(html, /font-variation-settings:'ROND' 50/, 'with the rounded axis set like xmas-notes');
+    assert.match(html, /--accent:#fabd2f/);
+    assert.match(html, /--bg-app:#1d2021/);
+    assert.match(html, /color-scheme:dark/);
+    assert.match(html, /font-family:'Phantom Sans'/);
+    assert.match(html, /font-family:'Zarathustra'/);
     assert.doesNotMatch(html, /\u2014/, 'no em dashes');
   });
 
   it('shows each person exactly the sections they can use', () => {
     const owner = renderApp({ signedIn: true, role: 'owner', view: 'dashboard' });
-    for (const label of ['Dashboard', 'Huddles', 'Channels', 'Recaps', 'Daily update', 'Users', 'Messages', 'Admin']) {
+    for (const label of [
+      'Dashboard',
+      'Huddles',
+      'Channels',
+      'Feedback',
+      'Daily update',
+      'Users',
+      'Messages',
+      'Admin',
+      'Settings',
+    ]) {
       assert(owner.includes('>' + label + '<'), `owner sees ${label}`);
     }
     const manager = renderApp({ signedIn: true, role: 'manager', view: 'dashboard' });
@@ -918,13 +799,6 @@ describe('the rebuilt site', () => {
     const html = renderApp({ signedIn: true, role: 'owner', view: 'dashboard' });
     assert.match(html, /id="my-points"/);
     assert.match(html, /\/api\/me\/points/);
-  });
-
-  it('has one place on the dashboard for the agreement', () => {
-    const html = renderApp({ signedIn: true, role: 'owner', view: 'dashboard' });
-    assert.match(html, /id="agreement"/);
-    assert.match(html, /\/api\/me\/agreement/);
-    assert.match(html, /data-agree/);
   });
 
   it('carries the duration helper the tables use', () => {

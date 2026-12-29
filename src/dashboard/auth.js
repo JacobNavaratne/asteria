@@ -22,10 +22,22 @@ class UserFacingError extends Error {
   }
 }
 
-export function createDashboardAuth({ client, store, logger = console, slackClientId = '', slackClientSecret = '' }) {
-  const oauthConfigured = Boolean(slackClientId && slackClientSecret);
+export function createDashboardAuth({
+  client,
+  store,
+  logger = console,
+  hackclubClientId = process.env.HACKCLUB_AUTH_CLIENT_ID || '',
+  hackclubClientSecret = process.env.HACKCLUB_AUTH_CLIENT_SECRET || '',
+  hackclubBaseUrl = process.env.HACKCLUB_AUTH_BASE_URL || 'https://auth.hackclub.com',
+  fetchImpl = null,
+}) {
+  const baseUrl = String(hackclubBaseUrl || 'https://auth.hackclub.com').replace(/\/+$/, '');
+  const doFetch = (url, init) => (fetchImpl || globalThis.fetch)(url, init);
+  const hackclubAuthConfigured = Boolean(hackclubClientId && hackclubClientSecret);
+  const oauthConfigured = hackclubAuthConfigured;
   const codes = new Map();
   const codeRequests = new Map();
+  let jwksCache = { at: 0, keys: [] };
 
   function randomToken(bytes = 32) {
     return crypto.randomBytes(bytes).toString('base64url');
@@ -55,93 +67,161 @@ export function createDashboardAuth({ client, store, logger = console, slackClie
   }
 
   /**
-   * Slack "Sign in with Slack" (OIDC user token). Needs the app's client id and
-   * secret plus the redirect url registered on the app.
+   * Sign in with Hack Club (OIDC). The OAuth app is registered at
+   * https://auth.hackclub.com with the redirect URI
+   * `${publicUrl}/auth/hackclub/callback` and the scopes openid, profile and
+   * slack_id. Hack Club Auth returns a Slack member id claim, which is the key
+   * Orbit uses to match somebody to their huddles.
    */
-  function slackAuthorizeUrl(req, state, nonce) {
-    const redirectUri = `${publicUrl(req)}/auth/slack/callback`;
+  function hackclubAuthorizeUrl(req, state, nonce) {
+    const redirectUri = `${publicUrl(req)}/auth/hackclub/callback`;
     const params = new URLSearchParams({
-      client_id: slackClientId,
-      scope: 'openid profile',
-      // Slack rejects the authorize request outright without this ("response_type
-      // must be \"code\""), and the openid scope additionally forces a nonce that
-      // has to come back in the id_token.
-      response_type: 'code',
+      client_id: hackclubClientId,
       redirect_uri: redirectUri,
+      response_type: 'code',
+      scope: 'openid profile slack_id',
       state,
     });
     if (nonce) {
       params.set('nonce', nonce);
     }
-    return `https://slack.com/openid/connect/authorize?${params}`;
+    return `${baseUrl}/oauth/authorize?${params}`;
   }
-  /** Claims out of a JWT we got straight from Slack over TLS. No signature re-check here. */
-  function idTokenClaims(idToken) {
-    const segment = String(idToken || '').split('.')[1];
-    if (!segment) {
+
+  function idTokenParts(idToken) {
+    const parts = String(idToken || '').split('.');
+    if (parts.length !== 3) {
       return null;
     }
     try {
-      return JSON.parse(Buffer.from(segment, 'base64url').toString('utf8'));
+      return {
+        header: JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8')),
+        claims: JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')),
+        signingInput: `${parts[0]}.${parts[1]}`,
+        signature: Buffer.from(parts[2], 'base64url'),
+      };
     } catch {
       return null;
     }
   }
 
-  async function exchangeSlackCode(req, code, expectedNonce) {
-    // Uses the same base as the authorize request, byte for byte. PUBLIC_URL is
-    // canonical and always https, which is what Slack has registered.
-    const redirectUri = `${publicUrl(req)}/auth/slack/callback`;
-    // Slack's token endpoint wants a form encoded body with an explicit grant type.
-    // Sending JSON without it came back as `invalid_code` on a code that was fine.
-    const response = await fetch('https://slack.com/api/openid.connect.token', {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        client_id: slackClientId,
-        client_secret: slackClientSecret,
-        code,
-        redirect_uri: redirectUri,
-        grant_type: 'authorization_code',
-      }),
-    });
+  async function discoverJwks({ forceRefresh = false } = {}) {
+    if (!forceRefresh && jwksCache.keys.length && Date.now() - jwksCache.at < 60 * 60 * 1000) {
+      return jwksCache.keys;
+    }
+    const discoveryResponse = await doFetch(`${baseUrl}/.well-known/openid-configuration`);
+    const discovery = await discoveryResponse.json().catch(() => ({}));
+    const jwksUrl = discovery.jwks_uri || `${baseUrl}/oauth/discovery/keys`;
+    const response = await doFetch(jwksUrl);
     const body = await response.json().catch(() => ({}));
-    if (!body.access_token) {
-      throw new Error(body.error || 'openid.connect.token failed');
+    const keys = Array.isArray(body.keys) ? body.keys : [];
+    jwksCache = { at: Date.now(), keys };
+    return keys;
+  }
+
+  async function verifyIdToken(idToken, { expectedNonce = '', clientId = hackclubClientId } = {}) {
+    const parts = idTokenParts(idToken);
+    if (!parts || parts.header.alg !== 'RS256') {
+      throw new Error('Hack Club Auth id_token was not a valid RS256 token');
     }
-    const claims = idTokenClaims(body.id_token);
-    if (expectedNonce) {
-      if (!claims || claims.nonce !== expectedNonce) {
-        throw new Error('id_token nonce did not match the authorize request');
-      }
-      if (claims.aud && claims.aud !== slackClientId) {
-        throw new Error('id_token audience did not match this app');
-      }
+    let keys = await discoverJwks();
+    let jwk = parts.header.kid ? keys.find((key) => key.kid === parts.header.kid) : keys[0];
+    let key = jwk ? crypto.createPublicKey({ key: jwk, format: 'jwk' }) : null;
+    let valid = key ? crypto.verify('RSA-SHA256', Buffer.from(parts.signingInput), key, parts.signature) : false;
+    if (!valid) {
+      keys = await discoverJwks({ forceRefresh: true });
+      jwk = parts.header.kid ? keys.find((entry) => entry.kid === parts.header.kid) : keys[0];
+      key = jwk ? crypto.createPublicKey({ key: jwk, format: 'jwk' }) : null;
+      valid = key ? crypto.verify('RSA-SHA256', Buffer.from(parts.signingInput), key, parts.signature) : false;
     }
-    // The user id comes from the id_token, which the `openid` scope already
-    // guarantees. This used to come from user.info, but the authorize request
-    // only asks for `openid profile`, so the exchanged token carries no
-    // users:read and user.info is refused, which failed the whole sign in.
-    // Depending on user.info for a nicety like the display name is not worth
-    // being unable to sign in.
-    const sub = claims?.sub || '';
-    if (!/^[UW][A-Z0-9]{7,}$/.test(String(sub))) {
-      throw new Error('id_token did not carry a Slack member id');
+    if (!valid) {
+      throw new Error('Hack Club Auth id_token signature did not verify');
     }
-    // Best effort, and allowed to fail: without users:read it always does.
-    let profile = { id: sub };
-    try {
-      const userResponse = await fetch('https://slack.com/api/users.info', {
-        headers: { authorization: `Bearer ${body.access_token}` },
+    const claims = parts.claims || {};
+    if (claims.iss && String(claims.iss).replace(/\/+$/, '') !== baseUrl) {
+      throw new Error('Hack Club Auth id_token issuer did not match');
+    }
+    const audience = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+    if (clientId && !audience.includes(clientId)) {
+      throw new Error('Hack Club Auth id_token audience did not match this app');
+    }
+    if (claims.exp && Number(claims.exp) * 1000 < Date.now()) {
+      throw new Error('Hack Club Auth id_token has expired');
+    }
+    if (expectedNonce && claims.nonce && claims.nonce !== expectedNonce) {
+      throw new Error('Hack Club Auth id_token nonce did not match the authorize request');
+    }
+    return claims;
+  }
+
+  async function postToken(body) {
+    const tries = [
+      { 'content-type': 'application/json', body: JSON.stringify(body) },
+      { 'content-type': 'application/x-www-form-urlencoded', body: new URLSearchParams(body).toString() },
+    ];
+    let lastBody = {};
+    for (const attempt of tries) {
+      const response = await doFetch(`${baseUrl}/oauth/token`, {
+        method: 'POST',
+        headers: { accept: 'application/json', ...attempt },
+        body: attempt.body,
       });
-      const user = await userResponse.json();
-      if (user.ok && user.user?.id) {
-        profile = user.user;
+      lastBody = await response.json().catch(() => ({}));
+      if (response.ok && lastBody.access_token) {
+        return lastBody;
       }
-    } catch {
-      // Sign in has already succeeded on the id_token; a missing name is cosmetic.
+      if (response.status !== 400 && response.status !== 415) {
+        break;
+      }
     }
-    return profile;
+    return lastBody;
+  }
+
+  async function resolveSlackUsername(slackUserId) {
+    try {
+      if (typeof client?.users?.info !== 'function') {
+        return '';
+      }
+      const response = await client.users.info({ user: slackUserId });
+      return String(response?.user?.name || '').trim();
+    } catch {
+      return '';
+    }
+  }
+
+  async function exchangeHackclubCode(req, code, expectedNonce) {
+    const redirectUri = `${publicUrl(req)}/auth/hackclub/callback`;
+    const body = await postToken({
+      client_id: hackclubClientId,
+      client_secret: hackclubClientSecret,
+      redirect_uri: redirectUri,
+      code,
+      grant_type: 'authorization_code',
+    });
+    if (!body.access_token) {
+      throw new Error(body.error || 'Hack Club Auth token exchange failed');
+    }
+    const claims = await verifyIdToken(body.id_token);
+    const slackUserId = String(claims.slack_id || '').trim();
+    if (!/^[UW][A-Z0-9]{7,}$/.test(slackUserId)) {
+      throw new UserFacingError(
+        'Your Hack Club account is not linked to a Hack Club Slack account yet. Sign in to Slack once, then try again.',
+        400,
+      );
+    }
+    const slackUsername = await resolveSlackUsername(slackUserId);
+    const displayName = String(claims.name || claims.nickname || claims.given_name || '').trim();
+    return {
+      id: slackUserId,
+      slackUserId,
+      hackclubId: String(claims.sub || ''),
+      email: String(claims.email || ''),
+      name: displayName,
+      displayName,
+      slackUsername,
+      profile: { display_name: displayName },
+      claims,
+    };
   }
 
   /**
@@ -238,13 +318,29 @@ export function createDashboardAuth({ client, store, logger = console, slackClie
    * clicking it could read the bot's DM, and it lands straight on a signed in
    * session, so there is nothing to copy and no form to fill in.
    */
-  function issueMagicLink(slackUserId, baseUrl) {
+  function issueMagicLink(slackUserId, siteBaseUrl = '') {
     if (!/^[UW][A-Z0-9]{7,}$/.test(String(slackUserId || ''))) {
       throw new UserFacingError('That does not look like a Slack member ID.');
     }
+    if (typeof store.isDashboardUserBlocked === 'function' && store.isDashboardUserBlocked(slackUserId)) {
+      throw new UserFacingError('That account cannot sign in to Orbit right now.', 403);
+    }
     const token = randomToken(24);
-    codes.set(slackUserId, { code: '', magicToken: token, createdAt: Date.now() });
-    return `${String(baseUrl || '').replace(/\/+$/, '')}/auth/magic?token=${encodeURIComponent(token)}`;
+    const expiresAt = Math.floor(Date.now() / 1000) + Math.floor(CODE_TTL_MS / 1000);
+    if (typeof store.createMagicLink === 'function') {
+      store.createMagicLink({ token, slackUserId, purpose: 'dashboard', expiresAt });
+    } else {
+      codes.set(slackUserId, { code: '', magicToken: token, createdAt: Date.now() });
+    }
+    // Always absolute. An empty configured URL used to produce a relative link
+    // in a Slack DM, which Slack will not turn into a clickable URL that works.
+    const origin =
+      String(siteBaseUrl || '').replace(/\/+$/, '') ||
+      String(process.env.PUBLIC_URL || process.env.ASTERIA_PUBLIC_URL || 'https://orbit.navaratne.uk').replace(
+        /\/+$/,
+        '',
+      );
+    return `${origin}/auth/magic?token=${encodeURIComponent(token)}`;
   }
 
   /**
@@ -256,6 +352,13 @@ export function createDashboardAuth({ client, store, logger = console, slackClie
     const wanted = String(token || '');
     if (!wanted) {
       return { ok: false, error: 'That link is not valid.' };
+    }
+    if (typeof store.consumeMagicLink === 'function') {
+      const row = store.consumeMagicLink(wanted);
+      if (!row) {
+        return { ok: false, error: 'That link is not valid, expired, or has already been used.' };
+      }
+      return { ok: true, slackUserId: row.slackUserId };
     }
     for (const [slackUserId, pending] of codes) {
       if (pending.magicToken !== wanted) {
@@ -271,10 +374,20 @@ export function createDashboardAuth({ client, store, logger = console, slackClie
   }
 
   /** Creates the session row and returns the cookie value to hand back. */
-  function completeLogin({ slackUserId, displayName, permissions }) {
+  function completeLogin({
+    slackUserId,
+    displayName = '',
+    permissions,
+    hackclubId = '',
+    email = '',
+    slackUsername = '',
+  }) {
+    if (typeof store.isDashboardUserBlocked === 'function' && store.isDashboardUserBlocked(slackUserId)) {
+      throw new UserFacingError('That account cannot sign in to Orbit right now.', 403);
+    }
     const token = randomToken();
-    store.createDashboardSession({ token, slackUserId, role: permissions.role });
-    store.upsertDashboardUser({ slackUserId, displayName });
+    store.createDashboardSession({ token, slackUserId, role: permissions?.role || 'user' });
+    store.upsertDashboardUser({ slackUserId, displayName, hackclubId, email, slackUsername });
     return token;
   }
 
@@ -288,15 +401,21 @@ export function createDashboardAuth({ client, store, logger = console, slackClie
       store.deleteDashboardSession(token);
       return null;
     }
+    if (typeof store.isDashboardUserBlocked === 'function' && store.isDashboardUserBlocked(session.slack_user_id)) {
+      store.deleteDashboardSession(token);
+      return null;
+    }
     store.touchDashboardSession(token);
     return session;
   }
 
   return {
     oauthConfigured,
+    hackclubAuthConfigured,
     publicUrl,
-    slackAuthorizeUrl,
-    exchangeSlackCode,
+    hackclubAuthorizeUrl,
+    exchangeHackclubCode,
+    verifyIdToken,
     startDmVerification,
     verifyDmCode,
     issueMagicLink,

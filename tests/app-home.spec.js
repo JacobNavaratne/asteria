@@ -1374,7 +1374,7 @@ describe('App Home categories and huddle channel controls', () => {
     assert(configLogs.some((entry) => entry.detail.includes('tracking off')));
     assert(configLogs.some((entry) => entry.detail.includes('auto replies off')));
     assert(configLogs.some((entry) => entry.detail.includes('trigger access owners only')));
-    assert(configLogs.some((entry) => entry.detail.includes('condensed recaps on')));
+    assert(configLogs.some((entry) => entry.detail.includes('condensed reviews on')));
     assert(configLogs.some((entry) => entry.detail.includes('paused')));
     assert(configLogs.some((entry) => entry.detail.includes('resumed')));
     store.close();

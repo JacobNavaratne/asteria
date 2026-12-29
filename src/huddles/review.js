@@ -318,6 +318,7 @@ export async function resolveHuddleThreadMessageStats({
       messages: 0,
       characters: 0,
       reactions: 0,
+      bestReactionCount: 0,
       longestMessage: 0,
       shortestMessage: 0,
       firstAt: Number.parseFloat(stat.ts) || 0,
@@ -326,6 +327,7 @@ export async function resolveHuddleThreadMessageStats({
     entry.messages += 1;
     entry.characters += stat.length;
     entry.reactions += stat.reactions;
+    entry.bestReactionCount = Math.max(entry.bestReactionCount || 0, stat.reactions || 0);
     entry.longestMessage = Math.max(entry.longestMessage, stat.length);
     entry.shortestMessage = entry.messages === 1 ? stat.length : Math.min(entry.shortestMessage, stat.length);
     const at = Number.parseFloat(stat.ts) || 0;

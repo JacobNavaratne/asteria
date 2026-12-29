@@ -59,7 +59,13 @@ export function registerDmDashboardLink({ app, client, auth, store, logger, base
     const slackUserId = message.user;
     let link;
     try {
-      link = auth.issueMagicLink(slackUserId, baseUrl);
+      const origin =
+        String(baseUrl || '').replace(/\/+$/, '') ||
+        String(process.env.PUBLIC_URL || process.env.ASTERIA_PUBLIC_URL || 'https://orbit.navaratne.uk').replace(
+          /\/+$/,
+          '',
+        );
+      link = auth.issueMagicLink(slackUserId, origin);
     } catch (error) {
       logger.error('Could not issue a dashboard sign in link', error);
       return;

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,10 +20,10 @@ after(async () => {
   if (oauth) {
     await oauth.close();
   }
-  if (savedEnv.id === undefined) delete process.env.SLACK_CLIENT_ID;
-  else process.env.SLACK_CLIENT_ID = savedEnv.id;
-  if (savedEnv.secret === undefined) delete process.env.SLACK_CLIENT_SECRET;
-  else process.env.SLACK_CLIENT_SECRET = savedEnv.secret;
+  if (savedEnv.id === undefined) delete process.env.HACKCLUB_AUTH_CLIENT_ID;
+  else process.env.HACKCLUB_AUTH_CLIENT_ID = savedEnv.id;
+  if (savedEnv.secret === undefined) delete process.env.HACKCLUB_AUTH_CLIENT_SECRET;
+  else process.env.HACKCLUB_AUTH_CLIENT_SECRET = savedEnv.secret;
   if (harness) {
     await harness.close();
   }
@@ -79,10 +80,10 @@ describe('a huddle link the bot posts actually resolves', () => {
 
     // Built here rather than in a top level hook: the store is created in this
     // hook, and a server constructed before that captures an undefined store.
-    savedEnv.id = process.env.SLACK_CLIENT_ID;
-    savedEnv.secret = process.env.SLACK_CLIENT_SECRET;
-    process.env.SLACK_CLIENT_ID = 'test-client';
-    process.env.SLACK_CLIENT_SECRET = 'test-secret';
+    savedEnv.id = process.env.HACKCLUB_AUTH_CLIENT_ID;
+    savedEnv.secret = process.env.HACKCLUB_AUTH_CLIENT_SECRET;
+    process.env.HACKCLUB_AUTH_CLIENT_ID = 'test-client';
+    process.env.HACKCLUB_AUTH_CLIENT_SECRET = 'test-secret';
     oauthWarnings = [];
     oauth = createDashboardServer({
       store,
@@ -140,11 +141,14 @@ describe('a huddle link the bot posts actually resolves', () => {
 
     const state = /asteria_oauth_state=([^;]+)/.exec(jar.cookies)?.[1];
     const nonce = /asteria_oauth_nonce=([^;]+)/.exec(jar.cookies)?.[1];
-    const callback = await withStubbedSlack(nonce, async () => {
-      const response = await fetch(`${oauth.base}/auth/slack/callback?code=fake&state=${encodeURIComponent(state)}`, {
-        redirect: 'manual',
-        headers: { cookie: jar.cookies },
-      });
+    const callback = await withStubbedHackClub(nonce, async () => {
+      const response = await fetch(
+        `${oauth.base}/auth/hackclub/callback?code=fake&state=${encodeURIComponent(state)}`,
+        {
+          redirect: 'manual',
+          headers: { cookie: jar.cookies },
+        },
+      );
       assert.equal(response.status, 302);
       return response;
     });
@@ -168,8 +172,8 @@ describe('a huddle link the bot posts actually resolves', () => {
     const jar = await oauthLogin('');
     const state = /asteria_oauth_state=([^;]+)/.exec(jar.cookies)?.[1];
     const nonce = /asteria_oauth_nonce=([^;]+)/.exec(jar.cookies)?.[1];
-    const callback = await withStubbedSlack(nonce, async () =>
-      fetch(`${oauth.base}/auth/slack/callback?code=fake&state=${encodeURIComponent(state)}`, {
+    const callback = await withStubbedHackClub(nonce, async () =>
+      fetch(`${oauth.base}/auth/hackclub/callback?code=fake&state=${encodeURIComponent(state)}`, {
         redirect: 'manual',
         headers: { cookie: jar.cookies },
       }),
@@ -193,26 +197,62 @@ const savedEnv = {};
 async function oauthLogin(next, { setNext = true } = {}) {
   const query = setNext ? next : '';
   const response = await fetch(`${oauth.base}/login${query}`, { redirect: 'manual' });
-  assert.equal(response.status, 302, 'oauth is configured, so /login must go to Slack');
+  assert.equal(response.status, 302, 'oauth is configured, so /login must go to Hack Club Auth');
   return {
     cookies: (response.headers.getSetCookie?.() || []).map((c) => c.split(';')[0]).join('; '),
   };
 }
 
 /**
- * Answer Slack's token endpoint locally. The id_token is unsigned on purpose:
- * the server only base64-decodes the claims, and this test is about where the
- * browser is sent afterwards, not about signature verification.
+ * Answer Hack Club Auth's discovery, JWKS and token endpoints locally with a
+ * real RS256-signed id_token so the whole callback path is exercised.
  */
-async function withStubbedSlack(nonce, run) {
+const testKeypair = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+const testJwk = { ...testKeypair.publicKey.export({ format: 'jwk' }), kid: 'test-key', use: 'sig', alg: 'RS256' };
+function signedIdToken(nonce) {
+  const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: 'test-key' })).toString('base64url');
+  const claims = Buffer.from(
+    JSON.stringify({
+      iss: 'https://auth.hackclub.com',
+      aud: 'test-client',
+      sub: 'ident!test',
+      slack_id: OWNER,
+      name: 'Jacob Macaroni',
+      email: 'jacob@example.com',
+      nonce,
+      exp: Math.floor(Date.now() / 1000) + 3600,
+      iat: Math.floor(Date.now() / 1000),
+    }),
+  ).toString('base64url');
+  const signature = crypto
+    .sign('RSA-SHA256', Buffer.from(`${header}.${claims}`), testKeypair.privateKey)
+    .toString('base64url');
+  return `${header}.${claims}.${signature}`;
+}
+async function withStubbedHackClub(nonce, run) {
   const seen = [];
-  const claims = Buffer.from(JSON.stringify({ nonce, aud: 'test-client', sub: OWNER })).toString('base64url');
-  const idToken = `header.${claims}.signature`;
+  const idToken = signedIdToken(nonce);
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
-    seen.push(String(input));
-    if (String(input).startsWith('https://slack.com/api/openid.connect.token')) {
-      return new Response(JSON.stringify({ access_token: 'xoxb-test', id_token: idToken }), {
+    const url = String(input);
+    seen.push(url);
+    if (url.startsWith('https://auth.hackclub.com/.well-known/openid-configuration')) {
+      return new Response(
+        JSON.stringify({
+          issuer: 'https://auth.hackclub.com',
+          jwks_uri: 'https://auth.hackclub.com/oauth/discovery/keys',
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+    if (url.startsWith('https://auth.hackclub.com/oauth/discovery/keys')) {
+      return new Response(JSON.stringify({ keys: [testJwk] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    if (url.startsWith('https://auth.hackclub.com/oauth/token')) {
+      return new Response(JSON.stringify({ access_token: 'idntk.test', id_token: idToken }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       });
@@ -223,7 +263,7 @@ async function withStubbedSlack(nonce, run) {
     const result = await run();
     if (result.headers.get('location')?.includes('error=')) {
       throw new Error(
-        `sign-in failed: ${result.headers.get('location')} / ${oauthWarnings.join(' | ')} (slack calls: ${seen.join(', ')})`,
+        `sign-in failed: ${result.headers.get('location')} / ${oauthWarnings.join(' | ')} (auth calls: ${seen.join(', ')})`,
       );
     }
     return result;

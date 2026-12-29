@@ -1039,7 +1039,7 @@ export function buildHuddlesView({ huddles, notice, timezone, navigation, baseUr
           // The old copy said a review could be generated from a DM prompt.
           // Prompts are thread-only now, so anyone reading it would have gone
           // looking for a button that is not there.
-          text: "Huddles from channels Orbit is in, most recent first. Open the stats for any huddle; the recap prompt, if one was sent, is in that huddle's Slack thread.",
+          text: "Huddles from channels Orbit is in, most recent first. Open the stats for any huddle; the review prompt, if one was sent, is in that huddle's Slack thread.",
         },
       },
       ...mrkdwnSections(

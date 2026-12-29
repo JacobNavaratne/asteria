@@ -1,43 +1,43 @@
 /**
  * The Orbit design system.
  *
- * One place for the Catppuccin Mocha palette and the shared chrome, because the
+ * One place for the Gruvbox Dark palette and the shared chrome, because the
  * dashboard and the huddle page each embed their own stylesheet and used to
  * repeat the same GitHub-dark literals in two files.
  *
- * Roles are bound to Catppuccin names, never to raw hex at the point of use:
+ * Roles are bound to the palette names, never to raw hex at the point of use:
  * change a role here and every surface follows. Light mode is intentionally not
  * implemented. Slack's own chrome is dark, the huddle pages are dark, and a
  * second theme that nobody asked for would double every colour decision. The
  * tokens are structured so a Latte block could be added against the same roles.
  */
 export const CTP = {
-  rosewater: '#f5e0dc',
-  flamingo: '#f2cdcd',
-  pink: '#f5c2e7',
-  mauve: '#cba6f7',
-  red: '#f38ba8',
-  maroon: '#eba0ac',
-  peach: '#fab387',
-  yellow: '#f9e2af',
-  green: '#a6e3a1',
-  teal: '#94e2d5',
-  sky: '#89dceb',
-  sapphire: '#74c7ec',
-  blue: '#89b4fa',
-  lavender: '#b4befe',
-  text: '#cdd6f4',
-  subtext1: '#bac2de',
-  subtext0: '#a6adc8',
-  overlay2: '#9399b2',
-  overlay1: '#7f849c',
-  overlay0: '#6c7086',
-  surface2: '#585b70',
-  surface1: '#45475a',
-  surface0: '#313244',
-  base: '#1e1e2e',
-  mantle: '#181825',
-  crust: '#11111b',
+  rosewater: '#fbf1c7',
+  flamingo: '#ebdbb2',
+  pink: '#d3869b',
+  mauve: '#fabd2f',
+  red: '#fb4934',
+  maroon: '#cc241d',
+  peach: '#fe8019',
+  yellow: '#fabd2f',
+  green: '#b8bb26',
+  teal: '#8ec07c',
+  sky: '#83a598',
+  sapphire: '#83a598',
+  blue: '#83a598',
+  lavender: '#fe8019',
+  text: '#ebdbb2',
+  subtext1: '#d5c4a1',
+  subtext0: '#bdae93',
+  overlay2: '#a89984',
+  overlay1: '#928374',
+  overlay0: '#7c6f64',
+  surface2: '#504945',
+  surface1: '#3c3836',
+  surface0: '#32302f',
+  base: '#282828',
+  mantle: '#1d2021',
+  crust: '#141617',
 };
 
 /** Alpha helpers, so translucent surfaces stay tied to the palette. */

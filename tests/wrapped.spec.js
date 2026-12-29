@@ -143,9 +143,6 @@ describe('wrapped data', () => {
     assert.equal(closestBuddy.seconds, 1500, 'shared time is measured by overlap');
     const secondBuddy = report.buddies.find((buddy) => buddy.userId === SECOND);
     assert.equal(secondBuddy.seconds, 1200);
-    assert.equal(report.recaps[0].body, 'The shortbread incident.');
-    assert.equal(report.recaps[0].channelName, 'pub');
-    assert.equal(report.recaps[0].date, '11 Mar');
     assert.equal(report.points.total, 35);
     assert.deepEqual(report.points.breakdown.map((group) => group.kind).sort(), ['minutes', 'rank', 'starter']);
     assert.equal(report.points.messageAwards, 0);
@@ -164,7 +161,6 @@ describe('wrapped data', () => {
     assert.equal(report.lateNight, 0);
     assert.equal(report.earlyBird, 0);
     assert.equal(report.sameStarts, null, 'one shared start is a coincidence');
-    assert.equal(report.recapsWritten, 1);
   });
 
   it('adds late nights, streaks and a repeat co-starter', () => {
@@ -319,7 +315,6 @@ describe('wrapped page', () => {
         ],
       ]),
     );
-    store.addHuddleRecap({ channelId: CHANNEL, userId: OWNER, body: 'The shortbread incident.' });
     // The board is how rank is decided; without a row the rank is 1 of 1.
     store.setLeaderboardTotals(OWNER, 35, CHANNEL);
     store.setLeaderboardTotals(FRIEND, 20, CHANNEL);

@@ -15,6 +15,24 @@
  */
 export const ROLES = { OWNER: 'owner', MANAGER: 'manager', USER: 'user', FAKE_ADMIN: 'fake_admin' };
 
+/**
+ * Extra dashboard powers the super admin can hand to an individual account.
+ * Owner always has all of them; fake admins can only look, never write.
+ */
+export const DASHBOARD_PERMISSIONS = [
+  { id: 'view_admin', label: 'View admin', description: 'Open the admin sections and read everything in them.' },
+  { id: 'manage_users', label: 'Manage users', description: 'Ban people, mark user bots and change their access.' },
+  {
+    id: 'manage_channels',
+    label: 'Manage channels',
+    description: 'Change channel settings and ban the bot from channels.',
+  },
+  { id: 'manage_targets', label: 'Manage targets', description: 'Choose which huddle targets can be drawn.' },
+  { id: 'manage_responses', label: 'Manage responses', description: 'Edit trigger words and automatic responses.' },
+  { id: 'manage_feedback', label: 'Manage feedback', description: 'Read and resolve feedback submitted on the site.' },
+];
+export const DASHBOARD_PERMISSION_IDS = DASHBOARD_PERMISSIONS.map((entry) => entry.id);
+
 /** A plausible Slack user id. Deliberately permissive: real ids are `U…`/`W…`. */
 export function isSlackUserId(value) {
   return typeof value === 'string' && /^[UW][A-Z0-9]+$/.test(value);
@@ -80,12 +98,43 @@ export function createPermissions({ store }) {
       .map((channel) => channel.channel_id);
   }
 
-  function resolve(slackUserId) {
-    if (!slackUserId) {
-      return { role: null, isOwner: false, isManager: false, fakeAdmin: false, managedChannelIds: [] };
+  function storedGrants(slackUserId) {
+    if (!slackUserId || typeof store.getDashboardPermissions !== 'function') {
+      return [];
+    }
+    return store.getDashboardPermissions(slackUserId).filter((id) => DASHBOARD_PERMISSION_IDS.includes(id));
+  }
+
+  function hasGrant(slackUserId, permission) {
+    if (!slackUserId || !permission) {
+      return false;
     }
     if (isOwner(slackUserId)) {
-      return { role: ROLES.OWNER, isOwner: true, isManager: true, fakeAdmin: false, managedChannelIds: null };
+      return true;
+    }
+    return storedGrants(slackUserId).includes(permission);
+  }
+
+  function resolve(slackUserId) {
+    if (!slackUserId) {
+      return {
+        role: null,
+        isOwner: false,
+        isManager: false,
+        fakeAdmin: false,
+        managedChannelIds: [],
+        grants: [],
+      };
+    }
+    if (isOwner(slackUserId)) {
+      return {
+        role: ROLES.OWNER,
+        isOwner: true,
+        isManager: true,
+        fakeAdmin: false,
+        managedChannelIds: null,
+        grants: [...DASHBOARD_PERMISSION_IDS],
+      };
     }
     if (isFakeAdmin(slackUserId)) {
       // isManager so the channel and admin tabs open, but no managed ids, so no
@@ -96,13 +145,29 @@ export function createPermissions({ store }) {
         isManager: true,
         fakeAdmin: true,
         managedChannelIds: [],
+        grants: [],
       };
     }
+    const grants = storedGrants(slackUserId);
     const ids = managedChannelIds(slackUserId);
-    if (ids.length > 0) {
-      return { role: ROLES.MANAGER, isOwner: false, isManager: true, fakeAdmin: false, managedChannelIds: ids };
+    if (ids.length > 0 || grants.length > 0) {
+      return {
+        role: ids.length > 0 ? ROLES.MANAGER : ROLES.USER,
+        isOwner: false,
+        isManager: ids.length > 0 || grants.includes('manage_channels'),
+        fakeAdmin: false,
+        managedChannelIds: ids,
+        grants,
+      };
     }
-    return { role: ROLES.USER, isOwner: false, isManager: false, fakeAdmin: false, managedChannelIds: [] };
+    return {
+      role: ROLES.USER,
+      isOwner: false,
+      isManager: false,
+      fakeAdmin: false,
+      managedChannelIds: [],
+      grants: [],
+    };
   }
 
   /** Owner or a manager of that specific channel. Never a manager of another. */
@@ -138,6 +203,8 @@ export function createPermissions({ store }) {
     isChannelOwner,
     channelOwners,
     managedChannelIds,
+    hasGrant,
+    storedGrants,
     resolve,
     mayConfigureChannel,
   };

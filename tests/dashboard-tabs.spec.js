@@ -81,7 +81,7 @@ describe('tabbed pages', () => {
       ['/j-log', 'Daily update'],
       ['/huddles', 'Huddles'],
       ['/channels', 'Channels'],
-      ['/recaps', 'Recaps'],
+      ['/feedback', 'Feedback'],
       ['/admin', 'Admin'],
       ['/users', 'Users'],
       ['/messages', 'Messages'],

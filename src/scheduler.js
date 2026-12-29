@@ -14,7 +14,7 @@ export function createScheduler({ store, aiService, client, logger, environment 
   let isTickRunning = false;
 
   async function runDailyQuestion(settings, localDate) {
-    if (!settings.daily_question_enabled || !settings.personal_channel_id) {
+    if (!settings.daily_question_enabled || !settings.personal_channel_id || !aiService) {
       return;
     }
 
