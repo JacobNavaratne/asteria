@@ -47,16 +47,28 @@ export async function buildPublicData({ store, botChannels, cachet }) {
   }
 
   const rows = publicIds.length > 0 ? store.listHuddleLeaderboard(50, publicIds) : [];
-  const profiles = cachet && rows.length > 0 ? await cachet.list(rows.map((row) => row.user_id)).catch(() => ({})) : {};
-  const leaderboard = rows.map((row, index) => {
+  const lookupIds = [...new Set([...rows.map((row) => row.user_id), ...people])];
+  const profiles = cachet && lookupIds.length > 0 ? await cachet.list(lookupIds).catch(() => ({})) : {};
+  const displayName = (userId) => {
+    const profile = profiles[userId] || {};
+    return profile.displayName || profile.realName || 'Orbit member';
+  };
+  const isBot = (name) => /\[bot\]$/i.test(String(name || ''));
+  const leaderboard = [];
+  for (const row of rows) {
+    const name = displayName(row.user_id);
+    if (isBot(name)) {
+      continue;
+    }
     const profile = profiles[row.user_id] || {};
-    return {
-      rank: index + 1,
-      name: profile.displayName || profile.realName || 'Orbit member',
+    leaderboard.push({
+      rank: leaderboard.length + 1,
+      name,
       points: Number(row.points) || 0,
       avatarUrl: profile.imageUrl || (cachet ? cachet.avatarUrl(row.user_id) : ''),
-    };
-  });
+    });
+  }
+  const humanPeople = [...people].filter((userId) => !isBot(displayName(userId))).length;
 
   const names =
     typeof botChannels?.names === 'function' && publicIds.length > 0
@@ -84,7 +96,7 @@ export async function buildPublicData({ store, botChannels, cachet }) {
       ended: ended.length,
       active: huddles.filter((huddle) => huddle.status === 'active').length,
       seconds,
-      people: people.size,
+      people: humanPeople,
       channels: publicIds.length,
     },
     leaderboard,

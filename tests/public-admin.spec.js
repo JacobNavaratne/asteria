@@ -22,7 +22,13 @@ async function createSeededServer(seed) {
   const cachet = {
     list: async (ids) =>
       Object.fromEntries(
-        (ids || []).map((id) => [id, { displayName: `Name ${id}`, imageUrl: `https://img/${id}.png` }]),
+        (ids || []).map((id) => [
+          id,
+          {
+            displayName: id === 'UBOT' ? 'HuddleFM [bot]' : `Name ${id}`,
+            imageUrl: `https://img/${id}.png`,
+          },
+        ]),
       ),
     fetchProfile: async () => null,
     avatarUrl: (id) => `https://cachet.test/${id}/r`,
@@ -124,6 +130,7 @@ describe('public side', () => {
         });
         store.awardHuddlePoints('U1', 30, 'Cpub');
         store.awardHuddlePoints('U2', 12, 'Cpub');
+        store.awardHuddlePoints('UBOT', 500, 'Cpub');
         store.awardHuddlePoints('U3', 99, 'Cpriv');
         store.setDashboardLeaderboardOptIn('U2', false);
       },
