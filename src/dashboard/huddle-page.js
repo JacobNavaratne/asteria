@@ -242,7 +242,7 @@ export function renderHuddlePage(view) {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow,noarchive">
 <title>Huddle ${escapeHtml(huddle.call_id)} · Asteria</title>
-<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
+<link rel="icon" href="/assets/asteria-logo.svg" type="image/svg+xml">
 ${THEME_BOOT}
 <style>${FONT_FACES}${TOKENS}${BASE}${STYLES}</style>
 </head>

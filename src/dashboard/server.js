@@ -65,6 +65,7 @@ const STATIC_ASSETS = new Map([
   ['/assets/crimson-pro-italic.woff2', { file: 'assets/fonts/crimson-pro-italic.woff2', type: 'font/woff2' }],
   ['/assets/platypi.woff2', { file: 'assets/fonts/platypi.woff2', type: 'font/woff2' }],
   ['/assets/noise.png', { file: 'assets/noise.png', type: 'image/png' }],
+  ['/assets/asteria-logo.svg', { file: 'assets/asteria-logo.svg', type: 'image/svg+xml' }],
   ['/assets/asteria-mark.svg', { file: 'assets/asteria-mark.svg', type: 'image/svg+xml' }],
   ['/assets/asteria-avatar.svg', { file: 'assets/asteria-avatar.svg', type: 'image/svg+xml' }],
   ['/assets/asteria-avatar.png', { file: 'assets/asteria-avatar-512.png', type: 'image/png' }],
@@ -88,8 +89,12 @@ const PAGES = {
 // The Asteria channel the first sign-in prompt asks people to join. Overridable
 // by env because a channel id is workspace specific and should not need a code
 // change if the community channel moves.
-const JOIN_CHANNEL_ID = String(process.env.ASTERIA_JOIN_CHANNEL_ID || process.env.ORBIT_JOIN_CHANNEL_ID || 'C0CDBUL6T35').trim();
-const JOIN_CHANNEL_FALLBACK_NAME = String(process.env.ASTERIA_JOIN_CHANNEL_NAME || process.env.ORBIT_JOIN_CHANNEL_NAME || 'orbiting').trim() || 'orbiting';
+const JOIN_CHANNEL_ID = String(
+  process.env.ASTERIA_JOIN_CHANNEL_ID || process.env.ORBIT_JOIN_CHANNEL_ID || 'C0CDBUL6T35',
+).trim();
+const JOIN_CHANNEL_FALLBACK_NAME =
+  String(process.env.ASTERIA_JOIN_CHANNEL_NAME || process.env.ORBIT_JOIN_CHANNEL_NAME || 'orbiting').trim() ||
+  'orbiting';
 // Long enough to stop a channel being a nuisance for a while without needing a
 // separate unpause control.
 const PAUSE_SECONDS = 60 * 60 * 12;

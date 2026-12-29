@@ -150,7 +150,7 @@ function publicFooter(signedIn, features = {}) {
   <span slot="social"></span>
   <p slot="legal">Asteria is an independent project and is not affiliated with, endorsed by, or sponsored by Hack Club.</p>
   <span slot="end"></span>
-  <p slot="about"><strong>asteria</strong> tracks huddles in Slack, scores them, and remembers them.<br><em>Independent project. Not affiliated with, endorsed by, or sponsored by Hack Club.</em></p>
+  <p slot="about"><strong>asteria</strong> tracks huddles in Slack, scores them, and remembers them.<br><em>Independent project. Not affiliated with, endorsed by, or sponsored by Hack Club.</em><br><em>Logo design by <a href="https://www.trulle123.se/" target="_blank" rel="noopener">Trulle123 (www.trulle123.se)</a>.</em></p>
   <hc-footer-column heading="Asteria">
     <a href="/">Home</a>
     ${features.publicLeaderboard === false ? '' : '<a href="/leaderboard">Leaderboard</a>'}
@@ -158,6 +158,7 @@ function publicFooter(signedIn, features = {}) {
     ${signedIn ? '<a href="/dashboard">Open dashboard</a>' : '<a href="/login">Sign in</a>'}
   </hc-footer-column>
   <hc-footer-column heading="Credits">
+    <a href="https://www.trulle123.se/" target="_blank" rel="noopener">Logo design: Trulle123 (www.trulle123.se)</a>
     <a href="https://hugs.gideon.zip/" target="_blank" rel="noopener">Design seed: hugs.gideon.zip</a>
     <a href="https://github.com/heygideon/hugs-bot" target="_blank" rel="noopener">heygideon/hugs-bot</a>
     <a href="https://github.com/JacobNavaratne/asteria" target="_blank" rel="noopener">Source</a>
@@ -291,7 +292,7 @@ function publicShell({ title, description, active, signedIn, features = {}, body
 <title>${escapeHtml(title)}</title>
 <meta name="description" content="${escapeHtml(description)}">
 <meta name="color-scheme" content="dark">
-<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
+<link rel="icon" href="/assets/asteria-logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/assets/hackclub.css">
 <script type="module" src="/assets/hackclub.js"></script>
 ${THEME_BOOT}
@@ -335,8 +336,8 @@ export function renderLanding({ signedIn = false, notice = '', features = {} } =
           </div>
         </div>
         <div class="hero-art" aria-hidden="true">
-          <hc-sticker src="/assets/asteria-avatar.png" alt="" rotate="-7"></hc-sticker>
-          <hc-sticker src="/assets/asteria-mark.svg" alt="" rotate="9"></hc-sticker>
+          <hc-sticker src="/assets/asteria-logo.svg" alt="" rotate="-7"></hc-sticker>
+          <hc-sticker src="/assets/asteria-logo.svg" alt="" rotate="9"></hc-sticker>
           <span class="hero-orbit" aria-hidden="true"></span>
         </div>
       </div>
@@ -354,7 +355,7 @@ export function renderLanding({ signedIn = false, notice = '', features = {} } =
     <div class="section-intro"><hc-kicker>How Asteria works</hc-kicker><hc-heading level="2" size="heading">Built for <hc-gradient-text>huddles</hc-gradient-text></hc-heading></div>
     <div class="hc-feature-grid">
       <hc-card variant="outline" interactive>
-        <img class="feature-art" src="/assets/asteria-avatar.png" alt="">
+        <img class="feature-art" src="/assets/asteria-logo.svg" alt="">
         <h3 class="card-title">Tracks huddles</h3>
         <p class="card-text">Scores proven time in every huddle, awards points when it ends, and gives every huddle its own page.</p>
         <div class="feature-tag"><hc-badge variant="green">live</hc-badge></div>
@@ -366,7 +367,7 @@ export function renderLanding({ signedIn = false, notice = '', features = {} } =
         <div class="feature-tag"><hc-badge variant="yellow">every huddle</hc-badge></div>
       </hc-card>
       <hc-card variant="outline" interactive>
-        <img class="feature-art" src="/assets/asteria-mark.svg" alt="">
+        <img class="feature-art" src="/assets/asteria-logo.svg" alt="">
         <h3 class="card-title">Keeps the board</h3>
         <p class="card-text">A public leaderboard covering every tracked channel. Private channels keep their names and hide their stats.</p>
         <div class="feature-tag"><hc-badge variant="blue">public</hc-badge></div>
@@ -527,7 +528,7 @@ export function renderErrorPage({ title = 'Not found', heading, body = '', statu
 <title>${escapeHtml(title)} · Asteria</title>
 <meta name="robots" content="noindex,nofollow,noarchive">
 <meta name="color-scheme" content="light dark">
-<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
+<link rel="icon" href="/assets/asteria-logo.svg" type="image/svg+xml">
 ${THEME_BOOT}
 <style>${FONT_FACES}${TOKENS}${BASE}
 body{min-height:100vh;display:grid;place-items:center;padding:24px;text-align:center}
@@ -681,7 +682,7 @@ export function renderApp({
 <title>${escapeHtml(TITLES[view] || 'Asteria')} · Asteria</title>
 <meta name="robots" content="noindex,nofollow">
 <meta name="color-scheme" content="light dark">
-<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
+<link rel="icon" href="/assets/asteria-logo.svg" type="image/svg+xml">
 ${THEME_BOOT}
 <style>${FONT_FACES}${TOKENS}${BASE}${SHELL_STYLES}${APP_STYLES}</style>
 </head>

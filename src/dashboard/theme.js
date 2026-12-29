@@ -100,7 +100,7 @@ export const THEME_TOKENS = `:root{color-scheme:dark;
  * The Asteria mark: a planet with a tilted orbital path and one moon. Clean
  * geometry, no gradients, inherits the accent of whatever it sits in.
  */
-export const ORBIT_MARK_SVG = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.1"/><ellipse cx="12" cy="12" rx="10" ry="4.3" transform="rotate(-24 12 12)"/><circle cx="20.1" cy="7.6" r="1.4" fill="currentColor" stroke="none"/></svg>`;
+export const ORBIT_MARK_SVG = `<img src="/assets/asteria-logo.svg" width="22" height="22" alt="" style="display:block;border-radius:6px;object-fit:cover">`;
 
 /** The same mark as a standalone favicon. */
 export const ORBIT_FAVICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="5" fill="${CTP.crust}"/><circle cx="12" cy="12" r="3.9" fill="none" stroke="${mauve}" stroke-width="1.5"/><ellipse cx="12" cy="12" rx="9.4" ry="4.1" transform="rotate(-24 12 12)" fill="none" stroke="${lavender}" stroke-width="1.3"/><circle cx="19.9" cy="7.7" r="1.3" fill="${lavender}"/></svg>`;

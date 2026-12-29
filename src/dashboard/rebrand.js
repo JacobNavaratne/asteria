@@ -68,7 +68,7 @@ export function renderRebrandPage({ path = '/', search = '' } = {}) {
 <title>This site isn't here anymore · Asteria</title>
 <meta name="robots" content="noindex,follow">
 <meta name="color-scheme" content="dark">
-<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
+<link rel="icon" href="/assets/asteria-logo.svg" type="image/svg+xml">
 ${THEME_BOOT}
 <style>${FONT_FACES}${TOKENS}${BASE}
 body{min-height:100vh;display:grid;place-items:center;padding:20px;background-image:radial-gradient(circle at 12% 8%,rgba(250,189,47,.12),transparent 42%),radial-gradient(circle at 88% 92%,rgba(254,128,25,.1),transparent 42%);background-attachment:fixed}
@@ -106,7 +106,7 @@ main p.small{margin:16px 0 0;font-size:13px;color:var(--muted)}
       <p>Asteria has moved to <span class="host">${escapeAttr(host)}</span>. Same bot, same points, same sign in, new home.</p>
       <p>The button below takes you to the same page on the new site.</p>
     </div>
-    <img class="art" src="/assets/asteria-avatar.png" alt="">
+    <img class="art" src="/assets/asteria-logo.svg" alt="">
   </div>
   <div class="actions">
     <a class="btn" href="${escapeAttr(target)}">Take me to Asteria</a>

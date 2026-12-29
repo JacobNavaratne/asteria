@@ -429,11 +429,12 @@ export const SHELL_STYLES = `
 `;
 
 export const CREDIT_LINKS = `
+<a href="https://www.trulle123.se/" target="_blank" rel="noopener">logo by Trulle123</a>
 <a href="https://hugs.gideon.zip/" target="_blank" rel="noopener">design from hugs.gideon.zip</a>
 <a href="https://github.com/heygideon/hugs-bot" target="_blank" rel="noopener">heygideon/hugs-bot</a>
 `;
 
-export const CREDIT_LINE = `<span class="credit">site design based on <a href="https://hugs.gideon.zip/" target="_blank" rel="noopener">hugs.gideon.zip</a> by Gideon</span>`;
+export const CREDIT_LINE = `<span class="credit">logo by <a href="https://www.trulle123.se/" target="_blank" rel="noopener">Trulle123</a> · site design based on <a href="https://hugs.gideon.zip/" target="_blank" rel="noopener">hugs.gideon.zip</a> by Gideon</span>`;
 
 export const ICON_COPY = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>`;
 export const ICON_CHECK = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>`;

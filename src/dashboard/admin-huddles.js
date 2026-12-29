@@ -105,7 +105,7 @@ function shell({ active = 'huddles', title, body }) {
 <title>${escapeHtml(title)} · Asteria Admin</title>
 <meta name="robots" content="noindex,nofollow">
 <meta name="color-scheme" content="light dark">
-<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
+<link rel="icon" href="/assets/asteria-logo.svg" type="image/svg+xml">
 ${THEME_BOOT}
 <style>${FONT_FACES}${TOKENS}${BASE}${SHELL_STYLES}${ADMIN_STYLES}</style>
 </head>

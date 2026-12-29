@@ -1347,7 +1347,7 @@ ${slide.html}
 <meta name="robots" content="noindex,nofollow,noarchive">
 <meta name="color-scheme" content="dark">
 <title>${escapeHtml(viewer.name || 'Your')} · Asteria Wrapped ${escapeHtml(String(report.year))}</title>
-<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
+<link rel="icon" href="/assets/asteria-logo.svg" type="image/svg+xml">
 <style>${STYLES}</style>
 </head>
 <body>

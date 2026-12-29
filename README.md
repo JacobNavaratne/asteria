@@ -2,7 +2,7 @@
 
 Asteria is an independent project and is not affiliated with, endorsed by, or sponsored by Hack Club.
 
-Asteria (Asteria for short) is a cloneable personal channel companion bot for Slack. Fork this repository, create your own Slack app, and run an independent instance that posts Daily Updates, Daily Questions, and welcome messages to your own personal channel.
+Asteria is a cloneable personal channel companion bot for Slack. Fork this repository, create your own Slack app, and run an independent instance that posts Daily Updates, Daily Questions, and welcome messages to your own personal channel.
 
 > **Designed to be hosted on [Hack Club Nest](https://hackclub.com/nest/).** It runs as a plain Node.js process with Socket Mode (no public webhook URL needed) and persists everything to a SQLite file, so it fits perfectly on a Nest server.
 
@@ -312,5 +312,6 @@ The website uses the open-source [Hack Club theme](https://design.hackclub.com/)
 fonts in Gruvbox Dark. Early layout work took inspiration from
 [JacobNavaratne/xmas-notes](https://github.com/JacobNavaratne/xmas-notes), and the base site design
 seed came from [hugs.gideon.zip](https://hugs.gideon.zip/) by Gideon
-([heygideon/hugs-bot](https://github.com/heygideon/hugs-bot)). The bundled fonts are under their
+([heygideon/hugs-bot](https://github.com/heygideon/hugs-bot)). The Asteria logo was designed by
+[Trulle123](https://www.trulle123.se/). The bundled fonts are under their
 respective open font licenses (see `assets/fonts/OFL-*.txt`).

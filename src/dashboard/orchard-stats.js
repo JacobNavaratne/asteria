@@ -34,7 +34,8 @@ export async function buildOrchardStats({ startedAt = Date.now(), requestCount =
     memBytes = process.memoryUsage().rss;
   }
   if (!memMax) {
-    memMax = Number(process.env.ASTERIA_MEMORY_LIMIT_BYTES || process.env.ORBIT_MEMORY_LIMIT_BYTES) || 768 * 1024 * 1024;
+    memMax =
+      Number(process.env.ASTERIA_MEMORY_LIMIT_BYTES || process.env.ORBIT_MEMORY_LIMIT_BYTES) || 768 * 1024 * 1024;
   }
 
   let cpuPct = 0;

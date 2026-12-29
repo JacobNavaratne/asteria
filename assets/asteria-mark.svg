@@ -1,7 +1,31 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Jacob's Orbit">
-  <g fill="none" stroke-linecap="round">
-    <circle cx="256" cy="256" r="92" fill="#cba6f7" stroke="none"/>
-    <ellipse cx="256" cy="256" rx="196" ry="84" transform="rotate(-24 256 256)" stroke="#b4befe" stroke-width="16"/>
-    <circle cx="424" cy="168" r="26" fill="#89b4fa" stroke="none"/>
-  </g>
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg width="100%" height="100%" viewBox="0 0 192 192" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xml:space="preserve" xmlns:affinity="https://www.affinity.studio/" style="fill-rule:evenodd;clip-rule:evenodd;stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:1.5;">
+    <rect x="0" y="0" width="192" height="192" style="fill:url(#_Radial1);"/>
+    <g transform="matrix(1.014493,0,0,4.176471,-0.884058,-261.088235)">
+        <ellipse cx="95.5" cy="85.5" rx="34.5" ry="8.5" style="fill:url(#_Radial2);"/>
+    </g>
+    <path d="M26.591,126.549C21.688,115.733 47.898,93.265 85.084,76.408C122.27,59.55 156.442,54.645 161.345,65.461C166.248,76.277 140.038,98.744 102.852,115.602C65.665,132.459 31.494,137.365 26.591,126.549Z" style="fill:none;stroke:url(#_Linear3);stroke-width:9px;"/>
+    <g transform="matrix(1.252203,0,0,1.252203,-287.983489,-20.893173)">
+        <circle cx="342" cy="65" r="9" style="fill:url(#_Radial4);"/>
+    </g>
+    <g transform="matrix(1.014493,0,0,4.176471,-0.884058,-261.088235)">
+        <defs>
+            <mask id="Mask">
+            
+                <g transform="matrix(0.985714,-0,-0,0.239437,0.871429,62.514085)"><image id="_Image6" width="192px" height="192px" xlink:href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADACAAAAAB3tzPbAAAACXBIWXMAAA7EAAAOxAGVKw4bAAACsElEQVR4nO3ZsWuTQRzG8bNNQbHEqrio0LroUlQ6SEBw10VR/wAVuokGXHR1EkRXwVEoCDo7qMVBBQeRggXBITiIQxTUqYql51C9t9ckl3vv7r1fXvh+1iT3Ppd73nsvrVIAAAAAAAAAAAAAAAAAAAAAAAAAAAAYWePSAQZonG50pTNEaLY7+pZ0iHDTt39ore9LxwjVevhHa631I+kgQRrnX+l/nktnCdBsd7TxTjpNaevVNz5J5ynpf/WNn9KJythQ/cKEdCpvVvULe6RzedpU/cJB6WReeqpfaElnG65v9Y2TfmNUnNGheenKAdfru7xGEZvA9OX5He537PQaR2gCrfa5oVce3RVonGkf93jblN9gcVkCDKu+MZorMLz6ht89kJdj1+/1UjrtZu5dv9eydGDbgAOPwxfpyBsNPPA4rEiHLpSqfmGbdO51Zatf2CcdXamQ6hdmfS5Q7XOgxK7fh9eDoMoJ+Bx4XLwexZVNwPPA4yK5At4HHhe5FYirviG1ArHVN0QmkKD6hkCFklTfyL4CiapvZP5BEHjgcfiYMX34gcfha7b4MQceh9WxPPFDzvp+kt5Rg6SvfmGm+vhHK6h+Yc4jQWTNdid7avXjs49GTmDxQdzn3XwexbE3+rUq97oMK6C+tSMHcPH742KkLU+quoW7C0d8rh89g5n3k9Fj9Pj9+tnTpbX04/Z1NfVXv3z31PZM2ZVSSo2/SRi+u3Bxf6mrx1dIqcNv0/xPOmtvLDcTfPW5e2PZ+iFzb5I7sRYc/tfi9blMx2aXe2HpRXtjmfpcOrx8byxnS4Ufkd5YHnunH53eWPZ+r2FvLPN17M1GYy9q2BvLoZUa9sZyo4a9sUws1bA3lmOrNeyN5U4Ne2OZ7NSwN5bZCzXsDQAAAAAAAAAAAAAAAICa+Av5epcEHlY6MgAAAABJRU5ErkJggg=="/>
+                </g>
+            </mask>
+        </defs>
+        <g mask="url(#Mask)">
+            <ellipse cx="95.5" cy="85.5" rx="34.5" ry="8.5" style="fill:url(#_Radial5);"/>
+        </g>
+    </g>
+    <defs>
+        <radialGradient id="_Radial1" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="matrix(96,0,0,96,96,96)"><stop offset="0" style="stop-color:rgb(52,30,69);stop-opacity:1"/><stop offset="1" style="stop-color:rgb(28,27,41);stop-opacity:1"/></radialGradient>
+        <radialGradient id="_Radial2" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="matrix(34.5,0,0,8.5,95.5,85.5)"><stop offset="0" style="stop-color:rgb(193,141,255);stop-opacity:1"/><stop offset="0.47" style="stop-color:rgb(196,148,253);stop-opacity:1"/><stop offset="1" style="stop-color:rgb(203,166,247);stop-opacity:1"/></radialGradient>
+        <linearGradient id="_Linear3" x1="0" y1="0" x2="1" y2="0" gradientUnits="userSpaceOnUse" gradientTransform="matrix(67,0,0,26,90,89)"><stop offset="0" style="stop-color:rgb(167,183,255);stop-opacity:1"/><stop offset="1" style="stop-color:rgb(180,190,254);stop-opacity:1"/></linearGradient>
+        <radialGradient id="_Radial4" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="matrix(9,0,0,9,342,65)"><stop offset="0" style="stop-color:rgb(121,170,249);stop-opacity:1"/><stop offset="1" style="stop-color:rgb(137,180,250);stop-opacity:1"/></radialGradient>
+        <radialGradient id="_Radial5" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="matrix(34.5,0,0,8.5,95.5,85.5)"><stop offset="0" style="stop-color:rgb(193,141,255);stop-opacity:1"/><stop offset="0.47" style="stop-color:rgb(196,148,253);stop-opacity:1"/><stop offset="1" style="stop-color:rgb(203,166,247);stop-opacity:1"/></radialGradient>
+    </defs>
 </svg>

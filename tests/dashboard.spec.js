@@ -159,9 +159,16 @@ describe('dashboard server', () => {
       assert.match(landingHtml, /--accent:#fabd2f/, 'the gruvbox yellow accent is used');
       assert.match(landingHtml, /color-scheme:dark/, 'everything is dark');
       assert.match(landingHtml, /hugs\.gideon\.zip/, 'the design base is credited');
+      assert.match(landingHtml, /trulle123\.se/, 'the logo designer is credited');
+      assert.match(landingHtml, /Trulle123/);
+      assert.match(landingHtml, /\/assets\/asteria-logo\.svg/, 'the new logo is used');
       assert.match(landingHtml, /Not affiliated with, endorsed by, or sponsored by Hack Club/);
       assert.match(landingHtml, /\/assets\/hackclub\.css/);
       assert(!landingHtml.includes('hackclub-flag.svg'), 'no official Hack Club logo/flag');
+
+      const logo = await fetch(`${harness.base}/assets/asteria-logo.svg`);
+      assert.equal(logo.status, 200);
+      assert.match(logo.headers.get('content-type'), /image\/svg\+xml/);
 
       const anonymous = await fetch(`${harness.base}/dashboard`, { redirect: 'manual' });
       assert.equal(anonymous.status, 302, 'the dashboard needs a session');
