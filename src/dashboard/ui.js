@@ -15,6 +15,31 @@ export const FONT_FACES = `
 @font-face{font-family:'Allo';src:url('/assets/allo.woff2') format('woff2');font-weight:100 900;font-style:normal;font-display:swap}
 `;
 
+/**
+ * Theme choices in the order they appear on the Settings page. Catboy is
+ * deliberately last: it is the fun one, not the default.
+ */
+export const ORBIT_THEMES = [
+  { id: 'system', name: 'System', desc: 'Follow your device light or dark setting.' },
+  { id: 'light', name: 'Light', desc: 'Paper white with a rose accent.' },
+  { id: 'dark', name: 'Dark', desc: 'Near black with a softer rose.' },
+  { id: 'catboy', name: 'Catboy', desc: 'Midnight blue with cyan and pink.' },
+];
+
+export function normalizeTheme(value) {
+  const id = String(value || '')
+    .trim()
+    .toLowerCase();
+  return ORBIT_THEMES.some((theme) => theme.id === id) ? id : 'system';
+}
+
+/**
+ * Runs in the head before the body paints, so a saved light or dark choice
+ * does not flash the other theme while the page loads. Signed-in pages set
+ * data-theme from the account setting and this only fills in the public pages.
+ */
+export const THEME_BOOT = `<script>(function(){try{var r=document.documentElement;if(r.dataset.theme)return;var t=localStorage.getItem('orbit-theme');if(t==='light'||t==='dark'||t==='catboy'){r.dataset.theme=t;}}catch(e){}})();</script>`;
+
 export const TOKENS = `
 :root{
   color-scheme:light;
@@ -97,6 +122,31 @@ export const TOKENS = `
   --red-tint:#2a1115;--red-ring:#7f1d2d;
   --stage-top:#171717;--stage-bottom:#0f0f0f;
   --glass:color-mix(in oklab,var(--bg-sheet) 88%,transparent);
+}
+:root[data-theme='catboy']{
+  color-scheme:dark;
+  --bg-app:#080d1a;--bg:#080d1a;--bg-sheet:#0b1222;--surface:#111a2e;--panel:#111a2e;--raised:#17223a;--sunken:#0b1222;
+  --bg-2:#111a2e;--hover:#1c2942;--bg-hover:#1c2942;--bg-active:#27385a;
+  --text-default:#eaf3ff;--text:#eaf3ff;--ink:#eaf3ff;--ink-2:#c3d4ee;--ink-3:#93a8c9;
+  --muted:#9cb1d1;--text-muted:#9cb1d1;--faint:#7f95b8;--text-faint:#7f95b8;
+  --line:#223150;--line-2:#334a73;--hair:#223150;--hair-strong:#334a73;
+  --border-default:#223150;--border-strong:#334a73;
+  --accent:#ff7ac8;--accent-hover:#ffa3dc;--accent-2:#ffa3dc;--accent-bright:#ff7ac8;
+  --accent-soft:#3a1631;--accent-contrast:#080d1a;--on-accent:#080d1a;--ctp-crust:#080d1a;
+  --crimson:#ff7a90;--crimson-soft:#3a1420;--red:#ff7a90;
+  --gold:#facc15;--gold-soft:#332a17;--bronze:#fb923c;--silver:#a9bad6;
+  --green:#5eead4;--green-soft:#0d2d2d;--amber:#fbbf24;--amber-soft:#2b2213;
+  --blue:#7dd3fc;--blue-soft:#10283d;--yellow:#facc15;--orange:#fb923c;
+  --tint:rgba(125,211,252,.08);--tint-2:rgba(255,122,200,.14);--glow:rgba(125,211,252,.12);
+  --ring:rgba(255,122,200,.4);--ring-strong:rgba(255,122,200,.65);
+  --red-tint:#2a1220;--red-ring:#7f1d4a;
+  --stage-top:#111a2e;--stage-bottom:#0b1222;
+  --glass:color-mix(in oklab,var(--bg-sheet) 88%,transparent);
+}
+:root[data-theme='catboy'] body{
+  background-image:radial-gradient(circle at 12% -10%,rgba(125,211,252,.15),transparent 42%),
+    radial-gradient(circle at 88% 108%,rgba(255,122,200,.14),transparent 40%);
+  background-attachment:fixed;
 }
 `;
 

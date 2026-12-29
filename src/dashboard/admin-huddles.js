@@ -1,7 +1,7 @@
 import { DateTime } from 'luxon';
 import { formatHuddleLength } from './huddle-page.js';
 import { ORBIT_FAVICON, ORBIT_MARK_SVG } from './theme.js';
-import { BASE, CREDIT_LINKS, escapeHtml, FONT_FACES, SHELL_STYLES, TOKENS } from './ui.js';
+import { BASE, CREDIT_LINKS, escapeHtml, FONT_FACES, SHELL_STYLES, THEME_BOOT, TOKENS } from './ui.js';
 
 const ADMIN_STYLES = `
 .breadcrumb{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text-muted);margin-bottom:8px}
@@ -83,6 +83,7 @@ function shell({ active = 'huddles', title, body }) {
 <meta name="robots" content="noindex,nofollow">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
+${THEME_BOOT}
 <style>${FONT_FACES}${TOKENS}${BASE}${SHELL_STYLES}${ADMIN_STYLES}</style>
 </head>
 <body class="admin-body">

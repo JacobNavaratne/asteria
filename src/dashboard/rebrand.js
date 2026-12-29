@@ -1,5 +1,5 @@
 import { ORBIT_FAVICON, ORBIT_MARK_SVG } from './theme.js';
-import { BASE, CREDIT_LINE, FONT_FACES, TOKENS } from './ui.js';
+import { BASE, CREDIT_LINE, FONT_FACES, THEME_BOOT, TOKENS } from './ui.js';
 
 const SITE = (process.env.ORBIT_SITE_URL || 'https://orbit.navaratne.uk').replace(/\/+$/, '');
 
@@ -44,6 +44,7 @@ export function renderRebrandPage({ path = '/', search = '' } = {}) {
 <meta name="robots" content="noindex,follow">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
+${THEME_BOOT}
 <style>${FONT_FACES}${TOKENS}${BASE}
 body{min-height:100vh;display:grid;place-items:center;padding:24px}
 main{width:100%;max-width:540px;background:var(--panel);border:1px solid var(--line);border-radius:16px;

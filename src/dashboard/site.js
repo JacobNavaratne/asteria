@@ -7,7 +7,9 @@ import {
   ICON_ARROW,
   ICON_CHECK,
   ICON_COPY,
+  ORBIT_THEMES,
   SHELL_STYLES,
+  THEME_BOOT,
   TOKENS,
 } from './ui.js';
 
@@ -239,6 +241,7 @@ export function renderLanding({ signedIn = false, notice = '' } = {}) {
 <meta name="description" content="Orbit tracks huddles in Hack Club Slack, keeps the public leaderboard, and collects opt-in recaps. No audio and no scraping.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
+${THEME_BOOT}
 <style>${FONT_FACES}${TOKENS}${BASE}${PUBLIC_STYLES}</style>
 </head>
 <body class="public-body">
@@ -296,6 +299,7 @@ export function renderPublicLeaderboard({ signedIn = false, notice = '' } = {}) 
 <meta name="description" content="Public huddle leaderboard for Orbit. Public channels and opted-in members only.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
+${THEME_BOOT}
 <style>${FONT_FACES}${TOKENS}${BASE}${PUBLIC_STYLES}</style>
 </head>
 <body class="public-body">
@@ -335,6 +339,7 @@ export function renderErrorPage({ title = 'Not found', heading, body = '', statu
 <meta name="robots" content="noindex,nofollow,noarchive">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
+${THEME_BOOT}
 <style>${FONT_FACES}${TOKENS}${BASE}
 body{min-height:100vh;display:grid;place-items:center;padding:24px;text-align:center}
 .err-card{max-width:460px;display:grid;gap:10px;justify-items:center}
@@ -360,6 +365,7 @@ body{min-height:100vh;display:grid;place-items:center;padding:24px;text-align:ce
 
 const TITLES = {
   dashboard: 'Dashboard',
+  settings: 'Settings',
   huddles: 'Huddles',
   channels: 'Channels',
   recaps: 'Recaps',
@@ -382,6 +388,7 @@ const NAV_ICONS = {
   users: '👥',
   messages: '✉️',
   admin: '⚙️',
+  settings: '🎨',
 };
 
 function navItems(view, { role, isAdminViewer }) {
@@ -399,6 +406,7 @@ function navItems(view, { role, isAdminViewer }) {
     ['users', 'Users', admin],
     ['messages', 'Messages', admin],
     ['admin', 'Admin', admin],
+    ['settings', 'Settings', true],
   ];
   return items
     .filter(([, , allowed]) => allowed)
@@ -416,12 +424,34 @@ export function renderApp({
   signedIn = false,
   role = null,
   displayRole = null,
+  displayName = '',
+  theme = 'system',
+  joinPrompt = null,
   isAdminViewer = false,
   view = 'dashboard',
 } = {}) {
   const body = VIEWS[view] ? VIEWS[view]({ role, isAdminViewer }) : VIEWS.dashboard();
+  const themeId = ORBIT_THEMES.some((entry) => entry.id === theme) ? theme : 'system';
+  const themeAttr = themeId === 'system' ? '' : ` data-theme="${escapeAttr(themeId)}"`;
+  const who = displayName || displayRole || role || 'member';
+  const roleLabel = displayRole || role || 'member';
+  const joinModal = joinPrompt
+    ? `<div class="modal-backdrop" id="join-prompt" data-channel-id="${escapeAttr(joinPrompt.id)}" data-channel-name="${escapeAttr(joinPrompt.name)}" role="dialog" aria-modal="true" aria-labelledby="join-title">
+  <div class="modal-card join-modal">
+    <p class="kicker">welcome to orbit</p>
+    <h2 id="join-title">Join #${escapeHtml(joinPrompt.name)} in Slack</h2>
+    <p class="modal-body">Huddle alerts and the daily chatter happen there. One click and Orbit adds you to the channel.</p>
+    <div class="modal-actions">
+      <button class="btn" type="button" id="join-channel-btn">Join #${escapeHtml(joinPrompt.name)}</button>
+    </div>
+    <p class="join-error hidden" id="join-error" role="status"></p>
+    <a class="join-open hidden" id="join-open" href="https://slack.com/app_redirect?channel=${encodeURIComponent(joinPrompt.id)}" target="_blank" rel="noopener">Open #${escapeHtml(joinPrompt.name)} in Slack</a>
+    <button class="linkish small join-skip" type="button" id="join-skip">Not now</button>
+  </div>
+</div>`
+    : '';
   return `<!doctype html>
-<html lang="en" data-view="${escapeAttr(view)}">
+<html lang="en" data-view="${escapeAttr(view)}"${themeAttr}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -429,6 +459,7 @@ export function renderApp({
 <meta name="robots" content="noindex,nofollow">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
+${THEME_BOOT}
 <style>${FONT_FACES}${TOKENS}${BASE}${SHELL_STYLES}${APP_STYLES}</style>
 </head>
 <body class="admin-body">
@@ -441,8 +472,8 @@ export function renderApp({
       <div class="user-chip">
         <span class="avatar-dot">${ORBIT_MARK_SVG}</span>
         <div>
-          <div class="user-name" id="who">${escapeHtml(displayRole || role || 'member')}</div>
-          <div class="user-role"><span class="dot" id="state-dot"></span><span id="state-text">live</span></div>
+          <div class="user-name" id="who">${escapeHtml(who)}</div>
+          <div class="user-role"><span class="dot" id="state-dot"></span><span id="state-text">live</span><span class="user-role-name">${escapeHtml(roleLabel)}</span></div>
         </div>
       </div>
       <form method="post" action="/logout"><button class="btn ghost tiny btn-block" type="submit">Sign out</button></form>
@@ -453,6 +484,7 @@ export function renderApp({
     <div id="content" class="content"><div class="page">${body}</div></div>
   </main>
 </div>
+${joinModal}
 <div class="sike hidden" id="sike" role="alert"><div><b>SIKE!</b><span>You get view, but not real.</span></div></div>
 <script>${APP_SCRIPT}</script>
 </body>
@@ -475,9 +507,47 @@ const APP_STYLES = `
 .kv-list .k{color:var(--text-muted)}
 .kv-list .v{font-weight:550;word-break:break-word}
 .panel-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.user-role-name{color:var(--text-muted)}
+.user-role-name::before{content:'·';margin:0 4px;color:var(--text-faint)}
+.theme-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.theme-opt{display:flex;flex-direction:column;align-items:stretch;gap:9px;padding:10px;border:1px solid var(--border-default);
+  border-radius:12px;background:var(--bg-surface);color:var(--text-default);text-align:left;cursor:pointer;
+  transition:border-color .12s ease,box-shadow .12s ease,transform .12s ease}
+.theme-opt:hover{border-color:var(--border-strong);background:var(--bg-hover)}
+.theme-opt:active{transform:scale(.985)}
+.theme-opt:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.theme-opt[aria-checked='true']{border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in oklab,var(--accent) 22%,transparent)}
+.theme-swatch{display:flex;flex-direction:column;justify-content:flex-end;gap:4px;height:58px;padding:8px;
+  border-radius:8px;border:1px solid rgb(128 128 128 / .22);overflow:hidden}
+.theme-swatch i{display:block;height:6px;border-radius:99px;background:currentColor;opacity:.35}
+.theme-swatch i:first-child{width:58%;opacity:.8}
+.theme-swatch i:nth-child(2){width:84%}
+.theme-swatch.light{background:#ffffff;color:#e11d48;border-color:#e5e5e5}
+.theme-swatch.dark{background:#0a0a0a;color:#fb7185;border-color:#262626}
+.theme-swatch.system{background:linear-gradient(105deg,#ffffff 0 50%,#0a0a0a 50% 100%);color:#fb7185;border-color:#d4d4d4}
+.theme-swatch.catboy{background:linear-gradient(135deg,#0b1222,#17223a 55%,#3a1631);color:#7dd3fc;border-color:#334a73}
+.theme-meta{display:grid;gap:2px}
+.theme-name{font-size:13px;font-weight:650}
+.theme-desc{font-size:11.5px;color:var(--text-muted);line-height:1.35}
+.modal-backdrop{position:fixed;inset:0;z-index:90;display:grid;place-items:center;padding:18px;
+  background:color-mix(in oklab,var(--bg-app) 72%,transparent);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
+.modal-card{width:100%;max-width:420px;background:var(--bg-surface);border-radius:var(--radius-panel);
+  box-shadow:var(--shadow-glass);padding:22px;border:1px solid var(--border-default)}
+.modal-card h2{font-size:20px;letter-spacing:-.018em;margin:2px 0 8px}
+.modal-body{font-size:13.5px;color:var(--text-muted);line-height:1.5}
+.modal-actions{display:flex;gap:8px;margin-top:16px}
+.modal-actions .btn{flex:1 1 auto;min-height:40px}
+.join-skip{margin-top:12px;font-size:12px;color:var(--text-muted)}
+.join-skip:hover{color:var(--text-default)}
+.join-error{margin-top:10px;font-size:12px;color:var(--crimson);line-height:1.45}
+.join-open{display:inline-block;margin-top:10px;font-size:12.5px;font-weight:600;color:var(--accent)}
+.activity-detail{font-family:var(--font-mono);font-size:11.5px;color:var(--text-muted);overflow-wrap:anywhere}
+@media (max-width:900px){.theme-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:560px){
   .wrapped-callout{flex-wrap:wrap;padding:12px 14px}
   .wrapped-callout .btn{margin-left:0;width:100%;justify-content:center;min-height:44px}
+  .modal-actions .btn{min-height:44px}
+  .theme-opt{min-height:44px;padding:9px}
 }
 @media (max-width:700px){
   .kv-list{grid-template-columns:1fr}
@@ -485,6 +555,7 @@ const APP_STYLES = `
   .kv-list>div:nth-child(-n+2){border-top:1px solid var(--border-default)}
   .kv-list>div:first-child{border-top:0}
   .panel-actions .btn{flex:1 1 auto}
+  .users-search{width:100%}
 }
 `;
 
@@ -610,6 +681,7 @@ const VIEWS = {
       <h1>Users</h1>
       <div class="desc">Everyone with a way into Orbit, and what they can do.</div>
     </div>
+    <div class="actions"><input class="input" id="users-search" type="search" placeholder="Search people" aria-label="Search people"></div>
   </div>
   <div class="kpis four">
     <div class="kpi"><div class="k">Owners</div><div class="v" id="u-owner">0</div></div>
@@ -682,7 +754,65 @@ const VIEWS = {
   <div class="section"><div class="section-head"><h2>Membership</h2></div>
     <div class="panel flush"><div class="table-wrap"><table>
       <thead><tr><th>Item</th><th>Value</th></tr></thead>
-      <tbody id="admin-membership"></tbody></table></div></div></div>`,
+      <tbody id="admin-membership"></tbody></table></div></div></div>
+  <div class="section"><div class="section-head"><h2>Maintenance</h2><span class="saved" id="maint-status"></span></div>
+    <div class="panel">
+      <p class="small muted">Owner actions. Save snapshot writes the current database to Orchard Postgres now. Clear caches makes Orbit ask Slack for channel info again.</p>
+      <div class="panel-actions">
+        <button class="btn tiny" type="button" data-maint="snapshot">Save snapshot now</button>
+        <button class="btn ghost tiny" type="button" data-maint="clear-caches">Clear caches</button>
+      </div>
+    </div>
+  </div>
+  <div class="section"><div class="section-head"><h2>Recent activity</h2><span class="tag" id="activity-count">last 25</span></div>
+    <div class="panel flush"><div class="table-wrap"><table>
+      <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Detail</th><th>Channel</th></tr></thead>
+      <tbody id="admin-activity"><tr><td colspan="5" class="empty-cell"><span class="skel" style="width:180px"></span></td></tr></tbody></table></div></div>
+  </div>`,
+
+  settings: () => `  <div class="page-head">
+    <div>
+      <p class="kicker">settings</p>
+      <h1>Settings</h1>
+      <div class="desc">Appearance, your account, and the Slack channel.</div>
+    </div>
+  </div>
+  <section class="section">
+    <div class="section-head"><h2>Appearance</h2><span class="tag" id="theme-current">system</span></div>
+    <div class="panel">
+      <p class="small muted" style="margin-bottom:12px">Choose how Orbit looks. Saved to your account and remembered in this browser.</p>
+      <div class="theme-grid" role="radiogroup" aria-label="Theme">
+        ${ORBIT_THEMES.map(
+          (
+            theme,
+          ) => `<button class="theme-opt" type="button" role="radio" aria-checked="false" data-theme-choice="${escapeAttr(theme.id)}">
+          <span class="theme-swatch ${escapeAttr(theme.id)}" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="theme-meta"><span class="theme-name">${escapeHtml(theme.name)}</span><span class="theme-desc">${escapeHtml(theme.desc)}</span></span>
+        </button>`,
+        ).join('')}
+      </div>
+      <span class="saved" id="theme-saved">saved</span>
+    </div>
+  </section>
+  <div class="grid-2">
+    <section class="section">
+      <div class="section-head"><h2>Account</h2></div>
+      <div class="panel">
+        <div class="kv-list" id="settings-account"></div>
+        <div id="settings-optin-slot" style="margin-top:12px"></div>
+      </div>
+    </section>
+    <aside class="section">
+      <div class="section-head"><h2>Slack channel</h2><span class="tag" id="join-channel-state">checking</span></div>
+      <div class="panel">
+        <p class="small muted" id="join-channel-copy">Orbit can add you to the channel for huddle alerts and the daily chatter.</p>
+        <div class="panel-actions">
+          <button class="btn tiny" type="button" id="settings-join-btn">Join channel</button>
+        </div>
+        <p class="join-error hidden" id="settings-join-error" role="status"></p>
+      </div>
+    </aside>
+  </div>`,
 
   'j-log': () => `  <div class="page-head">
     <div>
@@ -804,6 +934,38 @@ function showSike(){
   node.classList.remove('hidden');
   clearTimeout(sikeTimer);
   sikeTimer = setTimeout(function () { node.classList.add('hidden'); }, 2200);
+}
+
+function initJoinPrompt(){
+  const modal = $('join-prompt');
+  if (!modal) return;
+  const btn = $('join-channel-btn');
+  const skip = $('join-skip');
+  const errorEl = $('join-error');
+  const open = $('join-open');
+  const name = modal.dataset.channelName || 'the channel';
+  function close(){ modal.remove(); }
+  if (skip) skip.addEventListener('click', function () {
+    close();
+    api('/api/me/join-channel', { method: 'POST', body: JSON.stringify({ dismiss: true }) }).catch(function () {});
+  });
+  if (btn) btn.addEventListener('click', function () {
+    btn.disabled = true;
+    if (errorEl) errorEl.classList.add('hidden');
+    if (open) open.classList.add('hidden');
+    api('/api/me/join-channel', { method: 'POST', body: JSON.stringify({}) })
+      .then(function () { close(); })
+      .catch(function (error) {
+        btn.disabled = false;
+        if (errorEl) {
+          errorEl.textContent = (error && error.message && error.message !== 'request failed')
+            ? error.message
+            : 'Orbit could not add you to #' + name + ' automatically. Open the channel in Slack and join there.';
+          errorEl.classList.remove('hidden');
+        }
+        if (open) open.classList.remove('hidden');
+      });
+  });
 }
 
 function dur(seconds){
@@ -1166,16 +1328,25 @@ async function initUsers(){
   $('u-manager').textContent = counts.manager || 0;
   $('u-user').textContent = counts.user || 0;
   $('u-total').textContent = data.users.length;
-  $('users-body').innerHTML = data.users.map(function (user) {
-    return '<tr>' +
-      '<td data-label="Person">' + personCell(user.name, '/avatar?u=' + encodeURIComponent(user.id), user.id) + '</td>' +
-      '<td data-label="Role"><span class="tag' + (user.role === 'owner' ? ' ok' : '') + '">' + esc(user.role) + '</span></td>' +
-      '<td data-label="Last sign in" class="nowrap small muted">' + (user.lastLoginAt ? esc(String(user.lastLoginAt).slice(0, 16)) : 'never') + '</td>' +
-      '<td data-label="Leaderboard">' + (user.optedIn ? 'on' : 'off') + '</td>' +
-      '<td data-label="" class="act"><button class="btn ghost tiny" data-fake="' + esc(user.id) + '" data-on="' + (user.fakeAdmin ? '1' : '0') + '">Admin: ' + (user.fakeAdmin ? 'on' : 'off') + '</button></td>' +
-    '</tr>';
-  }).join('') || '<tr><td colspan="5" class="empty-cell">No users.</td></tr>';
-
+  const search = $('users-search');
+  function render(){
+    const q = search ? search.value.trim().toLowerCase() : '';
+    const rows = data.users.filter(function (user) {
+      if (!q) return true;
+      return String(user.name || '').toLowerCase().includes(q) || String(user.id).toLowerCase().includes(q) || String(user.role || '').toLowerCase().includes(q);
+    });
+    $('users-body').innerHTML = rows.map(function (user) {
+      return '<tr>' +
+        '<td data-label="Person">' + personCell(user.name, '/avatar?u=' + encodeURIComponent(user.id), user.id) + '</td>' +
+        '<td data-label="Role"><span class="tag' + (user.role === 'owner' ? ' ok' : '') + '">' + esc(user.role) + '</span></td>' +
+        '<td data-label="Last sign in" class="nowrap small muted">' + (user.lastLoginAt ? esc(String(user.lastLoginAt).slice(0, 16)) : 'never') + '</td>' +
+        '<td data-label="Leaderboard">' + (user.optedIn ? 'on' : 'off') + '</td>' +
+        '<td data-label="" class="act"><button class="btn ghost tiny" data-fake="' + esc(user.id) + '" data-on="' + (user.fakeAdmin ? '1' : '0') + '">Admin: ' + (user.fakeAdmin ? 'on' : 'off') + '</button></td>' +
+      '</tr>';
+    }).join('') || '<tr><td colspan="5" class="empty-cell">No users.</td></tr>';
+  }
+  render();
+  if (search) search.addEventListener('input', render);
   $('users-body').addEventListener('click', function (event) {
     const button = event.target.closest('button[data-fake]');
     if (!button) return;
@@ -1184,6 +1355,134 @@ async function initUsers(){
       .then(initUsers)
       .catch(function () { button.disabled = false; });
   });
+}
+
+let maintenanceBound = false;
+function bindMaintenance(){
+  if (maintenanceBound) return;
+  maintenanceBound = true;
+  document.addEventListener('click', function (event) {
+    const button = event.target.closest('button[data-maint]');
+    if (!button) return;
+    const status = $('maint-status');
+    button.disabled = true;
+    if (status) { status.classList.remove('on'); status.textContent = 'working'; }
+    api('/api/admin/maintenance', { method: 'POST', body: JSON.stringify({ action: button.dataset.maint }) })
+      .then(function (res) {
+        if (!status) return;
+        status.textContent = res.action === 'snapshot'
+          ? (res.remote ? 'snapshot saved to Orchard' : 'snapshot saved locally')
+          : 'caches cleared';
+        status.classList.add('on');
+        setTimeout(function () { status.classList.remove('on'); }, 2400);
+      })
+      .catch(function (error) {
+        if (status) status.textContent = error && error.message === 'sike' ? '' : 'failed';
+      })
+      .finally(function () { button.disabled = false; });
+  });
+}
+
+function initSettings(){
+  const grid = document.querySelector('.theme-grid');
+  const current = $('theme-current');
+  const saved = $('theme-saved');
+  const DEFAULT_THEME = 'system';
+
+  function apply(theme){
+    if (!theme || theme === DEFAULT_THEME) document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.dataset.theme = theme;
+    try {
+      if (!theme || theme === DEFAULT_THEME) localStorage.removeItem('orbit-theme');
+      else localStorage.setItem('orbit-theme', theme);
+    } catch (e) {}
+    if (grid) grid.querySelectorAll('[data-theme-choice]').forEach(function (el) {
+      el.setAttribute('aria-checked', el.dataset.themeChoice === theme ? 'true' : 'false');
+    });
+    if (current) current.textContent = theme || DEFAULT_THEME;
+  }
+  function flash(){
+    if (!saved) return;
+    saved.classList.add('on');
+    setTimeout(function () { saved.classList.remove('on'); }, 1200);
+  }
+
+  if (grid) grid.addEventListener('click', function (event) {
+    const button = event.target.closest('[data-theme-choice]');
+    if (!button) return;
+    const theme = button.dataset.themeChoice;
+    apply(theme);
+    api('/api/me/settings', { method: 'POST', body: JSON.stringify({ theme: theme }) })
+      .then(function (res) { apply(res.theme || theme); flash(); })
+      .catch(function () {});
+  });
+
+  api('/api/me/settings').then(function (data) {
+    let local = '';
+    try { local = localStorage.getItem('orbit-theme') || ''; } catch (e) {}
+    apply(local || data.theme || DEFAULT_THEME);
+
+    const account = $('settings-account');
+    if (account) {
+      account.innerHTML = [
+        ['Display name', esc(data.displayName || 'not set')],
+        ['Role', esc(data.role || 'member')],
+        ['Leaderboard', data.leaderboardOptIn ? 'visible' : 'hidden'],
+      ].map(function (row) {
+        return '<div class="k">' + row[0] + '</div><div class="v">' + row[1] + '</div>';
+      }).join('');
+    }
+    const slot = $('settings-optin-slot');
+    if (slot) {
+      slot.innerHTML = '<div class="optin-row" style="border-bottom:0;margin-bottom:0;padding-bottom:0">' +
+        '<span class="small muted">Show me on the leaderboard</span>' +
+        '<label class="sw"><input type="checkbox" id="settings-optin" aria-label="Show me on the leaderboard"' + (data.leaderboardOptIn ? ' checked' : '') + '><i></i></label></div>';
+      const input = $('settings-optin');
+      if (input) input.addEventListener('change', function () {
+        api('/api/me/opt-in', { method: 'POST', body: JSON.stringify({ optedIn: input.checked }) })
+          .then(function (res) { input.checked = res.leaderboardOptIn; })
+          .catch(function () { input.checked = !input.checked; });
+      });
+    }
+
+    const state = $('join-channel-state');
+    const copy = $('join-channel-copy');
+    const joinBtn = $('settings-join-btn');
+    const joinError = $('settings-join-error');
+    const channel = data.joinChannel;
+    if (!channel || !joinBtn) {
+      if (joinBtn) joinBtn.disabled = true;
+      if (state) state.textContent = 'off';
+      if (copy) copy.textContent = 'No join channel is configured for Orbit.';
+      return;
+    }
+    if (copy) copy.textContent = 'Orbit can add you to #' + channel.name + ' for huddle alerts and the daily chatter.';
+    joinBtn.textContent = 'Join #' + channel.name;
+    if (state) {
+      state.textContent = channel.promptDone ? 'answered' : 'not joined';
+      state.className = 'tag' + (channel.promptDone ? '' : ' warn');
+    }
+    joinBtn.addEventListener('click', function () {
+      joinBtn.disabled = true;
+      if (joinError) joinError.classList.add('hidden');
+      api('/api/me/join-channel', { method: 'POST', body: JSON.stringify({}) })
+        .then(function (res) {
+          if (state) { state.textContent = 'joined'; state.className = 'tag ok'; }
+          if (copy) copy.textContent = 'You are in #' + ((res.channel && res.channel.name) || channel.name) + '.';
+          joinBtn.textContent = 'Joined';
+          joinBtn.disabled = true;
+        })
+        .catch(function (error) {
+          joinBtn.disabled = false;
+          if (joinError) {
+            joinError.textContent = (error && error.message && error.message !== 'request failed')
+              ? error.message
+              : 'Orbit could not add you automatically. Open Slack and join there.';
+            joinError.classList.remove('hidden');
+          }
+        });
+    });
+  }).catch(function () {});
 }
 
 async function initMessages(){
@@ -1214,6 +1513,7 @@ async function initMessages(){
 }
 
 async function initAdmin(){
+  bindMaintenance();
   const data = await api('/api/admin');
   const orc = data.orchard || {};
   const statusEl = $('orchard-status');
@@ -1254,6 +1554,23 @@ async function initAdmin(){
   $('admin-membership').innerHTML = Object.keys(data.membership).map(function (key) {
     return '<tr><td data-label="Item">' + esc(key) + '</td><td data-label="Value" class="small muted" style="white-space:normal">' + esc(data.membership[key]) + '</td></tr>';
   }).join('');
+  const activity = data.recentActivity || [];
+  const activityBody = $('admin-activity');
+  if (activityBody) {
+    activityBody.innerHTML = activity.length
+      ? activity.map(function (row) {
+          return '<tr>' +
+            '<td data-label="When" class="nowrap small muted">' + esc(String(row.at || '').slice(0, 16)) + '</td>' +
+            '<td data-label="Who" class="mono small">' + esc(row.userId || 'system') + '</td>' +
+            '<td data-label="Action"><span class="tag">' + esc(row.action) + '</span></td>' +
+            '<td data-label="Detail" class="activity-detail">' + esc(row.detail || '') + '</td>' +
+            '<td data-label="Channel" class="small muted">' + (row.channelName ? '#' + esc(row.channelName) : esc(row.channelId || '')) + '</td>' +
+          '</tr>';
+        }).join('')
+      : '<tr><td colspan="5" class="empty-cell">Nothing logged yet.</td></tr>';
+  }
+  const activityCount = $('activity-count');
+  if (activityCount) activityCount.textContent = activity.length + ' recent';
 }
 
 async function initJLog(){
@@ -1325,6 +1642,7 @@ async function initOpencode(){
   setInterval(refresh, 15000);
 }
 
+initJoinPrompt();
 if (view === 'dashboard') { initAgreement(); initMyPoints().catch(function () {}); initDashboard(); }
 else if (view === 'huddles') initHuddles().catch(function () {});
 else if (view === 'channels') initChannels().catch(function () {});
@@ -1332,6 +1650,7 @@ else if (view === 'recaps') initRecaps().catch(function () {});
 else if (view === 'users') initUsers().catch(function () {});
 else if (view === 'messages') initMessages().catch(function () {});
 else if (view === 'admin') initAdmin().catch(function () {});
+else if (view === 'settings') initSettings();
 else if (view === 'j-log') initJLog().catch(function () {});
 else if (view === 'opencode') initOpencode().catch(function () {});
 `;

@@ -558,6 +558,8 @@ export async function createStore(databasePath, options = {}) {
       slack_user_id TEXT PRIMARY KEY,
       display_name TEXT NOT NULL DEFAULT '',
       leaderboard_opt_in INTEGER NOT NULL DEFAULT 1,
+      theme TEXT NOT NULL DEFAULT 'system',
+      join_prompt_done INTEGER NOT NULL DEFAULT 0,
       last_login_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
@@ -752,6 +754,18 @@ export async function createStore(databasePath, options = {}) {
   }
   if (!requestColumns.includes('decided_at')) {
     bindAndRun(database, "ALTER TABLE passthrough_requests ADD COLUMN decided_at TEXT NOT NULL DEFAULT ''");
+  }
+
+  // Per-account appearance and first-login prompt state landed after the first
+  // release, so older databases need the columns added.
+  const dashboardUserColumns = bindAndFetchAll(database, 'PRAGMA table_info(dashboard_users)').map(
+    (column) => column.name,
+  );
+  if (!dashboardUserColumns.includes('theme')) {
+    bindAndRun(database, "ALTER TABLE dashboard_users ADD COLUMN theme TEXT NOT NULL DEFAULT 'system'");
+  }
+  if (!dashboardUserColumns.includes('join_prompt_done')) {
+    bindAndRun(database, 'ALTER TABLE dashboard_users ADD COLUMN join_prompt_done INTEGER NOT NULL DEFAULT 0');
   }
 
   // Added after the first release, so existing databases need them backfilled.
@@ -3920,9 +3934,40 @@ export async function createStore(databasePath, options = {}) {
     getDashboardUser(slackUserId) {
       return bindAndFetchOne(
         database,
-        'SELECT slack_user_id, display_name, leaderboard_opt_in, last_login_at FROM dashboard_users WHERE slack_user_id = $id',
+        'SELECT slack_user_id, display_name, leaderboard_opt_in, theme, join_prompt_done, last_login_at FROM dashboard_users WHERE slack_user_id = $id',
         { $id: slackUserId },
       );
+    },
+
+    setDashboardTheme(slackUserId, theme) {
+      const value = String(theme || 'system')
+        .trim()
+        .toLowerCase();
+      bindAndRun(
+        database,
+        `
+        INSERT INTO dashboard_users (slack_user_id, theme, last_login_at)
+        VALUES ($id, $theme, CURRENT_TIMESTAMP)
+        ON CONFLICT(slack_user_id) DO UPDATE SET theme = excluded.theme
+      `,
+        { $id: slackUserId, $theme: value },
+      );
+      persist();
+      return this.getDashboardUser(slackUserId);
+    },
+
+    setDashboardJoinPromptDone(slackUserId, done = true) {
+      bindAndRun(
+        database,
+        `
+        INSERT INTO dashboard_users (slack_user_id, join_prompt_done, last_login_at)
+        VALUES ($id, $done, CURRENT_TIMESTAMP)
+        ON CONFLICT(slack_user_id) DO UPDATE SET join_prompt_done = excluded.join_prompt_done
+      `,
+        { $id: slackUserId, $done: done ? 1 : 0 },
+      );
+      persist();
+      return this.getDashboardUser(slackUserId);
     },
 
     setDashboardLeaderboardOptIn(slackUserId, optedIn) {
@@ -3967,8 +4012,22 @@ export async function createStore(databasePath, options = {}) {
     listDashboardUsers() {
       return bindAndFetchAll(
         database,
-        'SELECT slack_user_id, display_name, leaderboard_opt_in, last_login_at FROM dashboard_users ORDER BY last_login_at DESC LIMIT 200',
+        'SELECT slack_user_id, display_name, leaderboard_opt_in, theme, join_prompt_done, last_login_at FROM dashboard_users ORDER BY last_login_at DESC LIMIT 200',
       );
+    },
+
+    /**
+     * Write the local file now and wait for the remote Postgres snapshot to
+     * finish. Used by the admin maintenance button so the owner can force a
+     * durable checkpoint before a deploy or restart.
+     */
+    async flushSnapshot() {
+      persist();
+      if (!remoteDatabaseConfigured()) {
+        return { remote: false };
+      }
+      await drainRemote();
+      return { remote: true };
     },
 
     isLeaderboardOptedIn(slackUserId) {

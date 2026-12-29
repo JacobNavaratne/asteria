@@ -23,6 +23,7 @@ import { isLegacyHost, renderRebrandPage } from './rebrand.js';
 import { channelSlug, parseRecapLink, renderRecapPage } from './recap.js';
 import { LANDING_NOTICES, renderApp, renderErrorPage, renderLanding, renderPublicLeaderboard } from './site.js';
 import { buildDashboardStats } from './stats.js';
+import { normalizeTheme, ORBIT_THEMES } from './ui.js';
 import { renderWrappedPage } from './wrapped.js';
 import { buildWrappedReport } from './wrapped-data.js';
 
@@ -44,6 +45,7 @@ const staticAssetCache = new Map();
 let wrappedAudioCache = null;
 const PAGES = {
   '/dashboard': 'dashboard',
+  '/settings': 'settings',
   '/j-log': 'j-log',
   '/huddles': 'huddles',
   '/channels': 'channels',
@@ -53,6 +55,11 @@ const PAGES = {
   '/messages': 'messages',
   '/opencode': 'opencode',
 };
+// The Orbit channel the first sign-in prompt asks people to join. Overridable
+// by env because a channel id is workspace specific and should not need a code
+// change if the community channel moves.
+const JOIN_CHANNEL_ID = String(process.env.ORBIT_JOIN_CHANNEL_ID || 'C0CDBUL6T35').trim();
+const JOIN_CHANNEL_FALLBACK_NAME = String(process.env.ORBIT_JOIN_CHANNEL_NAME || 'orbiting').trim() || 'orbiting';
 // Long enough to stop a channel being a nuisance for a while without needing a
 // separate unpause control.
 const PAUSE_SECONDS = 60 * 60 * 12;
@@ -266,6 +273,67 @@ export function createDashboardServer({
   // settings is a per channel question, so it is asked here rather than trusted
   // from whatever list happened to be in the session cookie.
   const permissions = createPermissions({ store });
+
+  /** The channel name for the first-sign-in Join prompt, with a safe fallback. */
+  async function joinChannelInfo() {
+    if (!JOIN_CHANNEL_ID) {
+      return null;
+    }
+    const info = await cachedInfo(`${JOIN_CHANNEL_ID}:join`, async () => {
+      try {
+        if (typeof client?.conversations?.info !== 'function') {
+          return null;
+        }
+        const response = await client.conversations.info({ channel: JOIN_CHANNEL_ID });
+        const name = String(response?.channel?.name || '').trim();
+        return { id: JOIN_CHANNEL_ID, name: name || JOIN_CHANNEL_FALLBACK_NAME };
+      } catch {
+        return null;
+      }
+    });
+    return info || { id: JOIN_CHANNEL_ID, name: JOIN_CHANNEL_FALLBACK_NAME };
+  }
+
+  function joinChannelErrorMessage(code) {
+    if (code === 'missing_scope' || code === 'not_allowed_token_type') {
+      return 'Slack would not let Orbit add you automatically. Open the channel in Slack and join there.';
+    }
+    if (code === 'user_is_restricted' || code === 'restricted_action') {
+      return 'Your Slack workspace needs an admin to add you to that channel. Open it in Slack and ask to join.';
+    }
+    if (code === 'channel_not_found') {
+      return 'Orbit cannot see that channel right now. Open it in Slack instead.';
+    }
+    return 'Orbit could not add you to the channel automatically. Open it in Slack and join there.';
+  }
+
+  async function inviteToJoinChannel(userId) {
+    const channel = await joinChannelInfo();
+    if (!channel) {
+      return { ok: false, status: 400, error: 'No join channel is configured.', channel: null };
+    }
+    try {
+      if (typeof client?.conversations?.join === 'function') {
+        await client.conversations.join({ channel: channel.id });
+      }
+    } catch {
+      // Already in the channel, private, or missing scope. The invite owns the error.
+    }
+    try {
+      if (typeof client?.conversations?.invite !== 'function') {
+        throw Object.assign(new Error('invite unavailable'), { data: { error: 'invite_unavailable' } });
+      }
+      await client.conversations.invite({ channel: channel.id, users: userId });
+      return { ok: true, channel };
+    } catch (error) {
+      const code = String(error?.data?.error || error?.message || '');
+      if (code === 'already_in_channel') {
+        return { ok: true, channel, already: true };
+      }
+      logger.warn?.('[dashboard] join channel invite failed', code || error);
+      return { ok: false, status: 502, error: joinChannelErrorMessage(code), channel };
+    }
+  }
 
   function readSession(req) {
     const cookies = parseCookies(req.headers.cookie || '');
@@ -640,6 +708,15 @@ export function createDashboardServer({
         'tracked but unconfigured': String([...configured].filter((id) => !inBot.includes(id)).length),
         names: inBot.map((id) => `#${names[id] || id}`).join(', ') || 'none',
       },
+      recentActivity: store.listTriggerLog(25, inBot).map((row) => ({
+        id: row.id,
+        at: row.created_at || '',
+        userId: row.user_id || '',
+        action: row.action || '',
+        detail: row.detail || '',
+        channelId: row.channel_id || '',
+        channelName: row.channel_id ? names[row.channel_id] || '' : '',
+      })),
       orchard: await buildOrchardStats({
         startedAt,
         requestCount,
@@ -669,6 +746,8 @@ export function createDashboardServer({
         name: row.display_name || '',
         role,
         optedIn: row.leaderboard_opt_in == null ? true : Number(row.leaderboard_opt_in) === 1,
+        theme: normalizeTheme(row.theme),
+        joinPromptDone: Number(row.join_prompt_done || 0) === 1,
         lastLoginAt: row.last_login_at || '',
         // Only the real owner is told who is a fake admin. A fake admin sees the
         // cosmetic owner label and a toggle that looks live, which is the joke.
@@ -1171,6 +1250,74 @@ export function createDashboardServer({
         title: RECAP_AGREEMENT.title,
         body: RECAP_AGREEMENT.body,
         note: RECAP_AGREEMENT.note,
+      });
+      return;
+    }
+
+    if (route === '/api/me/settings') {
+      if (!auth_) {
+        sendJson(res, 401, { error: 'Sign in first.' });
+        return;
+      }
+      const userId = auth_.session.slack_user_id;
+      if (method === 'POST') {
+        const body = await readJsonBody(req);
+        if (body?.theme !== undefined) {
+          const theme = String(body.theme || '')
+            .trim()
+            .toLowerCase();
+          if (!ORBIT_THEMES.some((entry) => entry.id === theme)) {
+            sendJson(res, 400, { error: 'That is not one of the themes.' });
+            return;
+          }
+          store.setDashboardTheme(userId, theme);
+        }
+        const updated = store.getDashboardUser(userId) || {};
+        sendJson(res, 200, { ok: true, theme: normalizeTheme(updated.theme) });
+        return;
+      }
+      if (method !== 'GET') {
+        sendJson(res, 405, { error: 'Method not allowed' });
+        return;
+      }
+      const row = store.getDashboardUser(userId) || {};
+      const channel = await joinChannelInfo();
+      sendJson(res, 200, {
+        theme: normalizeTheme(row.theme),
+        displayName: row.display_name || '',
+        role: auth_.permissions.role,
+        leaderboardOptIn: store.isLeaderboardOptedIn(userId),
+        joinChannel: channel ? { ...channel, promptDone: Number(row.join_prompt_done || 0) === 1 } : null,
+      });
+      return;
+    }
+
+    // First sign-in Join prompt and the Settings page both use this. Clicking
+    // Join invites the signed-in person to the Orbit channel; dismissing only
+    // records that the prompt was answered so it does not come back.
+    if (route === '/api/me/join-channel' && method === 'POST') {
+      if (!auth_) {
+        sendJson(res, 401, { error: 'Sign in first.' });
+        return;
+      }
+      const userId = auth_.session.slack_user_id;
+      const body = await readJsonBody(req);
+      if (body?.dismiss) {
+        store.setDashboardJoinPromptDone(userId, true);
+        sendJson(res, 200, { ok: true, dismissed: true });
+        return;
+      }
+      const result = await inviteToJoinChannel(userId);
+      if (!result.ok) {
+        sendJson(res, result.status || 502, { error: result.error, channel: result.channel });
+        return;
+      }
+      store.setDashboardJoinPromptDone(userId, true);
+      sendJson(res, 200, {
+        ok: true,
+        joined: true,
+        already: Boolean(result.already),
+        channel: result.channel,
       });
       return;
     }
@@ -1717,6 +1864,10 @@ export function createDashboardServer({
         redirect(res, `/login?next=${encodeURIComponent(route)}`);
         return;
       }
+      const userId = auth_.session.slack_user_id;
+      const userRow = store.getDashboardUser(userId) || {};
+      const theme = normalizeTheme(userRow.theme);
+      const displayName = userRow.display_name || '';
       const needsOwner =
         route === '/admin' ||
         route === '/j-log' ||
@@ -1734,6 +1885,8 @@ export function createDashboardServer({
             signedIn: true,
             role: auth_.permissions.role,
             displayRole: auth_.permissions.fakeAdmin ? 'owner' : auth_.permissions.role,
+            displayName,
+            theme,
             isAdminViewer: isAdminViewer(auth_),
             baseUrl: '',
             view: 'forbidden',
@@ -1741,6 +1894,7 @@ export function createDashboardServer({
         );
         return;
       }
+      const joinPrompt = Number(userRow.join_prompt_done || 0) === 0 ? await joinChannelInfo() : null;
       sendHtml(
         res,
         200,
@@ -1749,6 +1903,9 @@ export function createDashboardServer({
           signedIn: true,
           role: auth_.permissions.role,
           displayRole: auth_.permissions.fakeAdmin ? 'owner' : auth_.permissions.role,
+          displayName,
+          theme,
+          joinPrompt,
           isAdminViewer: isAdminViewer(auth_),
           baseUrl: '',
           view: PAGES[route],
@@ -1919,6 +2076,29 @@ export function createDashboardServer({
         return;
       }
       sendJson(res, 200, await describeAdmin());
+      return;
+    }
+
+    // Owner-only maintenance actions. A fake admin sees the buttons and gets SIKE.
+    if (route === '/api/admin/maintenance' && method === 'POST') {
+      if (auth_?.permissions.fakeAdmin) return sike(res);
+      if (!requireOwner(res, auth_)) return;
+      const body = await readJsonBody(req);
+      const action = String(body?.action || '');
+      const at = new Date().toISOString();
+      if (action === 'snapshot') {
+        await store.flushSnapshot();
+        sendJson(res, 200, { ok: true, action, remote: remoteDatabaseConfigured(), at });
+        return;
+      }
+      if (action === 'clear-caches') {
+        infoCache.clear();
+        memberCache.clear();
+        invalidateStats();
+        sendJson(res, 200, { ok: true, action, at });
+        return;
+      }
+      sendJson(res, 400, { error: 'Unknown maintenance action' });
       return;
     }
 

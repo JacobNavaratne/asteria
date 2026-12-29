@@ -1,5 +1,5 @@
 import { ORBIT_FAVICON, ORBIT_MARK_SVG } from './theme.js';
-import { BASE, CREDIT_LINE, FONT_FACES, TOKENS } from './ui.js';
+import { BASE, CREDIT_LINE, FONT_FACES, THEME_BOOT, TOKENS } from './ui.js';
 
 export const RECAP_POLICY = (channelName) =>
   `I allow this message to be recorded and stored by Orbit, shown to the admins of #${channelName}, and used in a recap. I confirm it is my own message and that linking it is fine.`;
@@ -51,6 +51,7 @@ export function renderRecapPage({ channel, submissions = [], error = '', notice 
 <meta name="robots" content="noindex,nofollow">
 <title>Recaps · #${escapeHtml(channel.name || channel.id)} · Jacob's Orbit</title>
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
+${THEME_BOOT}
 <style>
 ${FONT_FACES}${TOKENS}${BASE}
 .topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 clamp(16px,4vw,32px);

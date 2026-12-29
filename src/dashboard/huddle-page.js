@@ -11,7 +11,7 @@
 
 import { awardItems } from '../huddles/points.js';
 import { ORBIT_FAVICON, ORBIT_MARK_SVG } from './theme.js';
-import { BASE, CREDIT_LINE, FONT_FACES, TOKENS } from './ui.js';
+import { BASE, CREDIT_LINE, FONT_FACES, THEME_BOOT, TOKENS } from './ui.js';
 
 const STYLES = `
 .topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;
@@ -243,6 +243,7 @@ export function renderHuddlePage(view) {
 <meta name="robots" content="noindex,nofollow,noarchive">
 <title>Huddle ${escapeHtml(huddle.call_id)} · Jacob's Orbit</title>
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
+${THEME_BOOT}
 <style>${FONT_FACES}${TOKENS}${BASE}${STYLES}</style>
 </head>
 <body>
