@@ -2766,18 +2766,18 @@ describe('huddle subscription notifications', () => {
     await flush();
 
     const posts = client.chat.postMessage.mock.calls.map((call) => call.arguments[0]);
-    const threadPing = posts.find(
-      (post) => post.thread_ts === '172000.000000' && String(post.text || '').includes('<@UTHREAD>'),
+    const threadPings = posts.filter(
+      (post) => post.thread_ts === '172000.000000' && String(post.text || '').startsWith('<@U'),
     );
-    assert(threadPing, 'thread subscriber is mentioned in the huddle thread');
-    assert(threadPing.text.includes('jump in!'), 'and gets their custom message');
+    assert.equal(threadPings.length, 1, 'all thread subscribers are mentioned in ONE thread message');
+    const threadPing = threadPings[0];
+    assert(threadPing.text.includes('<@UTHREAD> jump in!'), 'the first subscriber gets their custom message');
+    assert(
+      threadPing.text.includes('<@UDM> :headphones: A huddle just started in <#Crandom>!'),
+      'and the second gets the default',
+    );
+    assert.equal(threadPing.text.split('\n').length, 2, 'one line per person');
     assert.equal(threadPing.channel, 'Crandom');
-
-    const bothThread = posts.find(
-      (post) => post.thread_ts === '172000.000000' && String(post.text || '').includes('<@UDM>'),
-    );
-    assert(bothThread, 'both-mode subscriber is also mentioned in the thread');
-    assert(bothThread.text.includes('A huddle just started in <#Crandom>!'), 'default message when none is set');
 
     const dm = posts.find(
       (post) => post.channel === 'Dquiet' && String(post.text || '').includes('A huddle just started'),

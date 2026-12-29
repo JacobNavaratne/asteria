@@ -391,12 +391,16 @@ export function createHuddleTracker({
       return;
     }
     const url = huddleUrl(huddle.call_id);
+    const defaultBody = `:headphones: A huddle just started in <#${huddle.channel_id}>!`;
+    const threadLines = [];
     for (const sub of subscribers) {
-      const body = String(sub.message || '').trim() || `:headphones: A huddle just started in <#${huddle.channel_id}>!`;
+      const body = String(sub.message || '').trim() || defaultBody;
       const wantsThread = sub.mode === 'thread' || sub.mode === 'both';
       const wantsDm = sub.mode === 'dm' || sub.mode === 'both';
       if (wantsThread) {
-        await postToHuddleThread(huddle, { text: `<@${sub.userId}> ${body}` });
+        // One message in the thread, one line per person: pinging five people
+        // used to post five separate thread messages.
+        threadLines.push(`<@${sub.userId}> ${body}`);
       }
       if (wantsDm) {
         const dmText = url ? `${body}\n${url}` : body;
@@ -409,6 +413,9 @@ export function createHuddleTracker({
           logger.warn?.(`Could not DM huddle subscriber ${sub.userId}`, error);
         }
       }
+    }
+    if (threadLines.length > 0) {
+      await postToHuddleThread(huddle, { text: threadLines.join('\n') });
     }
   }
 
