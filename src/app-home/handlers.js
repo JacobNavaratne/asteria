@@ -79,13 +79,6 @@ function getConversationSelectValue(viewState, blockId, actionId) {
   return viewState?.[blockId]?.[actionId]?.selected_conversation ?? '';
 }
 
-async function publishHome(client, userId, view) {
-  await client.views.publish({
-    user_id: userId,
-    view,
-  });
-}
-
 async function openModal(client, triggerId, view) {
   await client.views.open({
     trigger_id: triggerId,
@@ -211,79 +204,108 @@ export function createHomeHandlers({
     return visible;
   }
 
+  /**
+   * Publish a tab without letting a Slack validation error escape as an
+   * unhandled Bolt error. App Home is the first thing people open, and a
+   * failed publish used to leave the old/empty view with only a stack trace
+   * in the log. Log the real Slack reason, and let the caller carry on.
+   */
+  async function publishHome(client, userId, view) {
+    try {
+      await client.views.publish({ user_id: userId, view });
+      return true;
+    } catch (error) {
+      logger.error(
+        `Could not publish Orbit's App Home for ${userId}: ${error?.data?.error || error?.message || error}`,
+        error?.data?.response_metadata?.messages || '',
+      );
+      return false;
+    }
+  }
+
   async function publishTab(client, userId, category, sub, notice = '') {
     const settings = store.getSettings();
-    const syncSettings = store.getSyncSettings();
-    const draft = store.getDraft();
-    const recentQuestions = store.getRecentDailyQuestionTexts(5);
-    const lastQuestion = store.getLastDailyQuestion();
-    const questionPreview =
-      settings.daily_question_enabled && lastQuestion?.question_text
-        ? formatDailyQuestionMessage(lastQuestion.question_text, settings.daily_question_reply_text)
-        : '';
-    // The App Home is a DM, so the reader is a workspace member rather than
-    // anyone with a URL, but membership of the workspace is not membership of a
-    // private channel. A huddle in a private channel is therefore shown without
-    // the channel it happened in, so the list cannot be used to discover that a
-    // private channel is active.
-    const viewerIsOwner = userId === settings.personal_channel_owner_id;
-    const huddles = store
-      .listHuddles()
-      .filter((huddle) => huddle.channel_id && huddle.status !== 'opted_out')
-      .slice(0, 10)
-      .map((huddle) => {
-        const isPrivate = store.getHuddleChannel?.(huddle.channel_id)?.is_private ?? -1;
-        // Only a positive private answer hides the channel here. Slack renders
-        // `<#C...>` as the name for members and as a generic string for
-        // everyone else, so an unchecked channel is already gated by Slack
-        // itself, and treating -1 as private would blank out every channel until
-        // something happened to load the dashboard first.
-        return { ...huddle, privateChannel: Number(isPrivate) === 1, isOwnerUser: viewerIsOwner };
-      });
     const isOwnerUser = userId === settings.personal_channel_owner_id;
     const isChannelOwnerUser = !isOwnerUser && isChannelOwner(userId);
-    // Everyone sees the same leaderboard, scoped to the channels the bot is in.
-    const scope = await botChannelScope(client);
-    const leaderboard = store.listHuddleLeaderboard(20, scope.ids);
-    const logs = isOwnerUser && category === 'huddles' && sub === 'logs' ? store.listTriggerLog(30, scope.ids) : [];
+    const manager = isOwnerUser || isChannelOwnerUser;
+    const wantsNotifications = sub === 'notifications';
+    const wantsLeaderboard = !manager ? !wantsNotifications : sub === 'leaderboard';
+    const wantsLogs = isOwnerUser && category === 'huddles' && sub === 'logs';
+    const wantsChannels = manager && sub === 'huddle-channels';
+    const wantsHuddles = isOwnerUser && category === 'huddles' && sub === 'huddles';
+
+    // Only ask Slack for what this tab renders. App Home used to run every
+    // lookup on every open (channel names, membership, leaderboard) before the
+    // first publish, so opening the default Daily Update tab was paying for
+    // four other tabs and could feel dead for seconds.
+    const scope = wantsLeaderboard || wantsLogs ? await botChannelScope(client) : { ids: [], verified: true };
+    const leaderboard = wantsLeaderboard ? store.listHuddleLeaderboard(20, scope.ids) : [];
+    const logs = wantsLogs ? store.listTriggerLog(30, scope.ids) : [];
     const scopeNotice =
-      !scope.verified && !notice && (sub === 'leaderboard' || sub === 'logs')
+      !scope.verified && !notice && (wantsLeaderboard || wantsLogs)
         ? "I couldn't check which channels I'm in, so this is empty for now. Try again in a moment."
         : notice;
-    const { channels: huddleChannels, available: availableChannels } =
-      isOwnerUser || isChannelOwnerUser ? await visibleHuddleChannels(userId) : { channels: [], available: [] };
-    const passthroughChannels = isOwnerUser ? store.listPassthroughChannels() : [];
-    const passthroughRequests = isOwnerUser ? store.listPassthroughRequests({ limit: 25, status: 'open' }) : [];
-    const notificationSubscriptions =
-      sub === 'notifications' ? store.listHuddleSubscriptionsForUser?.(userId) || [] : [];
-    const notificationChannels = sub === 'notifications' ? await listNotificationChannels(client, userId) : [];
 
-    await publishHome(
-      client,
-      userId,
-      buildHomeView({
-        category,
-        sub,
-        settings,
-        syncSettings,
-        draft,
-        questionPreview,
-        recentQuestions,
-        notice: scopeNotice,
-        huddles,
-        huddleChannels,
-        availableChannels,
-        passthroughChannels,
-        passthroughRequests,
-        notificationSubscriptions,
-        notificationChannels,
-        leaderboard,
-        logs,
-        isOwner: isOwnerUser,
-        isChannelOwner: isChannelOwnerUser,
-        baseUrl: environment.publicUrl || '',
-      }),
-    );
+    let huddleChannels = [];
+    let availableChannels = [];
+    if (wantsChannels) {
+      const described = await visibleHuddleChannels(userId);
+      huddleChannels = described.channels;
+      availableChannels = described.available;
+    }
+    const huddles = wantsHuddles
+      ? store
+          .listHuddles()
+          .filter((huddle) => huddle.channel_id && huddle.status !== 'opted_out')
+          .slice(0, 10)
+          .map((huddle) => {
+            const isPrivate = store.getHuddleChannel?.(huddle.channel_id)?.is_private ?? -1;
+            // Only a positive private answer hides the channel here. Slack renders
+            // `<#C...>` as the name for members and as a generic string for
+            // everyone else, so an unchecked channel is already gated by Slack
+            // itself, and treating -1 as private would blank out every channel until
+            // something happened to load the dashboard first.
+            return { ...huddle, privateChannel: Number(isPrivate) === 1, isOwnerUser };
+          })
+      : [];
+
+    const lastQuestion =
+      sub === 'daily-update' && settings.daily_question_enabled ? store.getLastDailyQuestion() : null;
+    const questionPreview = lastQuestion?.question_text
+      ? formatDailyQuestionMessage(lastQuestion.question_text, settings.daily_question_reply_text)
+      : '';
+    const draft = sub === 'daily-update' ? store.getDraft() : null;
+    const recentQuestions = sub === 'daily-question' ? store.getRecentDailyQuestionTexts(5) : [];
+    const syncSettings = sub === 'sync' ? store.getSyncSettings() : {};
+    const passthroughChannels = sub === 'passthrough' && isOwnerUser ? store.listPassthroughChannels() : [];
+    const passthroughRequests =
+      sub === 'passthrough' && isOwnerUser ? store.listPassthroughRequests({ limit: 25, status: 'open' }) : [];
+    const notificationSubscriptions = wantsNotifications ? store.listHuddleSubscriptionsForUser?.(userId) || [] : [];
+    const notificationChannels = wantsNotifications ? await listNotificationChannels(client, userId) : [];
+
+    const view = buildHomeView({
+      category,
+      sub,
+      settings,
+      syncSettings,
+      draft,
+      questionPreview,
+      recentQuestions,
+      notice: scopeNotice,
+      huddles,
+      huddleChannels,
+      availableChannels,
+      passthroughChannels,
+      passthroughRequests,
+      notificationSubscriptions,
+      notificationChannels,
+      leaderboard,
+      logs,
+      isOwner: isOwnerUser,
+      isChannelOwner: isChannelOwnerUser,
+      baseUrl: environment.publicUrl || '',
+    });
+    return publishHome(client, userId, view);
   }
 
   async function handleNavigation(category, sub, { ack, body, client }) {
@@ -598,7 +620,7 @@ export function createHomeHandlers({
       return;
     }
 
-    const viewState = view.state.values;
+    const viewState = view?.state?.values || {};
     store.updateSettings({
       daily_update_ping_user_group_id: getStaticSelectValue(viewState, 'ping_group_block', 'select_ping_user_group'),
     });
@@ -612,7 +634,7 @@ export function createHomeHandlers({
       return;
     }
 
-    const viewState = view.state.values;
+    const viewState = view?.state?.values || {};
     store.saveDraft({
       main_update_text: getRichTextInputValue(viewState, 'daily_update_main_block', 'daily_update_main_text'),
       song_text: getInputValue(viewState, 'daily_update_song_block', 'daily_update_song_text'),
@@ -634,7 +656,7 @@ export function createHomeHandlers({
       return;
     }
 
-    const viewState = view.state.values;
+    const viewState = view?.state?.values || {};
     store.updateSettings({
       daily_update_thread_message: getRichTextInputValue(viewState, 'thread_message_block', 'thread_message_content'),
     });
@@ -648,7 +670,7 @@ export function createHomeHandlers({
       return;
     }
 
-    const viewState = view.state.values;
+    const viewState = view?.state?.values || {};
     store.updateSettings({
       welcome_message_content: getRichTextInputValue(viewState, 'welcome_message_block', 'welcome_message_content'),
     });
@@ -662,7 +684,7 @@ export function createHomeHandlers({
       return;
     }
 
-    const viewState = view.state.values;
+    const viewState = view?.state?.values || {};
     store.updateSettings({
       personal_channel_id: getConversationSelectValue(viewState, 'personal_channel_block', 'personal_channel_id'),
     });
@@ -716,7 +738,7 @@ export function createHomeHandlers({
       return;
     }
 
-    const viewState = body.view.state.values;
+    const viewState = body?.view?.state?.values || {};
     const settings = store.updateSettings({
       daily_update_thread_enabled: getCheckboxEnabled(
         viewState,
@@ -841,7 +863,7 @@ export function createHomeHandlers({
       return;
     }
 
-    const viewState = body.view.state.values;
+    const viewState = body?.view?.state?.values || {};
 
     store.updateSettings({
       daily_question_enabled: getCheckboxEnabled(viewState, 'daily_question_enabled_block', 'daily_question_enabled'),
@@ -900,7 +922,7 @@ export function createHomeHandlers({
       return;
     }
 
-    const viewState = view.state.values;
+    const viewState = view?.state?.values || {};
     const mode = getStaticSelectValue(viewState, 'question_test_mode_block', 'question_test_mode') || 'preview';
 
     let aiResult;
@@ -972,7 +994,7 @@ export function createHomeHandlers({
       return;
     }
 
-    const viewState = body.view.state.values;
+    const viewState = body?.view?.state?.values || {};
     const rulesCanvasUrl = getInputValue(viewState, 'rules_canvas_block', 'rules_canvas_url').trim();
 
     store.updateSettings({
@@ -997,7 +1019,7 @@ export function createHomeHandlers({
       return;
     }
 
-    const viewState = body.view.state.values;
+    const viewState = body?.view?.state?.values || {};
     const timezone = getInputValue(viewState, 'timezone_block', 'timezone').trim();
     const reminderTime = normalizeTimeValue(
       getInputValue(viewState, 'daily_update_reminder_time_block', 'daily_update_reminder_time'),
@@ -1043,7 +1065,7 @@ export function createHomeHandlers({
       return;
     }
 
-    const viewState = body.view.state.values;
+    const viewState = body?.view?.state?.values || {};
     const patch = {
       enabled: getCheckboxEnabled(viewState, 'sync_enabled_block', 'sync_enabled'),
       todoist_api_token: getInputValue(viewState, 'sync_todoist_api_token_block', 'sync_todoist_api_token'),
@@ -1079,7 +1101,7 @@ export function createHomeHandlers({
       return;
     }
 
-    const viewState = body.view.state.values;
+    const viewState = body?.view?.state?.values || {};
     store.updateSettings({
       home_assistant_url: getInputValue(viewState, 'home_assistant_url_block', 'home_assistant_url'),
       home_assistant_token: getInputValue(viewState, 'home_assistant_token_block', 'home_assistant_token'),
@@ -1147,15 +1169,21 @@ export function createHomeHandlers({
   }
 
   async function handleAppHomeOpened({ event, client }) {
-    if (event.tab !== 'home') {
+    if (event.tab && event.tab !== 'home') {
       return;
     }
-
-    if (isOwner(event.user)) {
-      await publishTab(client, event.user, 'channels', 'daily-update');
-      return;
+    try {
+      if (isOwner(event.user)) {
+        await publishTab(client, event.user, 'channels', 'daily-update');
+        return;
+      }
+      await publishTab(client, event.user, 'huddles', isChannelOwner(event.user) ? 'huddle-channels' : 'leaderboard');
+    } catch (error) {
+      logger.error(
+        `Could not build Orbit's App Home for ${event.user}: ${error?.data?.error || error?.message || error}`,
+        error,
+      );
     }
-    await publishTab(client, event.user, 'huddles', isChannelOwner(event.user) ? 'huddle-channels' : 'leaderboard');
   }
 
   async function handleOpenHuddleNotificationModal({ ack, body, client, logger }) {

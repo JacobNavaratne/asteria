@@ -130,6 +130,33 @@ function buildBanner(notice) {
   ];
 }
 
+/**
+ * Slack caps a single mrkdwn section at 3000 characters and a Home view at
+ * 100 blocks. A list made of user/channel text (logs, huddle lines) can grow
+ * past that, and the whole publish is rejected with invalid_blocks, so it is
+ * split into safe section blocks instead.
+ */
+function mrkdwnSections(lines, emptyText) {
+  if (!lines || lines.length === 0) {
+    return [{ type: 'section', text: { type: 'mrkdwn', text: emptyText } }];
+  }
+  const chunks = [];
+  let current = '';
+  for (const raw of lines) {
+    const line = String(raw ?? '').slice(0, 2800);
+    if (current && current.length + 1 + line.length > 2800) {
+      chunks.push(current);
+      current = line;
+    } else {
+      current = current ? `${current}\n${line}` : line;
+    }
+  }
+  if (current) {
+    chunks.push(current);
+  }
+  return chunks.slice(0, 80).map((text) => ({ type: 'section', text: { type: 'mrkdwn', text } }));
+}
+
 function buildTopSummary(settings) {
   const summaryLines = [
     `Timezone: *${settings.timezone}*`,
@@ -1015,25 +1042,10 @@ export function buildHuddlesView({ huddles, notice, timezone, navigation, baseUr
           text: "Huddles from channels Orbit is in, most recent first. Open the stats for any huddle; the recap prompt, if one was sent, is in that huddle's Slack thread.",
         },
       },
-      ...(huddles.length > 0
-        ? [
-            {
-              type: 'section',
-              text: {
-                type: 'mrkdwn',
-                text: huddles.map((huddle) => formatHuddleSummary(huddle, timezone, baseUrl)).join('\n'),
-              },
-            },
-          ]
-        : [
-            {
-              type: 'section',
-              text: {
-                type: 'mrkdwn',
-                text: '_No huddles recorded yet._',
-              },
-            },
-          ]),
+      ...mrkdwnSections(
+        huddles.map((huddle) => formatHuddleSummary(huddle, timezone, baseUrl)),
+        '_No huddles recorded yet._',
+      ),
     ],
   };
 }
@@ -1055,25 +1067,7 @@ export function buildLeaderboardView({ leaderboard, notice, navigation }) {
           text: 'Huddle points: 1 a minute for the time you are actually in the call, 5 for opening a huddle, and the top three by time get 5, 3 and 1.',
         },
       },
-      ...(ranked.length > 0
-        ? [
-            {
-              type: 'section',
-              text: {
-                type: 'mrkdwn',
-                text: ranked.join('\n'),
-              },
-            },
-          ]
-        : [
-            {
-              type: 'section',
-              text: {
-                type: 'mrkdwn',
-                text: '_No huddle points awarded yet._',
-              },
-            },
-          ]),
+      ...mrkdwnSections(ranked, '_No huddle points awarded yet._'),
     ],
   };
 }
@@ -1359,25 +1353,7 @@ export function buildLogsView({ logs, notice, timezone, navigation }) {
           text: 'Recent triggers in the channels I am in — who joined, left, opted out, asked for huddles stuff, or had a message deleted.',
         },
       },
-      ...(lines.length > 0
-        ? [
-            {
-              type: 'section',
-              text: {
-                type: 'mrkdwn',
-                text: lines.join('\n'),
-              },
-            },
-          ]
-        : [
-            {
-              type: 'section',
-              text: {
-                type: 'mrkdwn',
-                text: '_No triggers logged yet._',
-              },
-            },
-          ]),
+      ...mrkdwnSections(lines, '_No triggers logged yet._'),
     ],
   };
 }
