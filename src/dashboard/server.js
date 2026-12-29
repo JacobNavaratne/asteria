@@ -16,6 +16,7 @@ import { createCachetDirectory } from './cachet.js';
 import { createFlaronDirectory } from './flaron.js';
 import { renderHuddlePage } from './huddle-page.js';
 import { resolvePermissions } from './permissions.js';
+import { loadRemoteAsset, remoteDatabaseConfigured } from '../database/remote-store.js';
 import { buildPublicData } from './public-data.js';
 import { isLegacyHost, renderRebrandPage } from './rebrand.js';
 import { channelSlug, parseRecapLink, renderRecapPage } from './recap.js';
@@ -1226,9 +1227,24 @@ export function createDashboardServer({
         try {
           wrappedAudioCache = fs.readFileSync(WRAPPED_AUDIO_PATH);
         } catch (error) {
-          logger.warn?.(`[wrapped] audio missing: ${error.message}`);
-          sendJson(res, 404, { error: 'No such asset' });
-          return;
+          // On Orchard the licensed track is uploaded into Postgres instead of
+          // being committed to git. Fall back to that copy when the local file
+          // is absent.
+          if (remoteDatabaseConfigured()) {
+            try {
+              const asset = await loadRemoteAsset('wrapped.mp3');
+              if (asset?.data?.length) {
+                wrappedAudioCache = asset.data;
+              }
+            } catch (remoteError) {
+              logger.warn?.(`[wrapped] remote audio lookup failed: ${remoteError?.message || remoteError}`);
+            }
+          }
+          if (!wrappedAudioCache) {
+            logger.warn?.(`[wrapped] audio missing: ${error.message}`);
+            sendJson(res, 404, { error: 'No such asset' });
+            return;
+          }
         }
       }
       const size = wrappedAudioCache.length;

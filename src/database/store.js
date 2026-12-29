@@ -3,6 +3,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import initSqlJs from 'sql.js';
 import { summariseAttendance } from '../huddles/attendance.js';
+import {
+  closeRemoteDatabase,
+  loadRemoteSnapshot,
+  remoteDatabaseConfigured,
+  saveRemoteSnapshot,
+} from './remote-store.js';
 import { parseParticipantHistory } from '../huddles/points.js';
 import { isSlackUserId } from '../permissions.js';
 import { DEFAULT_QUESTION_PROMPT } from '../services/ai.js';
@@ -278,7 +284,27 @@ export async function createStore(databasePath, options = {}) {
     locateFile: (fileName) => path.join(sqlJsDistDir, fileName),
   });
 
-  const databaseBytes = fs.existsSync(databasePath) ? fs.readFileSync(databasePath) : null;
+  let databaseBytes = null;
+  if (remoteDatabaseConfigured()) {
+    // On Orchard the durable copy lives in managed Postgres. The local file is
+    // only a cache; the Postgres snapshot always wins on boot. If the remote
+    // copy cannot be read we must not silently start empty and overwrite it.
+    let snapshot = null;
+    try {
+      snapshot = await loadRemoteSnapshot('sqlite');
+    } catch (error) {
+      throw new Error(`Could not load the Orbit database snapshot from Postgres: ${error?.message || error}`);
+    }
+    if (snapshot) {
+      databaseBytes = snapshot;
+    } else if (fs.existsSync(databasePath)) {
+      databaseBytes = fs.readFileSync(databasePath);
+    } else {
+      throw new Error('Orchard Postgres has no Orbit database snapshot yet; upload one before starting the bot');
+    }
+  } else {
+    databaseBytes = fs.existsSync(databasePath) ? fs.readFileSync(databasePath) : null;
+  }
   const database = databaseBytes ? new SQL.Database(databaseBytes) : new SQL.Database();
 
   database.exec(`
@@ -832,8 +858,68 @@ export async function createStore(databasePath, options = {}) {
   );
   const syncSettingsSeedAppliedThisBoot = getRowsChanged(database) > 0;
 
+  let remotePending = null;
+  let remoteBusy = false;
+  let remoteRetryTimer = null;
+
+  async function pumpRemote() {
+    if (remoteBusy) {
+      return;
+    }
+    remoteBusy = true;
+    try {
+      while (remotePending) {
+        const bytes = remotePending;
+        remotePending = null;
+        try {
+          await saveRemoteSnapshot('sqlite', bytes);
+        } catch (error) {
+          console.error('[store] could not save the Postgres snapshot:', error?.message || error);
+          if (!remotePending) {
+            remotePending = bytes;
+          }
+          remoteRetryTimer = setTimeout(() => {
+            remoteRetryTimer = null;
+            void pumpRemote();
+          }, 2000);
+          remoteRetryTimer.unref?.();
+          break;
+        }
+      }
+    } finally {
+      remoteBusy = false;
+      if (remotePending && !remoteRetryTimer) {
+        void pumpRemote();
+      }
+    }
+  }
+
+  async function drainRemote(maxWaitMs = 15000) {
+    const startedAt = Date.now();
+    while ((remoteBusy || remotePending) && Date.now() - startedAt < maxWaitMs) {
+      if (remoteRetryTimer) {
+        clearTimeout(remoteRetryTimer);
+        remoteRetryTimer = null;
+      }
+      if (!remoteBusy && remotePending) {
+        await pumpRemote();
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+    }
+  }
+
   const persist = () => {
-    fs.writeFileSync(databasePath, Buffer.from(database.export()));
+    const bytes = Buffer.from(database.export());
+    fs.writeFileSync(databasePath, bytes);
+    if (remoteDatabaseConfigured()) {
+      // Coalesce bursts: only the newest snapshot matters, and an in-flight
+      // upload never blocks the bot's synchronous store calls.
+      remotePending = bytes;
+      if (!remoteBusy && !remoteRetryTimer) {
+        void pumpRemote();
+      }
+    }
   };
 
   const getSettingsRow = () => bindAndFetchOne(database, 'SELECT * FROM app_settings WHERE id = 1');
@@ -3895,9 +3981,13 @@ export async function createStore(databasePath, options = {}) {
       return !row || Number(row.leaderboard_opt_in) !== 0;
     },
 
-    close() {
+    async close() {
       persist();
       database.close();
+      if (remoteDatabaseConfigured()) {
+        await drainRemote();
+        await closeRemoteDatabase();
+      }
     },
   };
 

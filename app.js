@@ -1,6 +1,11 @@
 import { createOrbitRuntime } from './src/orbit.js';
+import { runStandby } from './src/standby.js';
 
 async function main() {
+  if (process.env.ORBIT_STANDBY === '1') {
+    await runStandby();
+    return;
+  }
   const { app, scheduler, store, syncPoller, webhookServer, dashboardServer } = await createOrbitRuntime();
 
   const dashboardPort = Number(process.env.ASTERIA_DASHBOARD_PORT || 8787);
@@ -10,7 +15,7 @@ async function main() {
     syncPoller.stop();
     webhookServer.stop();
     await dashboardServer.close().catch(() => {});
-    store.close();
+    await store.close();
     await app.stop().catch(() => {});
   };
 
