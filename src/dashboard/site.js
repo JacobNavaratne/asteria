@@ -21,10 +21,7 @@ import {
 const PUBLIC_STYLES = `
 .public-body{font-size:16px;line-height:1.5;font-weight:350;background:var(--bg-app);color:var(--text-default);overflow-x:hidden}
 .hc-brand{display:inline-flex;align-items:center;gap:8px;font-family:var(--font-heading);font-size:22px;line-height:1;color:var(--text-default)}
-.hc-brand img{height:24px;width:auto;object-fit:contain}
-.hc-brand .hc-brand-flag{height:20px}
-.hc-brand .hc-brand-arrow{font-family:var(--font-mono);font-size:13px;color:var(--text-muted)}
-.hc-brand .hc-brand-cat{height:26px}
+.hc-brand-mark{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--accent-soft);color:var(--accent)}
 .public-wrap{width:min(1120px,100%);margin:0 auto;padding:clamp(20px,4vw,48px) clamp(16px,4vw,32px) 72px}
 .hc-hero{margin:0 0 8px}
 .hero-paper{padding:clamp(12px,2.4vw,28px) 0 0;border-radius:24px;overflow:hidden}
@@ -36,8 +33,8 @@ const PUBLIC_STYLES = `
 .hero-badges{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
 .hero-art{position:relative;min-height:260px;display:grid;place-items:center}
 .hero-art hc-sticker:first-child{position:absolute;left:4%;top:4%;width:clamp(130px,17vw,200px)}
-.hero-art hc-sticker:nth-child(2){position:absolute;right:2%;bottom:2%;width:clamp(105px,13vw,150px)}
-.hero-flag{position:absolute;bottom:12%;left:8%;width:clamp(104px,12vw,148px);filter:drop-shadow(0 8px 0 rgba(0,0,0,.28));transform:rotate(-4deg)}
+.hero-art hc-sticker:nth-child(2){position:absolute;right:2%;bottom:2%;width:clamp(105px,13vw,150px);padding:18px;border-radius:28px;background:var(--surface);border:1px solid var(--border-default);box-shadow:var(--shadow-card)}
+.hero-orbit{position:absolute;left:4%;bottom:8%;width:86px;height:86px;border-radius:50%;border:2px dashed var(--accent);opacity:.5}
 .landing-section{margin:clamp(34px,6vw,68px) 0 0}
 .section-intro{margin-bottom:18px}
 .section-intro hc-heading{display:block;margin-top:8px}
@@ -50,6 +47,10 @@ const PUBLIC_STYLES = `
 .hc-feature-grid .card-title{font-family:var(--font-heading);font-size:28px;line-height:1.02;font-weight:400;margin:10px 0 6px}
 .hc-feature-grid .card-text{margin:0;color:var(--text-muted);font-size:14.5px;line-height:1.55}
 .hc-feature-grid .feature-art{height:54px;width:auto;object-fit:contain;transform:rotate(-4deg)}
+.hc-feature-grid .feature-mark{display:grid;place-items:center;width:54px;border-radius:14px;background:var(--accent-soft);color:var(--accent);transform:none}
+.hc-feature-grid .feature-mark svg{width:30px;height:30px}
+.brand-mark{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--accent-soft);color:var(--accent);flex:none}
+.brand-mark svg{width:17px;height:17px}
 .hc-feature-grid .feature-tag{margin-top:14px}
 .hc-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(16px,3vw,30px);align-items:center}
 .hc-split hc-heading{display:block;margin-top:8px}
@@ -127,40 +128,34 @@ a.lb-row:hover{background:var(--bg-hover);border-radius:12px;text-decoration:non
 }
 `;
 
-function publicHeader(active, signedIn) {
+function publicHeader(active, signedIn, features = {}) {
   const links = [
     ['leaderboard', 'Leaderboard', '/leaderboard'],
     ['home', 'Home', '/'],
   ]
-    .filter(([id]) => id !== active)
+    .filter(([id]) => id !== active && !(id === 'leaderboard' && features.publicLeaderboard === false))
     .map(([, label, href]) => `<a href="${href}">${label}</a>`)
     .join('');
   return `<hc-nav sticky="true">
-  <span slot="logo" class="hc-brand"><img class="hc-brand-flag" src="/assets/hackclub-flag.svg" alt="Hack Club"><span class="hc-brand-arrow">+</span><img class="hc-brand-cat" src="/assets/neocat-heart.png" alt=""><span>orbit</span></span>
+  <span slot="logo" class="hc-brand"><span class="hc-brand-mark">${ORBIT_MARK_SVG}</span><span>orbit</span></span>
   ${links}
   ${signedIn ? '<hc-button slot="cta" size="sm" href="/dashboard">Open dashboard</hc-button>' : '<hc-button slot="cta" size="sm" variant="red" href="/login">Sign in</hc-button>'}
 </hc-nav>`;
 }
 
-function publicFooter(signedIn) {
+function publicFooter(signedIn, features = {}) {
   return `<hc-footer>
-  <p slot="about"><strong>orbit</strong> tracks huddles in the Hack Club Slack, scores them, and remembers them.<br><em>Built on the <a href="https://design.hackclub.com/" target="_blank" rel="noopener">Hack Club design system</a>.</em></p>
+  <p slot="about"><strong>orbit</strong> tracks huddles in Slack, scores them, and remembers them.<br><em>Independent project. Not affiliated with, endorsed by, or sponsored by Hack Club.</em></p>
   <hc-footer-column heading="Orbit">
     <a href="/">Home</a>
-    <a href="/leaderboard">Leaderboard</a>
+    ${features.publicLeaderboard === false ? '' : '<a href="/leaderboard">Leaderboard</a>'}
     <a href="/health">Status</a>
-    ${signedIn ? '<a href="/dashboard">Open dashboard</a>' : '<a href="/login">Sign in with Hack Club</a>'}
-  </hc-footer-column>
-  <hc-footer-column heading="Hack Club">
-    <a href="https://hackclub.com" target="_blank" rel="noopener">hackclub.com</a>
-    <a href="https://design.hackclub.com/" target="_blank" rel="noopener">Design system</a>
-    <a href="https://hugs.gideon.zip/" target="_blank" rel="noopener">hugs.gideon.zip</a>
-    <a href="https://github.com/JacobNavaratne/asteria" target="_blank" rel="noopener">Source</a>
+    ${signedIn ? '<a href="/dashboard">Open dashboard</a>' : '<a href="/login">Sign in</a>'}
   </hc-footer-column>
   <hc-footer-column heading="Credits">
-    <a href="https://hugs.gideon.zip/" target="_blank" rel="noopener">Design seed by Gideon</a>
-    <a href="https://design.hackclub.com/" target="_blank" rel="noopener">Hack Club design system</a>
+    <a href="https://hugs.gideon.zip/" target="_blank" rel="noopener">Design seed: hugs.gideon.zip</a>
     <a href="https://github.com/heygideon/hugs-bot" target="_blank" rel="noopener">heygideon/hugs-bot</a>
+    <a href="https://github.com/JacobNavaratne/asteria" target="_blank" rel="noopener">Source</a>
   </hc-footer-column>
 </hc-footer>`;
 }
@@ -282,7 +277,7 @@ document.addEventListener('click', function (event) {
 loadPublic(1);
 `;
 
-function publicShell({ title, description, active, signedIn, body, scripts = '' }) {
+function publicShell({ title, description, active, signedIn, features = {}, body, scripts = '' }) {
   return `<!doctype html>
 <html lang="en" data-view="${active}" data-theme="gruvbox">
 <head>
@@ -298,34 +293,35 @@ ${THEME_BOOT}
 <style>${FONT_FACES}${TOKENS}${BASE}${PUBLIC_STYLES}</style>
 </head>
 <body class="public-body">
-${publicHeader(active, signedIn)}
+${publicHeader(active, signedIn, features)}
 <main id="main" class="public-wrap">${body}</main>
-${publicFooter(signedIn)}
+${publicFooter(signedIn, features)}
 ${scripts ? `<script>${scripts}</script>` : ''}
 </body>
 </html>`;
 }
 
-export function renderLanding({ signedIn = false, notice = '' } = {}) {
+export function renderLanding({ signedIn = false, notice = '', features = {} } = {}) {
   const noticeHtml = notice ? `<p class="notice" role="status">${escapeHtml(notice)}</p>` : '';
   return publicShell({
     title: 'orbit · huddles scored and remembered',
     description:
-      'Orbit tracks huddles in Hack Club Slack, keeps the public leaderboard and shows your huddle year. No audio and no scraping.',
+      'Orbit tracks huddles in Slack, keeps the leaderboard and shows your huddle year. No audio and no scraping.',
     active: 'home',
     signedIn,
+    features,
     body: `
   ${noticeHtml}
   <section class="hc-hero">
     <hc-grid-paper size="32" class="hero-paper">
       <div class="hero-inner">
         <div class="hero-copy">
-          <hc-kicker>Hack Club Slack huddles</hc-kicker>
+          <hc-kicker>Slack huddles, scored live</hc-kicker>
           <hc-heading level="1" size="display">huddles, <hc-gradient-text variant="rainbow">scored</hc-gradient-text> &amp; remembered.</hc-heading>
-          <p class="hc-lead">Huddles in the Hack Club Slack, <em>scored</em> and remembered. Orbit tracks every huddle, draws a target, keeps the leaderboard and gives you a page for your huddle year.</p>
+          <p class="hc-lead">Huddles in Slack, <em>scored</em> and remembered. Orbit tracks every huddle, draws a target, keeps the leaderboard and gives you a page for your huddle year.</p>
           <div class="hero-actions">
             ${signedIn ? '<hc-button size="lg" arrow href="/dashboard">Open your dashboard</hc-button>' : '<hc-button size="lg" arrow variant="red" href="/login">Sign in with Hack Club</hc-button>'}
-            <hc-button size="lg" variant="secondary" href="/leaderboard">See the leaderboard</hc-button>
+            ${features.publicLeaderboard === false ? '' : '<hc-button size="lg" variant="secondary" href="/leaderboard">See the leaderboard</hc-button>'}
           </div>
           <div class="hero-badges">
             <hc-badge variant="green">No audio stored</hc-badge>
@@ -334,9 +330,9 @@ export function renderLanding({ signedIn = false, notice = '' } = {}) {
           </div>
         </div>
         <div class="hero-art" aria-hidden="true">
-          <hc-sticker src="/assets/neocat-heart.png" alt="" rotate="-7"></hc-sticker>
-          <hc-sticker src="/assets/neocat-pat.png" alt="" rotate="9"></hc-sticker>
-          <img class="hero-flag" src="/assets/hackclub-flag.svg" alt="Hack Club">
+          <hc-sticker src="/assets/orbit-avatar.png" alt="" rotate="-7"></hc-sticker>
+          <hc-sticker src="/assets/orbit-mark.svg" alt="" rotate="9"></hc-sticker>
+          <span class="hero-orbit" aria-hidden="true"></span>
         </div>
       </div>
     </hc-grid-paper>
@@ -353,19 +349,19 @@ export function renderLanding({ signedIn = false, notice = '' } = {}) {
     <div class="section-intro"><hc-kicker>How Orbit works</hc-kicker><hc-heading level="2" size="heading">Built for <hc-gradient-text>huddles</hc-gradient-text></hc-heading></div>
     <div class="hc-feature-grid">
       <hc-card variant="outline" interactive>
-        <img class="feature-art" src="/assets/neocat-heart.png" alt="">
+        <img class="feature-art" src="/assets/orbit-avatar.png" alt="">
         <h3 class="card-title">Tracks huddles</h3>
         <p class="card-text">Scores proven time in every huddle, awards points when it ends, and gives every huddle its own page.</p>
         <div class="feature-tag"><hc-badge variant="green">live</hc-badge></div>
       </hc-card>
       <hc-card variant="outline" interactive>
-        <img class="feature-art" src="/assets/neocat-pat.png" alt="">
+        <span class="feature-art feature-mark">${ORBIT_MARK_SVG}</span>
         <h3 class="card-title">Draws a target</h3>
         <p class="card-text">A random target is picked when a huddle starts: longest message, longest stretch, fastest typer and more.</p>
         <div class="feature-tag"><hc-badge variant="yellow">every huddle</hc-badge></div>
       </hc-card>
       <hc-card variant="outline" interactive>
-        <img class="feature-art" src="/assets/hackclub-flag.svg" alt="">
+        <img class="feature-art" src="/assets/orbit-mark.svg" alt="">
         <h3 class="card-title">Keeps the board</h3>
         <p class="card-text">A public leaderboard covering every tracked channel. Private channels keep their names and hide their stats.</p>
         <div class="feature-tag"><hc-badge variant="blue">public</hc-badge></div>
@@ -411,14 +407,14 @@ export function renderLanding({ signedIn = false, notice = '' } = {}) {
           <button class="copy-btn" type="button" data-copy="dashboard" aria-label="Copy dashboard">${ICON_COPY}</button></div>
       </div>
     </div>
-    <p class="link-line">See who is leading on <a class="inline" href="/leaderboard">the leaderboard ${ICON_ARROW}</a></p>
+    ${features.publicLeaderboard === false ? '' : `<p class="link-line">See who is leading on <a class="inline" href="/leaderboard">the leaderboard ${ICON_ARROW}</a></p>`}
   </section>`,
     scripts: PUBLIC_SCRIPT,
   });
 }
 
 /** The public leaderboard page: top 10 per page, public stats and channels. */
-export function renderPublicLeaderboard({ signedIn = false, notice = '' } = {}) {
+export function renderPublicLeaderboard({ signedIn = false, notice = '', features = {} } = {}) {
   const noticeHtml = notice ? `<p class="notice" role="status">${escapeHtml(notice)}</p>` : '';
   return publicShell({
     title: 'leaderboard · orbit',
@@ -426,6 +422,7 @@ export function renderPublicLeaderboard({ signedIn = false, notice = '' } = {}) 
       'Public huddle leaderboard for Orbit. Every tracked channel counts; private channel stats stay hidden.',
     active: 'leaderboard',
     signedIn,
+    features,
     body: `
   ${noticeHtml}
   <div class="leaderboard-head">
@@ -461,7 +458,7 @@ export function renderPublicLeaderboard({ signedIn = false, notice = '' } = {}) 
   });
 }
 
-export function renderPublicProfile({ profile = {}, stats = {}, channels = [], signedIn = false } = {}) {
+export function renderPublicProfile({ profile = {}, stats = {}, channels = [], signedIn = false, features = {} } = {}) {
   const name = profile.name || 'Orbit member';
   const initial = (name.match(/[a-z0-9]/i) || ['?'])[0].toUpperCase();
   const avatar = profile.avatarUrl
@@ -481,6 +478,7 @@ export function renderPublicProfile({ profile = {}, stats = {}, channels = [], s
     description: `Huddle stats for ${name} on Orbit.`,
     active: 'leaderboard',
     signedIn,
+    features,
     body: `
   <div class="profile-head">
     ${avatar}
@@ -577,7 +575,7 @@ const NAV_ICONS = {
   settings: '🎨',
 };
 
-function navItems(view, { role, isAdminViewer, grants = [] }) {
+function navItems(view, { role, isAdminViewer, grants = [], features = {} }) {
   const owner = role === 'owner';
   const manager = role === 'manager' || owner || grants.includes('manage_channels');
   const admin = owner || isAdminViewer;
@@ -588,8 +586,8 @@ function navItems(view, { role, isAdminViewer, grants = [] }) {
       label: 'Orbit',
       items: [
         ['dashboard', 'Dashboard', true],
-        ['wrapped', 'Wrapped', true],
-        ['feedback', 'Feedback', true],
+        ['wrapped', 'Wrapped', features.wrapped !== false],
+        ['feedback', 'Feedback', features.feedback !== false],
       ],
     },
     {
@@ -644,9 +642,10 @@ export function renderApp({
   joinPrompt = null,
   isAdminViewer = false,
   grants = [],
+  features = {},
   view = 'dashboard',
 } = {}) {
-  const body = VIEWS[view] ? VIEWS[view]({ role, isAdminViewer }) : VIEWS.dashboard();
+  const body = VIEWS[view] ? VIEWS[view]({ role, isAdminViewer, features }) : VIEWS.dashboard({ features });
   const themeId = ORBIT_THEMES.some((entry) => entry.id === theme) ? theme : 'gruvbox';
   const themeAttr = ` data-theme="${escapeAttr(themeId)}"`;
   const who = userProfile?.displayName || userProfile?.realName || displayName || displayRole || role || 'member';
@@ -684,9 +683,9 @@ ${THEME_BOOT}
 <body class="admin-body">
 <div class="admin-shell">
   <aside class="sidebar">
-    <a class="brand" href="/dashboard"><img src="/assets/neocat-heart.png" alt="" class="brand-emoji"><span>Orbit</span></a>
+    <a class="brand" href="/dashboard"><span class="brand-mark">${ORBIT_MARK_SVG}</span><span>Orbit</span></a>
     <div class="sidebar-label">Orbit</div>
-    <nav class="side-nav" aria-label="Sections">${navItems(view, { role, isAdminViewer, grants })}</nav>
+    <nav class="side-nav" aria-label="Sections">${navItems(view, { role, isAdminViewer, grants, features })}</nav>
     <div class="sidebar-foot">
       <div class="user-chip">
         ${avatarHtml}
@@ -833,7 +832,7 @@ const APP_STYLES = `
 `;
 
 const VIEWS = {
-  dashboard: ({ role } = {}) => {
+  dashboard: ({ role, features = {} } = {}) => {
     const manager = role === 'manager' || role === 'owner';
     return `  <div class="page-head">
     <div>
@@ -852,7 +851,7 @@ const VIEWS = {
     <div class="kpi"><div class="k">Channels</div><div class="v" id="k-channels"><span class="skel" style="width:30px"></span></div><div class="h">bot is in</div></div>
   </section>
 
-  <a class="wrapped-callout" href="/wrapped">
+  <a class="wrapped-callout${features.wrapped === false ? ' hidden' : ''}" href="/wrapped">
     <span class="mark">${ORBIT_MARK_SVG}</span>
     <div>
       <h2>Your ${new Date().getFullYear()} Wrapped is ready</h2>
@@ -1015,9 +1014,11 @@ const VIEWS = {
   </div>
   <div class="admin-tabs" role="tablist" aria-label="Admin sections">
     <button class="admin-tab on" type="button" role="tab" data-admin-tab="overview">Overview</button>
+    <button class="admin-tab" type="button" role="tab" data-admin-tab="points">Points</button>
     <button class="admin-tab" type="button" role="tab" data-admin-tab="targets">Targets</button>
     <button class="admin-tab" type="button" role="tab" data-admin-tab="triggers">Triggers</button>
     <button class="admin-tab" type="button" role="tab" data-admin-tab="feedback">Feedback</button>
+    <button class="admin-tab" type="button" role="tab" data-admin-tab="features">Features</button>
     <button class="admin-tab" type="button" role="tab" data-admin-tab="activity">Activity</button>
   </div>
 
@@ -1055,6 +1056,37 @@ const VIEWS = {
       <div class="panel flush"><div class="table-wrap"><table>
         <thead><tr><th>Item</th><th>Value</th></tr></thead>
         <tbody id="admin-membership"></tbody></table></div></div></div>
+  </section>
+
+  <section class="admin-panel hidden" data-admin-panel="points">
+    <div class="section">
+      <div class="section-head"><h2>Give points manually</h2><span class="saved" id="admin-pts-status"></span></div>
+      <div class="panel">
+        <p class="small muted" style="margin-bottom:12px">Pick a person, enter points and a reason. Manual points count on the leaderboard and show on their profile.</p>
+        <form id="admin-pts-form" class="manual-points-form">
+          <div class="field"><label for="admin-pts-user">Person</label>
+            <select id="admin-pts-user" required><option value="">Loading people...</option></select></div>
+          <div class="field"><label for="admin-pts-amount">Points</label>
+            <input class="input" id="admin-pts-amount" type="number" step="1" min="-100000" max="100000" value="5" required></div>
+          <div class="field"><label for="admin-pts-reason">Reason</label>
+            <input class="input" id="admin-pts-reason" maxlength="200" placeholder="Why are they getting these points?" required></div>
+          <button class="btn" type="submit">Add points</button>
+        </form>
+      </div>
+      <div class="section-head" style="margin-top:18px"><h2>Recent manual points</h2><span class="tag" id="admin-pts-count"></span></div>
+      <div id="admin-pts-history"><p class="small muted">Loading...</p></div>
+    </div>
+  </section>
+
+  <section class="admin-panel hidden" data-admin-panel="features">
+    <div class="section">
+      <div class="section-head"><h2>Features</h2><span class="saved" id="features-status"></span></div>
+      <div class="panel">
+        <p class="small muted" style="margin-bottom:12px">Turn parts of Orbit on or off for everyone. Changes save immediately and hide the nav links and routes.</p>
+        <div class="check-grid" id="admin-features-list"><p class="small muted">Loading...</p></div>
+        <div class="panel-actions"><button class="btn tiny" type="button" id="features-save">Save features</button></div>
+      </div>
+    </div>
   </section>
 
   <section class="admin-panel hidden" data-admin-panel="targets">
@@ -1121,7 +1153,7 @@ const VIEWS = {
     </div>
   </section>`,
 
-  settings: () => `  <div class="page-head">
+  settings: ({ features = {} } = {}) => `  <div class="page-head">
     <div>
       <p class="kicker">settings</p>
       <h1>Settings</h1>
@@ -1145,7 +1177,7 @@ const VIEWS = {
       <span class="saved" id="theme-saved">saved</span>
     </div>
   </section>
-  <section class="section">
+  <section class="section${features.publicProfiles === false ? ' hidden' : ''}">
     <div class="section-head"><h2>Public profile</h2><span class="tag" id="profile-state">private</span></div>
     <div class="panel">
       <p class="small muted" style="margin-bottom:12px">Pick a username for your public Orbit page. It shows your points and public channel stats only. Nothing is published until you turn it on.</p>
@@ -1178,7 +1210,7 @@ const VIEWS = {
         <div id="settings-optin-slot" style="margin-top:12px"></div>
       </div>
     </section>
-    <aside class="section">
+    <aside class="section${features.joinPrompt === false ? ' hidden' : ''}">
       <div class="section-head"><h2>Slack channel</h2><span class="tag" id="join-channel-state">checking</span></div>
       <div class="panel">
         <p class="small muted" id="join-channel-copy">Orbit can add you to the channel for huddle alerts and the daily chatter.</p>
@@ -2154,6 +2186,101 @@ async function initAdmin(){
       api('/api/admin/feedback/' + encodeURIComponent(id), { method: 'POST', body: JSON.stringify(body) })
         .then(function (res) { Object.assign(item, res.feedback); renderFeedback(); })
         .catch(function () {});
+    };
+  } catch (error) {}
+
+  // Manual points panel
+  try {
+    const usersData = await api('/api/admin/users');
+    const select = $('admin-pts-user');
+    if (select) {
+      const users = usersData.users || [];
+      select.innerHTML = '<option value="">Pick a person</option>' + users.map(function (u) {
+        const label = (u.name || 'Orbit member') + (u.username ? ' (@' + u.username + ')' : '') + (u.points ? ' · ' + num.format(u.points) + ' pts' : '');
+        return '<option value="' + esc(u.id) + '">' + esc(label) + '</option>';
+      }).join('');
+    }
+    async function loadManualPointsHistory(){
+      const slot = $('admin-pts-history');
+      if (!slot) return;
+      try {
+        const data = await api('/api/admin/points');
+        const rows = data.points || [];
+        const count = $('admin-pts-count');
+        if (count) count.textContent = rows.length + ' recent';
+        slot.innerHTML = rows.length
+          ? '<div class="panel flush"><div class="table-wrap"><table><thead><tr><th>Person</th><th class="num">Points</th><th>Reason</th><th>When</th></tr></thead><tbody>' +
+            rows.map(function (row) {
+              const avatar = row.avatarUrl
+                ? '<img class="av" src="' + esc(row.avatarUrl) + '" alt="">'
+                : '<span class="av">' + esc((row.userName || '?').slice(0, 2).toUpperCase()) + '</span>';
+              return '<tr><td data-label="Person"><span class="cell-person">' + avatar + '<span class="stack"><span class="name">' + esc(row.userName || 'Orbit member') + '</span></span></span></td>' +
+                '<td data-label="Points" class="num">' + (row.points > 0 ? '+' : '') + num.format(row.points) + '</td>' +
+                '<td data-label="Reason">' + esc(row.reason || '') + '</td>' +
+                '<td data-label="When" class="small muted nowrap">' + esc(String(row.created_at || '').slice(0, 16)) + '</td></tr>';
+            }).join('') + '</tbody></table></div></div>'
+          : '<p class="small muted">No manual points yet.</p>';
+      } catch (error) {
+        slot.innerHTML = '<p class="small muted">Could not load manual points.</p>';
+      }
+    }
+    await loadManualPointsHistory();
+    const pointsForm = $('admin-pts-form');
+    if (pointsForm) pointsForm.onsubmit = function (event) {
+      event.preventDefault();
+      const status = $('admin-pts-status');
+      const button = pointsForm.querySelector('button[type=submit]');
+      const payload = {
+        userId: $('admin-pts-user').value,
+        points: Number($('admin-pts-amount').value),
+        reason: $('admin-pts-reason').value.trim(),
+      };
+      if (!payload.userId || !payload.points || !payload.reason) {
+        if (status) status.textContent = 'Pick a person, points and a reason.';
+        return;
+      }
+      button.disabled = true;
+      if (status) status.textContent = 'saving...';
+      api('/api/admin/points', { method: 'POST', body: JSON.stringify(payload) })
+        .then(function () {
+          pointsForm.reset();
+          if (status) { status.textContent = 'points added'; status.classList.add('on'); setTimeout(function () { status.classList.remove('on'); }, 1600); }
+          return loadManualPointsHistory();
+        })
+        .catch(function (error) { if (status) status.textContent = (error && error.message) || 'failed'; })
+        .finally(function () { button.disabled = false; });
+    };
+  } catch (error) {}
+
+  // Feature switches
+  try {
+    const fdata = await api('/api/admin/features');
+    let featureList = fdata.choices || [];
+    let featureValues = fdata.features || {};
+    function renderFeatures(){
+      const slot = $('admin-features-list');
+      if (!slot) return;
+      slot.innerHTML = featureList.map(function (choice) {
+        const checked = featureValues[choice.id] !== false ? ' checked' : '';
+        return '<label class="check-item"><input type="checkbox" data-feature="' + esc(choice.id) + '"' + checked + '>' +
+          '<span><span class="ci-name">' + esc(choice.label) + '</span><span class="ci-desc">' + esc(choice.description || '') + '</span></span></label>';
+      }).join('');
+    }
+    renderFeatures();
+    const saveFeatures = $('features-save');
+    if (saveFeatures) saveFeatures.onclick = function () {
+      const status = $('features-status');
+      const next = {};
+      document.querySelectorAll('[data-feature]').forEach(function (input) { next[input.dataset.feature] = input.checked; });
+      saveFeatures.disabled = true;
+      api('/api/admin/features', { method: 'POST', body: JSON.stringify({ features: next }) })
+        .then(function (res) {
+          featureValues = res.features || next;
+          renderFeatures();
+          if (status) { status.textContent = 'saved'; status.classList.add('on'); setTimeout(function () { status.classList.remove('on'); }, 1600); }
+        })
+        .catch(function (error) { if (status) status.textContent = (error && error.message) || 'failed'; })
+        .finally(function () { saveFeatures.disabled = false; });
     };
   } catch (error) {}
 }

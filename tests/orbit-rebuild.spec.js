@@ -776,3 +776,85 @@ describe('manual points and admin huddle timeline', () => {
     }
   });
 });
+
+describe('admin points panel and feature toggles', () => {
+  it('shows Points and Features in the admin page', async () => {
+    const harness = await createHarness({
+      seedStore(store) {
+        store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
+      },
+    });
+    try {
+      const owner = harness.cookieFor('UOWNER');
+      const html = await (await get(harness, '/admin', owner)).text();
+      assert(html.includes('data-admin-tab="points"'));
+      assert(html.includes('data-admin-tab="features"'));
+      assert(html.includes('id="admin-pts-form"'));
+      assert(html.includes('id="admin-features-list"'));
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  it('toggles wrapped, feedback, public profiles, join prompt and public leaderboard', async () => {
+    const harness = await createHarness({
+      seedStore(store) {
+        store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
+        store.setDashboardUsername('UUSER0001', 'winner');
+        store.setDashboardProfilePublic('UUSER0001', true);
+      },
+    });
+    try {
+      const owner = harness.cookieFor('UOWNER');
+      const current = await (await get(harness, '/api/admin/features', owner)).json();
+      assert(current.features.wrapped && current.features.feedback && current.features.publicLeaderboard);
+
+      harness.store.setFakeAdminIds(['UFAKEADM1']);
+      const fake = harness.cookieFor('UFAKEADM1');
+      const blocked = await post(harness, '/api/admin/features', { features: { wrapped: false } }, fake);
+      assert.equal((await blocked.json()).sike, true);
+
+      const res = await post(
+        harness,
+        '/api/admin/features',
+        {
+          features: {
+            wrapped: false,
+            feedback: false,
+            publicProfiles: false,
+            joinPrompt: false,
+            publicLeaderboard: false,
+          },
+        },
+        owner,
+      );
+      assert.equal(res.status, 200);
+      const saved = await res.json();
+      assert.equal(saved.features.wrapped, false);
+      assert.equal(saved.features.publicLeaderboard, false);
+
+      assert.equal((await get(harness, '/wrapped', owner)).status, 404);
+      assert.equal((await get(harness, '/feedback', owner)).status, 404);
+      assert.equal((await get(harness, '/api/feedback', owner)).status, 404);
+      assert.equal((await get(harness, '/@winner')).status, 404);
+      assert.equal((await get(harness, '/leaderboard')).status, 404);
+      const publicPayload = await (await get(harness, '/api/public')).json();
+      assert.deepEqual(publicPayload.leaderboard, []);
+      const dashboard = await get(harness, '/dashboard', owner);
+      assert.equal(dashboard.status, 200);
+      const dashHtml = await dashboard.text();
+      assert(!dashHtml.includes('id="join-prompt"'), 'join prompt is disabled');
+      assert(!dashHtml.includes('class="nav-item" href="/wrapped"'), 'wrapped nav hidden');
+      assert(!dashHtml.includes('class="nav-item" href="/feedback"'), 'feedback nav hidden');
+
+      const landing = await (await get(harness, '/')).text();
+      assert(!landing.includes('href="/leaderboard"'), 'public leaderboard links hidden');
+
+      // Turn one back on and verify it returns.
+      await post(harness, '/api/admin/features', { features: { wrapped: true } }, owner);
+      assert.equal((await get(harness, '/wrapped', owner)).status, 200);
+    } finally {
+      await harness.stop();
+    }
+  });
+});

@@ -65,9 +65,9 @@ const STATIC_ASSETS = new Map([
   ['/assets/crimson-pro-italic.woff2', { file: 'assets/fonts/crimson-pro-italic.woff2', type: 'font/woff2' }],
   ['/assets/platypi.woff2', { file: 'assets/fonts/platypi.woff2', type: 'font/woff2' }],
   ['/assets/noise.png', { file: 'assets/noise.png', type: 'image/png' }],
-  ['/assets/neocat-heart.png', { file: 'assets/images/neocat-heart.png', type: 'image/png' }],
-  ['/assets/neocat-pat.png', { file: 'assets/images/neocat-pat.png', type: 'image/png' }],
-  ['/assets/hackclub-flag.svg', { file: 'assets/images/hackclub-flag.svg', type: 'image/svg+xml' }],
+  ['/assets/orbit-mark.svg', { file: 'assets/orbit-mark.svg', type: 'image/svg+xml' }],
+  ['/assets/orbit-avatar.svg', { file: 'assets/orbit-avatar.svg', type: 'image/svg+xml' }],
+  ['/assets/orbit-avatar.png', { file: 'assets/orbit-avatar-512.png', type: 'image/png' }],
   ['/assets/hackclub.css', { file: 'assets/hackclub.css', type: 'text/css; charset=utf-8' }],
   ['/assets/hackclub.js', { file: 'assets/hackclub.js', type: 'text/javascript; charset=utf-8' }],
 ]);
@@ -345,6 +345,19 @@ export function createDashboardServer({
     return out;
   }
 
+  function getFeatures() {
+    if (typeof store.getFeatureFlags === 'function') {
+      return store.getFeatureFlags();
+    }
+    return {
+      wrapped: true,
+      feedback: true,
+      publicProfiles: true,
+      joinPrompt: true,
+      publicLeaderboard: true,
+    };
+  }
+
   /** The channel name for the first-sign-in Join prompt, with a safe fallback. */
   async function joinChannelInfo() {
     if (!JOIN_CHANNEL_ID) {
@@ -439,7 +452,7 @@ export function createDashboardServer({
       'x-frame-options': 'DENY',
       'referrer-policy': 'same-origin',
       'content-security-policy':
-        "default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' https: data:; font-src 'self'; media-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+        "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' https: data:; font-src 'self'; media-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
     });
     res.end(html);
   }
@@ -1241,6 +1254,15 @@ export function createDashboardServer({
       const page = Math.max(1, Number.parseInt(url.searchParams.get('page') || '1', 10) || 1);
       const pageSize = Math.max(1, Math.min(50, Number.parseInt(url.searchParams.get('limit') || '10', 10) || 10));
       const data = await publicData({ page, pageSize });
+      if (getFeatures().publicLeaderboard === false) {
+        sendJson(
+          res,
+          200,
+          { ...data, leaderboard: [], pagination: { page: 1, pageSize, totalPages: 1, totalPeople: 0 } },
+          { 'cache-control': 'public, max-age=20' },
+        );
+        return;
+      }
       sendJson(res, 200, data, { 'cache-control': 'public, max-age=20' });
       return;
     }
@@ -1420,6 +1442,10 @@ export function createDashboardServer({
     }
 
     if (route === '/api/feedback') {
+      if (getFeatures().feedback === false) {
+        sendJson(res, 404, { error: 'Feedback is turned off.' });
+        return;
+      }
       if (!auth_) {
         sendJson(res, 401, { error: 'Sign in first.' });
         return;
@@ -1536,6 +1562,10 @@ export function createDashboardServer({
     // Join invites the signed-in person to the Orbit channel; dismissing only
     // records that the prompt was answered so it does not come back.
     if (route === '/api/me/join-channel' && method === 'POST') {
+      if (getFeatures().joinPrompt === false) {
+        sendJson(res, 404, { error: 'The channel join prompt is turned off.' });
+        return;
+      }
       if (!auth_) {
         sendJson(res, 401, { error: 'Sign in first.' });
         return;
@@ -1747,18 +1777,34 @@ export function createDashboardServer({
       // Pick the message off the query string so a failed sign in says so
       // instead of dropping the person back on a page that looks untouched.
       const code = url.searchParams.get('notice') || url.searchParams.get('error') || '';
-      sendHtml(res, 200, renderLanding({ signedIn: Boolean(auth_), notice: LANDING_NOTICES[code] || '' }));
+      sendHtml(
+        res,
+        200,
+        renderLanding({ signedIn: Boolean(auth_), notice: LANDING_NOTICES[code] || '', features: getFeatures() }),
+      );
       return;
     }
 
     if (route === '/leaderboard' && method === 'GET') {
-      sendHtml(res, 200, renderPublicLeaderboard({ signedIn: Boolean(auth_) }));
+      if (getFeatures().publicLeaderboard === false) {
+        sendHtml(
+          res,
+          404,
+          renderErrorPage({ title: 'Leaderboard off', heading: 'The leaderboard is turned off', status: 404 }),
+        );
+        return;
+      }
+      sendHtml(res, 200, renderPublicLeaderboard({ signedIn: Boolean(auth_), features: getFeatures() }));
       return;
     }
 
     // Public profile pages, only when the person opted in to publishing.
     const profileMatch = /^\/@([a-zA-Z0-9][a-zA-Z0-9_.-]{1,29})$/.exec(route);
     if (profileMatch && method === 'GET') {
+      if (getFeatures().publicProfiles === false) {
+        sendHtml(res, 404, renderErrorPage({ title: 'No such profile', heading: 'No such profile', status: 404 }));
+        return;
+      }
       const row = store.getDashboardUserByUsername(profileMatch[1]);
       if (!row || Number(row.profile_public) !== 1 || Number(row.banned) === 1 || Number(row.is_bot) === 1) {
         sendHtml(res, 404, renderErrorPage({ title: 'No such profile', heading: 'No such profile', status: 404 }));
@@ -1822,6 +1868,10 @@ export function createDashboardServer({
     // rule applies as to every other number in Orbit: you have to be signed in,
     // and the only data you can ask for is your own.
     if (route === '/wrapped' && method === 'GET') {
+      if (getFeatures().wrapped === false) {
+        sendHtml(res, 404, renderErrorPage({ title: 'Wrapped off', heading: 'Wrapped is turned off', status: 404 }));
+        return;
+      }
       if (!auth_) {
         redirect(res, `/login?next=${encodeURIComponent(route)}`);
         return;
@@ -2098,6 +2148,11 @@ export function createDashboardServer({
       const userRow = store.getDashboardUser(userId) || {};
       const theme = normalizeTheme(userRow.theme);
       const displayName = userRow.display_name || '';
+      const features = getFeatures();
+      if (route === '/feedback' && features.feedback === false) {
+        sendHtml(res, 404, renderErrorPage({ title: 'Feedback off', heading: 'Feedback is turned off', status: 404 }));
+        return;
+      }
       const adminSurface =
         auth_.permissions.isOwner ||
         auth_.permissions.fakeAdmin ||
@@ -2127,6 +2182,7 @@ export function createDashboardServer({
             displayRole: auth_.permissions.fakeAdmin ? 'owner' : auth_.permissions.role,
             displayName,
             theme,
+            features,
             isAdminViewer: isAdminViewer(auth_),
             grants: auth_.permissions.grants || [],
             baseUrl: '',
@@ -2135,7 +2191,8 @@ export function createDashboardServer({
         );
         return;
       }
-      const joinPrompt = Number(userRow.join_prompt_done || 0) === 0 ? await joinChannelInfo() : null;
+      const joinPrompt =
+        features.joinPrompt !== false && Number(userRow.join_prompt_done || 0) === 0 ? await joinChannelInfo() : null;
       const userProfile = cachet ? await cachet.fetchProfile(userId).catch(() => null) : null;
       sendHtml(
         res,
@@ -2148,6 +2205,7 @@ export function createDashboardServer({
           displayName,
           userProfile,
           theme,
+          features,
           joinPrompt,
           isAdminViewer: isAdminViewer(auth_),
           grants: auth_.permissions.grants || [],
@@ -2401,6 +2459,68 @@ export function createDashboardServer({
         return;
       }
       sendJson(res, 200, await describeUsers({ viewerIsOwner: Boolean(auth_?.permissions.isOwner) }));
+      return;
+    }
+
+    if (route === '/api/admin/features') {
+      if (!isAdminViewer(auth_)) {
+        sendJson(res, 403, { error: 'Owner only' });
+        return;
+      }
+      if (method === 'GET') {
+        sendJson(res, 200, {
+          features: getFeatures(),
+          choices: [
+            { id: 'wrapped', label: 'Wrapped', description: 'The yearly Wrapped story page and dashboard callout.' },
+            { id: 'feedback', label: 'Feedback', description: 'The /feedback page and feedback API.' },
+            {
+              id: 'publicProfiles',
+              label: 'Public profiles',
+              description: 'Public /@username pages and profile links.',
+            },
+            {
+              id: 'joinPrompt',
+              label: 'Join channel prompt',
+              description: 'The first sign-in prompt asking people to join the Orbit Slack channel.',
+            },
+            {
+              id: 'publicLeaderboard',
+              label: 'Public leaderboard',
+              description: 'The public /leaderboard page and public board payload.',
+            },
+          ],
+        });
+        return;
+      }
+      if (method === 'POST') {
+        if (auth_?.permissions.fakeAdmin) return sike(res);
+        if (!requireOwner(res, auth_)) return;
+        const body = await readJsonBody(req);
+        const patch = body?.features && typeof body.features === 'object' ? body.features : body;
+        const next = store.setFeatureFlags(patch || {});
+        invalidateStats();
+        sendJson(res, 200, { ok: true, features: next });
+        return;
+      }
+      sendJson(res, 405, { error: 'Method not allowed' });
+      return;
+    }
+
+    if (route === '/api/admin/points' && method === 'GET') {
+      if (!isAdminViewer(auth_)) {
+        sendJson(res, 403, { error: 'Owner only' });
+        return;
+      }
+      const rows = typeof store.listManualPoints === 'function' ? store.listManualPoints('', { limit: 100 }) : [];
+      const ids = [...new Set(rows.map((row) => row.user_id).filter(Boolean))];
+      const profiles = cachet && ids.length ? await cachet.list(ids).catch(() => ({})) : {};
+      sendJson(res, 200, {
+        points: rows.map((row) => ({
+          ...row,
+          userName: profiles[row.user_id]?.displayName || profiles[row.user_id]?.realName || row.user_id,
+          avatarUrl: profiles[row.user_id]?.imageUrl || (row.user_id && cachet ? cachet.avatarUrl(row.user_id) : ''),
+        })),
+      });
       return;
     }
 

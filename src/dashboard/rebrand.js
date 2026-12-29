@@ -74,7 +74,7 @@ main p.small{margin:16px 0 0;font-size:13px;color:var(--muted)}
 </head>
 <body>
 <main>
-  <div class="brand"><img src="/assets/neocat-heart.png" alt="">jacob's orbit</div>
+  <div class="brand"><span class="brand-mark" style="display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--accent-soft);color:var(--accent)">${ORBIT_MARK_SVG}</span>jacob's orbit</div>
   <div class="hero">
     <div>
       <p class="kicker">we moved</p>
@@ -82,7 +82,7 @@ main p.small{margin:16px 0 0;font-size:13px;color:var(--muted)}
       <p>Jacob's Orbit has moved to <span class="host">${escapeAttr(host)}</span>. Same bot, same points, same sign in, new home.</p>
       <p>The button below takes you to the same page on the new site.</p>
     </div>
-    <img class="art" src="/assets/neocat-heart.png" alt="">
+    <img class="art" src="/assets/orbit-avatar.png" alt="">
   </div>
   <div class="actions">
     <a class="btn" href="${escapeAttr(target)}">Take me to Orbit</a>

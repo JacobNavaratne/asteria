@@ -112,7 +112,7 @@ ${THEME_BOOT}
 <body class="admin-body">
 <div class="admin-shell">
   <aside class="sidebar">
-    <a class="brand" href="/admin"><img src="/assets/neocat-heart.png" alt="" class="brand-emoji"><span>Orbit Admin</span></a>
+    <a class="brand" href="/admin"><span class="brand-mark" style="display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--accent-soft);color:var(--accent)">${ORBIT_MARK_SVG}</span><span>Orbit Admin</span></a>
     <div class="sidebar-label">Admin</div>
     <nav class="side-nav" aria-label="Admin sections">
       ${link('admin', '/admin', 'Admin', '⚙️')}

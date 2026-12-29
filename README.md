@@ -1,5 +1,7 @@
 # Jacob's Orbit
 
+Orbit is an independent project and is not affiliated with, endorsed by, or sponsored by Hack Club.
+
 Jacob's Orbit (Orbit for short) is a cloneable personal channel companion bot for Slack. Fork this repository, create your own Slack app, and run an independent instance that posts Daily Updates, Daily Questions, and welcome messages to your own personal channel.
 
 > **Designed to be hosted on [Hack Club Nest](https://hackclub.com/nest/).** It runs as a plain Node.js process with Socket Mode (no public webhook URL needed) and persists everything to a SQLite file, so it fits perfectly on a Nest server.
@@ -304,10 +306,11 @@ Orbit uses the OpenAI-compatible Hack Club AI endpoint at `https://ai.hackclub.c
 
 ## Design credits
 
-The website uses the [Hack Club design system](https://design.hackclub.com/) in Gruvbox Dark
-(Phantom Sans and Zarathustra type, pill controls, sticker cards and semantic tokens). Early layout
-work took inspiration from [JacobNavaratne/xmas-notes](https://github.com/JacobNavaratne/xmas-notes),
-and the base site design seed came from [hugs.gideon.zip](https://hugs.gideon.zip/) by Gideon
+Orbit is an independent project and is not affiliated with, endorsed by, or sponsored by Hack Club.
+
+The website uses the open-source [Hack Club theme](https://design.hackclub.com/) components and
+fonts in Gruvbox Dark. Early layout work took inspiration from
+[JacobNavaratne/xmas-notes](https://github.com/JacobNavaratne/xmas-notes), and the base site design
+seed came from [hugs.gideon.zip](https://hugs.gideon.zip/) by Gideon
 ([heygideon/hugs-bot](https://github.com/heygideon/hugs-bot)). The bundled fonts are under their
-respective open font licenses (see `assets/fonts/OFL-*.txt`). Hack Club art and the flag come from
-Hack Club's public assets.
+respective open font licenses (see `assets/fonts/OFL-*.txt`).

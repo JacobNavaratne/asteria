@@ -337,6 +337,9 @@ export async function createStore(databasePath, options = {}) {
       -- Target ids the super admin has switched off. Empty means every target
       -- in the pool is eligible when a huddle draws one.
       disabled_targets TEXT NOT NULL DEFAULT '[]',
+      -- JSON map of feature switches: wrapped, feedback, publicProfiles,
+      -- joinPrompt, publicLeaderboard.
+      feature_flags TEXT NOT NULL DEFAULT '{}',
       daily_question_enabled INTEGER NOT NULL DEFAULT 1,
       daily_question_prompt TEXT NOT NULL DEFAULT '',
       daily_question_include_in_daily_update INTEGER NOT NULL DEFAULT 0,
@@ -841,6 +844,9 @@ export async function createStore(databasePath, options = {}) {
   if (!existingSettingColumns.includes('disabled_targets')) {
     bindAndRun(database, "ALTER TABLE app_settings ADD COLUMN disabled_targets TEXT NOT NULL DEFAULT '[]'");
   }
+  if (!existingSettingColumns.includes('feature_flags')) {
+    bindAndRun(database, "ALTER TABLE app_settings ADD COLUMN feature_flags TEXT NOT NULL DEFAULT '{}'");
+  }
 
   // Added after the first release, so existing databases need them backfilled.
   // is_private defaults to -1 (unknown) rather than 0, because guessing "public"
@@ -1259,6 +1265,41 @@ export async function createStore(databasePath, options = {}) {
       });
       persist();
       return clean;
+    },
+
+    getFeatureFlags() {
+      const defaults = {
+        wrapped: true,
+        feedback: true,
+        publicProfiles: true,
+        joinPrompt: true,
+        publicLeaderboard: true,
+      };
+      let stored = {};
+      try {
+        const parsed = JSON.parse(this.getSettings().feature_flags || '{}');
+        stored = parsed && typeof parsed === 'object' ? parsed : {};
+      } catch {
+        stored = {};
+      }
+      const out = { ...defaults };
+      for (const key of Object.keys(defaults)) {
+        if (key in stored) out[key] = stored[key] !== false;
+      }
+      return out;
+    },
+
+    setFeatureFlags(patch = {}) {
+      const current = this.getFeatureFlags();
+      const next = { ...current };
+      for (const key of Object.keys(current)) {
+        if (key in patch) next[key] = Boolean(patch[key]);
+      }
+      bindAndRun(database, 'UPDATE app_settings SET feature_flags = $flags WHERE id = 1', {
+        $flags: JSON.stringify(next),
+      });
+      persist();
+      return next;
     },
 
     getDisabledTargetIds() {

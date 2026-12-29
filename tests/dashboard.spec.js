@@ -159,6 +159,9 @@ describe('dashboard server', () => {
       assert.match(landingHtml, /--accent:#fabd2f/, 'the gruvbox yellow accent is used');
       assert.match(landingHtml, /color-scheme:dark/, 'everything is dark');
       assert.match(landingHtml, /hugs\.gideon\.zip/, 'the design base is credited');
+      assert.match(landingHtml, /Not affiliated with, endorsed by, or sponsored by Hack Club/);
+      assert.match(landingHtml, /\/assets\/hackclub\.css/);
+      assert(!landingHtml.includes('hackclub-flag.svg'), 'no official Hack Club logo/flag');
 
       const anonymous = await fetch(`${harness.base}/dashboard`, { redirect: 'manual' });
       assert.equal(anonymous.status, 302, 'the dashboard needs a session');
@@ -737,7 +740,7 @@ describe('dashboard stats', () => {
 describe('the rebuilt site', () => {
   it('renders a landing page that only asks for public data', () => {
     const landing = renderLanding({ signedIn: false });
-    assert.match(landing, /Huddles in the Hack Club Slack, <em>scored<\/em> and remembered/);
+    assert.match(landing, /Huddles in Slack, <em>scored<\/em> and remembered/);
     assert.match(landing, /\/api\/public/, 'the public page fetches the public board');
     assert.doesNotMatch(
       landing,
