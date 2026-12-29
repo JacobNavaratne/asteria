@@ -69,6 +69,7 @@ const STATIC_ASSETS = new Map([
   ['/assets/asteria-mark.svg', { file: 'assets/asteria-mark.svg', type: 'image/svg+xml' }],
   ['/assets/asteria-avatar.svg', { file: 'assets/asteria-avatar.svg', type: 'image/svg+xml' }],
   ['/assets/asteria-avatar.png', { file: 'assets/asteria-avatar-512.png', type: 'image/png' }],
+  ['/assets/catboy-button.mp3', { file: 'assets/catboy-button.mp3', type: 'audio/mpeg' }],
   ['/assets/hackclub.css', { file: 'assets/hackclub.css', type: 'text/css; charset=utf-8' }],
   ['/assets/hackclub.js', { file: 'assets/hackclub.js', type: 'text/javascript; charset=utf-8' }],
 ]);
@@ -1648,9 +1649,38 @@ export function createDashboardServer({
           return;
         }
       }
+      const range = req.headers.range;
+      const match = range ? /^bytes=(\d*)-(\d*)$/.exec(range) : null;
+      if (match) {
+        let start = match[1] === '' ? null : Number(match[1]);
+        let end = match[2] === '' ? null : Number(match[2]);
+        if (start === null) {
+          start = Math.max(0, bytes.length - (end || 0));
+          end = bytes.length - 1;
+        } else {
+          end = end === null ? bytes.length - 1 : Math.min(end, bytes.length - 1);
+        }
+        if (start >= 0 && start <= end && start < bytes.length) {
+          res.writeHead(206, {
+            'content-type': asset.type,
+            'content-length': end - start + 1,
+            'content-range': `bytes ${start}-${end}/${bytes.length}`,
+            'accept-ranges': 'bytes',
+            'cache-control': 'public, max-age=31536000, immutable',
+            'x-content-type-options': 'nosniff',
+            'access-control-allow-origin': '*',
+          });
+          res.end(bytes.subarray(start, end + 1));
+          return;
+        }
+        res.writeHead(416, { 'content-range': `bytes */${bytes.length}` });
+        res.end();
+        return;
+      }
       res.writeHead(200, {
         'content-type': asset.type,
         'content-length': bytes.length,
+        'accept-ranges': 'bytes',
         'cache-control': 'public, max-age=31536000, immutable',
         'x-content-type-options': 'nosniff',
         'access-control-allow-origin': '*',

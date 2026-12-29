@@ -42,7 +42,28 @@ export function normalizeTheme(value) {
  * default while the page loads. Signed-in pages set data-theme from the
  * account setting and this only fills in the public pages.
  */
-export const THEME_BOOT = `<script>(function(){try{var r=document.documentElement;var t=localStorage.getItem('asteria-theme');if(t==='catboy'&&(!r.dataset.theme||r.dataset.theme==='gruvbox')){r.dataset.theme=t;}}catch(e){}})();</script>`;
+export const THEME_BOOT = `<script>(function(){try{var r=document.documentElement;var t=localStorage.getItem('asteria-theme');if(t==='catboy'&&(!r.dataset.theme||r.dataset.theme==='gruvbox')){r.dataset.theme=t;}}catch(e){}
+(function(){
+  var audio=null;
+  function isCatboy(){return document.documentElement.dataset.theme==='catboy';}
+  function playCatSound(){
+    if(!isCatboy())return;
+    try{
+      if(!audio){audio=new Audio('/assets/catboy-button.mp3');audio.preload='auto';}
+      try{audio.currentTime=0;}catch(e){}
+      var playback=audio.play();
+      if(playback&&playback.catch)playback.catch(function(){});
+    }catch(e){}
+  }
+  document.addEventListener('click',function(event){
+    var target=event.target;
+    if(!target||!target.closest)return;
+    var el=target.closest('button,[role="button"],input[type="button"],input[type="submit"],input[type="reset"],a.btn,a.hc-button,hc-button,.btn');
+    if(!el||el.disabled||el.getAttribute('aria-disabled')==='true')return;
+    playCatSound();
+  },true);
+})();
+})();</script>`;
 
 export const TOKENS = `
 :root{

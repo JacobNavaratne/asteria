@@ -129,6 +129,8 @@ describe('settings, themes and public profiles', () => {
       assert.equal(saved.status, 200);
       const themed = await (await get(harness, '/settings', cookie)).text();
       assert.match(themed, /data-theme="catboy"/);
+      assert.match(themed, /\/assets\/catboy-button\.mp3/, 'catboy clicks play the cat sound');
+      assert.match(themed, /addEventListener\('click'/, 'a click listener handles the sound');
       assert.equal((await post(harness, '/api/me/settings', { theme: 'light' }, cookie)).status, 400);
     } finally {
       await harness.stop();

@@ -170,6 +170,15 @@ describe('dashboard server', () => {
       assert.equal(logo.status, 200);
       assert.match(logo.headers.get('content-type'), /image\/svg\+xml/);
 
+      const catSound = await fetch(`${harness.base}/assets/catboy-button.mp3`);
+      assert.equal(catSound.status, 200);
+      assert.match(catSound.headers.get('content-type'), /audio\/mpeg/);
+      const catBytes = await catSound.arrayBuffer();
+      assert.equal(catBytes.byteLength > 1000, true, 'the catboy click sound is served');
+      const catRange = await fetch(`${harness.base}/assets/catboy-button.mp3`, { headers: { range: 'bytes=0-99' } });
+      assert.equal(catRange.status, 206);
+      assert.equal((await catRange.arrayBuffer()).byteLength, 100);
+
       const anonymous = await fetch(`${harness.base}/dashboard`, { redirect: 'manual' });
       assert.equal(anonymous.status, 302, 'the dashboard needs a session');
       assert.match(anonymous.headers.get('location'), /^\/login\?next=%2Fdashboard$/);
