@@ -2,9 +2,9 @@
 
 Asteria is an independent project and is not affiliated with, endorsed by, or sponsored by Hack Club.
 
-Asteria is a cloneable personal channel companion bot for Slack. Fork this repository, create your own Slack app, and run an independent instance that posts Daily Updates, Daily Questions, and welcome messages to your own personal channel.
+Asteria is a Slack bot for huddles and daily channel updates. It tracks and scores huddles, keeps leaderboards and timelines, posts Daily Updates and Daily Questions, and welcomes people to a personal channel.
 
-> **Designed to be hosted on [Hack Club Nest](https://hackclub.com/nest/).** It runs as a plain Node.js process with Socket Mode (no public webhook URL needed) and persists everything to a SQLite file, so it fits perfectly on a Nest server.
+> **Runs on Node.js with Socket Mode.** No public webhook URL is needed, and it persists everything to a SQLite file (or Orchard Postgres in production).
 
 ## What Is Asteria?
 
@@ -41,37 +41,37 @@ Asteria is split into two halves: **Asteria Channel Management**, which runs you
 
 - Node.js 20 or newer.
 - A Slack workspace where you can create and install apps.
-- A Slack app created from the manifest in this repository.
+- The Asteria Slack app, created from `manifest.json`.
 - A Slack Bot User OAuth Token.
 - A Slack App-Level Token with the `connections:write` scope.
 - Optional: a Hack Club AI API key (only used for the optional Daily Question).
 - A Hack Club Auth OAuth app (client ID and secret) for signing in to the website.
 - A Hack Club Nest server (or any Debian-based server) to run it on.
 
-## Quick Start
+## Running Asteria
 
-1. **Fork or copy this repository** and clone it to your Nest server:
+1. Clone the repository onto the server and install dependencies:
 
    ```sh
-   git clone <your-repository-url>
+   git clone https://github.com/JacobNavaratne/asteria.git
    cd asteria
    npm install
    cp .env.example .env
    ```
 
-2. **Create a Slack app** from `manifest.json` (see [Slack App Setup](#slack-app-setup)) and fill in your tokens in `.env`.
+2. **Create the Slack app** from `manifest.json` (see [Slack App Setup](#slack-app-setup)) and fill in the tokens in `.env`.
 3. **Start the bot** and add it to your personal channel:
 
    ```sh
    npm start
    ```
 
-4. Open Asteria's App Home, and you are ready to configure everything from there.
+4. Open Asteria's App Home and configure it from there.
 
 ## Slack App Setup
 
 1. Open the Slack app manifest flow at https://api.slack.com/apps and create a new app **from a manifest**.
-2. Paste the contents of [manifest.json](manifest.json) into the manifest editor. Feel free to rename `Asteria` to something else — the display name in App Home and chat is just a label.
+2. Paste the contents of [manifest.json](manifest.json) into the manifest editor.
 3. Create the app in your workspace.
 4. Open the app's Basic Information page and enable Socket Mode.
 5. Create an App-Level Token with the `connections:write` scope and copy it into `SLACK_APP_TOKEN`.
@@ -298,9 +298,9 @@ Asteria uses the OpenAI-compatible Hack Club AI endpoint at `https://ai.hackclub
 ## Files Of Interest
 
 - [manifest.json](manifest.json) — the Slack app manifest.
-- [.env.example](.env.example) — environment template.
-- [deploy/asteria.service](deploy/asteria.service) — example systemd unit for the bot.
-- [deploy/asteria-status.service](deploy/asteria-status.service) — example systemd unit for the status RSS server.
+- [.env.example](.env.example) — environment variable reference.
+- [deploy/asteria.service](deploy/asteria.service) — systemd unit for the bot.
+- [deploy/asteria-status.service](deploy/asteria-status.service) — systemd unit for the status RSS server.
 - [scripts/record-status.js](scripts/record-status.js) — records up/down events for the status feed.
 - [app.js](app.js) — entry point.
 
