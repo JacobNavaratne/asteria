@@ -31,8 +31,7 @@
 
 /**
  * @typedef {object} SlackListItemsApi
- * @property {(params: { list_id: string, include_list?: boolean, limit?: number }) => Promise<SlackListListResponse>} list
- * @property {(params: { list_id: string, initial_fields: Array<object> }) => Promise<SlackListCreateResponse>} create
+ * @property {(params: { list_id: string, include_list?: boolean, limit?: number, cursor?: string }) => Promise<SlackListListResponse>} list
  * @property {(params: { list_id: string, cells: Array<object> }) => Promise<object>} update
  */
 
@@ -43,11 +42,7 @@
  * @property {Array<SlackListColumn>} [list.list_metadata.schema]
  * @property {Array<SlackListColumn>} [list.schema]
  * @property {Array<SlackListItem>} [items]
- */
-
-/**
- * @typedef {object} SlackListCreateResponse
- * @property {SlackListItem} [item]
+ * @property {{ next_cursor?: string }} [response_metadata]
  */
 
 /**
@@ -102,6 +97,8 @@
  * @property {number} is_completed
  * @property {string} name_hash
  * @property {string} added_by
+ * @property {string} [last_synced_at]
+ * @property {string} [created_at]
  */
 
 /**
@@ -118,7 +115,7 @@
  * @property {(slackItemId: string) => SyncItem|null} getSyncItemBySlackItemId
  * @property {(todoistTaskId: string) => SyncItem|null} getSyncItemByTodoistTaskId
  * @property {(input: object) => SyncItem} upsertSyncItem
- * @property {(todoistTaskId: string, isCompleted: boolean, nameHash?: string) => SyncItem|null} updateSyncItemCompletion
+ * @property {(todoistTaskId: string, isCompleted: boolean, nameHash?: string|null) => SyncItem|null} updateSyncItemCompletion
  */
 
 /**

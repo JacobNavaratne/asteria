@@ -70,6 +70,8 @@ function buildStaticSelect({ blockId, actionId, label, options }) {
   };
 }
 
+export const HUDDLE_PAUSE_KEEP = 'keep';
+
 const HuddlePauseOptions = [
   { value: '0', label: 'Not paused' },
   { value: '15', label: 'Paused for 15 minutes' },
@@ -80,12 +82,15 @@ const HuddlePauseOptions = [
 
 export function buildHuddleChannelModal({ channel, nowSeconds = Math.floor(Date.now() / 1000) }) {
   const pausedUntil = Number(channel.pausedUntil) || 0;
-  const activePauseMinutes = pausedUntil > nowSeconds ? Math.max(15, Math.round((pausedUntil - nowSeconds) / 60)) : 0;
-  const closestPause = HuddlePauseOptions.reduce((best, option) => {
-    const value = Number(option.value);
-    const bestValue = Number(best.value);
-    return Math.abs(value - activePauseMinutes) < Math.abs(bestValue - activePauseMinutes) ? option : best;
-  }, HuddlePauseOptions[0]);
+  const pauseIsActive = pausedUntil > nowSeconds;
+  // A pause that is already running is left exactly as it is unless somebody
+  // picks something else. The dialog used to preselect the nearest length, so
+  // opening it to change an unrelated setting and pressing Save turned "40
+  // minutes left" into a fresh hour.
+  const pauseOptions = pauseIsActive
+    ? [{ value: HUDDLE_PAUSE_KEEP, label: 'Keep the current pause' }, ...HuddlePauseOptions]
+    : HuddlePauseOptions;
+  const selectedPause = pauseIsActive ? HUDDLE_PAUSE_KEEP : '0';
   const owners = (channel.ownerIds || []).join(', ');
 
   return {
@@ -144,9 +149,9 @@ export function buildHuddleChannelModal({ channel, nowSeconds = Math.floor(Date.
         blockId: 'huddle_channel_pause_block',
         actionId: 'huddle_channel_pause_value',
         label: 'Pause tracking temporarily',
-        options: HuddlePauseOptions.map((option) => ({
+        options: pauseOptions.map((option) => ({
           ...option,
-          initial: option.value === String(closestPause.value),
+          initial: option.value === selectedPause,
         })),
       }),
     ],
@@ -383,6 +388,25 @@ export function buildQuestionPreviewModal({ questionText }) {
             text: 'This is only a preview. Nothing was posted to the channel.',
           },
         ],
+      },
+    ],
+  };
+}
+
+/** Shown at once while the question is being written, which can take a while. */
+export function buildQuestionWorkingModal() {
+  return {
+    type: 'modal',
+    callback_id: 'question_test_working_view',
+    title: { type: 'plain_text', text: 'Test Daily Question' },
+    close: { type: 'plain_text', text: 'Close' },
+    blocks: [
+      {
+        type: 'section',
+        text: {
+          type: 'mrkdwn',
+          text: ':hourglass_flowing_sand: Writing a question. This usually takes a few seconds.',
+        },
       },
     ],
   };

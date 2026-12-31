@@ -24,12 +24,15 @@ export function loadEnvironment() {
   return {
     slackBotToken: requireValue('SLACK_BOT_TOKEN'),
     slackAppToken: requireValue('SLACK_APP_TOKEN'),
-    slackSigningSecret: requireValue('SLACK_SIGNING_SECRET'),
+    // Socket Mode does not verify request signatures, so this is not needed
+    // to run. It is still read, for anyone who sets it.
+    slackSigningSecret: process.env.SLACK_SIGNING_SECRET ?? '',
     personalChannelOwnerId: requireValue('PERSONAL_CHANNEL_OWNER_ID'),
     personalChannelId: requireValue('PERSONAL_CHANNEL_ID'),
     // Where the dashboard lives, used to build sign in links the bot DMs out.
     publicUrl: (process.env.PUBLIC_URL || process.env.ASTERIA_PUBLIC_URL || '').replace(/\/+$/, ''),
-    hackClubAiKey: requireValue('HACKCLUB_AI_KEY'),
+    // Without a key the Daily Question is skipped. Everything else runs.
+    hackClubAiKey: process.env.HACKCLUB_AI_KEY ?? '',
     hackClubAiModel: process.env.HACKCLUB_AI_MODEL ?? 'qwen/qwen3-32b',
     hackClubAiBaseUrl: process.env.HACKCLUB_AI_BASE_URL ?? 'https://ai.hackclub.com/proxy/v1',
     databasePath: process.env.ASTERIA_DB_PATH ?? './data/asteria.sqlite',

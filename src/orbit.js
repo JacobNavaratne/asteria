@@ -13,6 +13,7 @@ import { registerPassthrough } from './passthrough/requests.js';
 import { createScheduler } from './scheduler.js';
 import { createHackClubAiService } from './services/ai.js';
 import { createBotChannelDirectory } from './services/bot-channels.js';
+import { createChannelMembers } from './services/channel-members.js';
 import { createTodoistSync } from './sync/todoist-sync.js';
 import { createWebhookServer } from './sync/webhook-server.js';
 
@@ -36,23 +37,34 @@ export async function createOrbitRuntime() {
     todoistWebhookSecret: environment.todoistWebhookSecret,
     syncEnabled: environment.syncEnabled,
     syncPollIntervalSeconds: environment.syncPollIntervalSeconds,
+    // One save covers everything written inside this window. app.js flushes
+    // on the way out, so only a hard kill can lose the last couple of seconds.
+    persistDelayMs: 2000,
   });
 
   const app = new App({
     token: environment.slackBotToken,
     appToken: environment.slackAppToken,
-    signingSecret: environment.slackSigningSecret,
+    signingSecret: environment.slackSigningSecret || undefined,
     socketMode: true,
     logLevel: getLogLevel(environment.logLevel),
   });
 
   const logger = app.logger;
-  const aiService = createHackClubAiService({
-    apiKey: environment.hackClubAiKey,
-    baseUrl: environment.hackClubAiBaseUrl,
-    model: environment.hackClubAiModel,
-    logger,
-  });
+  // No key, no Daily Question. The service would otherwise answer every
+  // request with one of four stock questions, and the scheduler would post
+  // one of those to the channel every day.
+  const aiService = environment.hackClubAiKey
+    ? createHackClubAiService({
+        apiKey: environment.hackClubAiKey,
+        baseUrl: environment.hackClubAiBaseUrl,
+        model: environment.hackClubAiModel,
+        logger,
+      })
+    : null;
+  if (!aiService) {
+    logger.warn('HACKCLUB_AI_KEY is not set, so the Daily Question is off.');
+  }
 
   const scheduler = createScheduler({
     store,
@@ -63,6 +75,12 @@ export async function createOrbitRuntime() {
   });
 
   const botChannels = createBotChannelDirectory({ client: app.client, logger });
+  // One member list per channel, shared by everything that asks who is in a
+  // private channel. Somebody who has just joined one is seen straight away.
+  const channelMembers = createChannelMembers({ client: app.client, logger });
+  app.event('member_joined_channel', async ({ event }) => {
+    channelMembers.invalidate(event?.channel);
+  });
   const permissions = createChannelPermissions({ store });
 
   // Attribute the per-huddle points that predate huddle_channel_points before
@@ -104,9 +122,9 @@ export async function createOrbitRuntime() {
     store,
     aiService,
     environment,
-    scheduler,
     botChannels,
     permissions,
+    channelMembers,
   });
 
   registerDmDeleteByLink({
@@ -135,6 +153,7 @@ export async function createOrbitRuntime() {
     client: app.client,
     logger,
     botChannels,
+    channelMembers,
     ownerId: store.getSettings().personal_channel_owner_id || environment.personalChannelOwnerId,
     // Every huddle gets a link in its channel. Without this the link would be
     // built from a guess, and a wrong host in a public channel is not a small bug.
@@ -160,42 +179,77 @@ export async function createOrbitRuntime() {
     port: environment.todoistWebhookPort,
   });
 
-  webhookServer.start();
-
   let syncTimer = null;
-  let isSyncRunning = false;
+  let syncStopped = true;
 
   async function runSyncTick() {
-    if (isSyncRunning) {
-      return;
-    }
-    isSyncRunning = true;
     try {
       const syncSettings = store.getSyncSettings();
       if (syncSettings.enabled) {
         await todoistSync.syncOnce(syncSettings);
       }
-    } finally {
-      isSyncRunning = false;
+    } catch (error) {
+      logger.error('Todoist sync failed', error);
     }
   }
 
-  const syncPollInterval = Math.max(15, store.getSyncSettings().poll_interval_seconds) * 1000;
+  // Each run schedules the next one from the setting as it stands then. The
+  // interval used to be read once at boot, so changing "Poll interval" in the
+  // Sync tab did nothing until a restart. Chaining also means a slow run can
+  // never overlap the next.
+  function scheduleSync(delayMs) {
+    if (syncStopped) {
+      return;
+    }
+    syncTimer = setTimeout(async () => {
+      await runSyncTick();
+      scheduleSync(Math.max(15, Number(store.getSyncSettings().poll_interval_seconds) || 300) * 1000);
+    }, delayMs);
+  }
 
   const syncPoller = {
     start() {
-      if (syncTimer) {
+      if (!syncStopped) {
         return;
       }
-      void runSyncTick();
-      syncTimer = setInterval(() => {
-        void runSyncTick();
-      }, syncPollInterval);
+      syncStopped = false;
+      scheduleSync(0);
     },
     stop() {
+      syncStopped = true;
       if (syncTimer) {
-        clearInterval(syncTimer);
+        clearTimeout(syncTimer);
         syncTimer = null;
+      }
+    },
+  };
+
+  // The tables that only ever grew: the trigger log, presence rows for people
+  // long gone from a huddle, and expired dashboard sessions.
+  let housekeepingTimer = null;
+  const runHousekeeping = () => {
+    try {
+      const removed = store.pruneStaleRows();
+      if (removed > 0) {
+        logger.info(`Housekeeping removed ${removed} stale row(s)`);
+      }
+    } catch (error) {
+      logger.error('Housekeeping failed', error);
+    }
+  };
+  const housekeeping = {
+    start() {
+      if (housekeepingTimer) {
+        return;
+      }
+      runHousekeeping();
+      housekeepingTimer = setInterval(runHousekeeping, 24 * 60 * 60 * 1000);
+      housekeepingTimer.unref?.();
+    },
+    stop() {
+      if (housekeepingTimer) {
+        clearInterval(housekeepingTimer);
+        housekeepingTimer = null;
       }
     },
   };
@@ -211,6 +265,10 @@ export async function createOrbitRuntime() {
     client: app.client,
     botChannels,
     logger,
+    // The Sync tab tells people to point Todoist at <public url>/webhooks/todoist,
+    // and the public url is this server, so it has to answer there too.
+    todoistWebhook: webhookServer.handleTodoistWebhook,
+    channelMembers,
   });
 
   // "dashboard" in a DM gets a one-time sign in link back in the same DM. Slack's
@@ -235,5 +293,6 @@ export async function createOrbitRuntime() {
     syncPoller,
     huddleTracker,
     dashboardServer,
+    housekeeping,
   };
 }

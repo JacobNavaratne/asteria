@@ -16,10 +16,6 @@ const REQUEST_TIMEOUT_MS = 2500;
  * channels (`{"error": "private"}`), which is a normal answer rather than a
  * failure: those channels fall back to Slack for a size and say so.
  */
-export function flaronChannelUrl(channelId) {
-  return `${FLARON_BASE}/channel/${encodeURIComponent(channelId)}`;
-}
-
 export function createFlaronDirectory({
   fetchImpl = globalThis.fetch,
   logger = console,

@@ -2,7 +2,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, it } from 'node:test';
+import { afterEach, describe, it, mock } from 'node:test';
 import { DateTime } from 'luxon';
 import { buildPassthroughChannelModal, buildPassthroughRequestModal } from '../src/app-home/modals.js';
 import { buildPassthroughView } from '../src/app-home/views.js';
@@ -23,8 +23,11 @@ import {
   parseOpenValue,
   parseQuestionLines,
   parseRequestMeta,
+  RESUBMIT_MINUTES,
   reapplyAt,
+  registerPassthrough,
   resolveMainChannel,
+  resubmitAt,
   tallyText,
 } from '../src/passthrough/requests.js';
 
@@ -300,7 +303,7 @@ describe('passthrough store', () => {
     assert.deepEqual(store.countPassthroughVotes(request.id), { yes: 2, no: 0 });
   });
 
-  it('finds a request from the vote message it was posted on', async () => {
+  it('settles a request once, and refuses a second decision', async () => {
     const store = await createTestStore();
     store.upsertPassthroughChannel({ channelId: 'C123', questions: parseQuestionLines('Why?') });
     const request = store.createPassthroughRequest({
@@ -309,9 +312,12 @@ describe('passthrough store', () => {
       answers: [],
       mainChannelId: 'Cmain',
     });
-    store.setPassthroughRequestMessages(request.id, { messageTs: '1.1', threadTs: '1.1', voteTs: '1.2' });
-    assert.equal(store.getPassthroughRequestByVoteTs('1.2').id, request.id);
-    assert.equal(store.getPassthroughRequestByVoteTs('9.9'), null);
+    assert.equal(store.claimPassthroughRequest(request.id, 'approved'), true);
+    assert.equal(store.claimPassthroughRequest(request.id, 'denied'), false);
+    assert.equal(store.claimPassthroughRequest(request.id, 'approved'), false);
+    assert.equal(store.getPassthroughRequest(request.id).status, 'approved');
+    assert.equal(store.claimPassthroughRequest(request.id, 'nonsense'), false);
+    assert.equal(store.claimPassthroughRequest(9999, 'approved'), false);
   });
 
   it('lists open requests and closes them out', async () => {
@@ -385,5 +391,200 @@ describe('passthrough modals and view', () => {
     assert.match(text, /passthrough_post_C123/);
     assert.match(text, /passthrough_remove_C123/);
     assert.match(text, /Open requests \(1\)/);
+  });
+});
+
+describe('passthrough requests, end to end', () => {
+  async function setup({ inviteError = null } = {}) {
+    const store = await createTestStore();
+    store.updateSettings({ personal_channel_owner_id: 'UOWNER', personal_channel_id: 'Cmain' });
+    store.upsertPassthroughChannel({ channelId: 'Cgate', label: 'Gate', questions: parseQuestionLines('Why?') });
+
+    const handlers = { actions: [], views: {}, events: {} };
+    const app = {
+      action: (constraint, handler) => handlers.actions.push({ constraint, handler }),
+      view: (id, handler) => {
+        handlers.views[id] = handler;
+      },
+      event: (name, handler) => {
+        handlers.events[name] = handler;
+      },
+      logger: { info: mock.fn(), warn: mock.fn(), error: mock.fn() },
+    };
+    let ts = 0;
+    const client = {
+      auth: { test: mock.fn(async () => ({ user_id: 'UBOT' })) },
+      chat: {
+        postMessage: mock.fn(async () => {
+          ts += 1;
+          return { ts: `100.${ts}` };
+        }),
+        postEphemeral: mock.fn(async () => ({})),
+        update: mock.fn(async () => ({})),
+      },
+      conversations: {
+        info: mock.fn(async () => ({ channel: { is_member: true } })),
+        join: mock.fn(async () => ({})),
+        invite: mock.fn(async () => {
+          if (inviteError) {
+            throw Object.assign(new Error(inviteError), { data: { error: inviteError } });
+          }
+          return {};
+        }),
+      },
+      views: { open: mock.fn(async () => ({})) },
+    };
+    registerPassthrough({ app, store, client, logger: app.logger });
+
+    const action = (actionId) =>
+      handlers.actions.find(({ constraint }) =>
+        constraint.action_id instanceof RegExp
+          ? constraint.action_id.test(actionId)
+          : constraint.action_id === actionId,
+      ).handler;
+    const submit = (userId, answer = 'Because') =>
+      handlers.views.passthrough_request_submit({
+        ack: mock.fn(),
+        body: { user: { id: userId } },
+        view: {
+          private_metadata: encodeRequestMeta({ channelId: 'Cgate' }),
+          state: { values: { passthrough_answer_q1: { passthrough_answer_value: { value: answer } } } },
+        },
+        client,
+      });
+    const decide = (userId, requestId, decision) =>
+      action(`passthrough_decide_${decision}`)({
+        ack: mock.fn(),
+        body: { user: { id: userId } },
+        action: { value: `${requestId}:${decision}` },
+        client,
+      });
+    const posted = () => client.chat.postMessage.mock.calls.map((call) => call.arguments[0]);
+    return { store, client, handlers, action, submit, decide, posted };
+  }
+
+  it('files a request as an announcement with the answers, the vote and the decision in its thread', async () => {
+    const { store, submit, posted } = await setup();
+    await submit('UASK');
+
+    const [request] = store.listPassthroughRequests({ status: 'open' });
+    assert.equal(request.user_id, 'UASK');
+    assert(request.message_ts && request.vote_ts && request.decision_ts);
+    const inMain = posted().filter((message) => message.channel === 'Cmain');
+    assert.equal(inMain.length, 4);
+    assert.equal(inMain.filter((message) => message.thread_ts).length, 3);
+    assert(posted().some((message) => message.channel === 'UASK' && message.text.includes('is in')));
+  });
+
+  it('cannot be used to ping the main channel through an answer', async () => {
+    const { submit, posted } = await setup();
+    await submit('UASK', 'hello <!channel> and <@U0123ABCD> and <!subteam^S123>');
+
+    const everything = JSON.stringify(posted());
+    assert(!everything.includes('<!channel>'));
+    assert(!everything.includes('<@U0123ABCD>'));
+    assert(!everything.includes('<!subteam^S123>'));
+  });
+
+  it('does not file a second request minutes after the first', async () => {
+    const { store, submit, posted } = await setup();
+    await submit('UASK');
+    const before = posted().filter((message) => message.channel === 'Cmain').length;
+    await submit('UASK');
+
+    assert.equal(store.listPassthroughRequests({ status: 'open' }).length, 1);
+    assert.equal(posted().filter((message) => message.channel === 'Cmain').length, before);
+    assert(posted().at(-1).text.includes('already in'));
+  });
+
+  it('lets someone file again once the wait is over', () => {
+    const now = DateTime.fromISO('2026-05-01T12:00:00Z');
+    const request = { status: 'open', created_at: '2026-05-01 11:55:00' };
+    assert(resubmitAt({ request, now }));
+    assert.equal(resubmitAt({ request, now: now.plus({ minutes: RESUBMIT_MINUTES }) }), null);
+    assert.equal(resubmitAt({ request: { ...request, status: 'approved' }, now }), null);
+    assert.equal(resubmitAt({ request: null, now }), null);
+  });
+
+  it('still tells the requester nothing went wrong when only the confirmation DM fails', async () => {
+    const { store, client, submit } = await setup();
+    const original = client.chat.postMessage.mock.implementation;
+    client.chat.postMessage.mock.mockImplementation(async (message) => {
+      if (message.channel === 'UASK') {
+        throw Object.assign(new Error('cannot_dm'), { data: { error: 'messages_tab_disabled' } });
+      }
+      return original?.(message) ?? { ts: '200.1' };
+    });
+    await submit('UASK');
+
+    const [request] = store.listPassthroughRequests({ status: 'open' });
+    assert(request.decision_ts, 'the whole thread was posted');
+    const texts = client.chat.postMessage.mock.calls.map((call) => String(call.arguments[0].text));
+    assert(!texts.some((text) => text.includes('could not finish the thread')));
+    assert(!texts.some((text) => text.includes('could not be posted')));
+  });
+
+  it('approves once: a second press and a late Deny change nothing', async () => {
+    const { store, client, submit, decide } = await setup();
+    await submit('UASK');
+    const [request] = store.listPassthroughRequests({ status: 'open' });
+
+    await decide('UOWNER', request.id, 'approve');
+    await decide('UOWNER', request.id, 'approve');
+    await decide('UOWNER', request.id, 'deny');
+
+    assert.equal(client.conversations.invite.mock.callCount(), 1);
+    assert.equal(store.getPassthroughRequest(request.id).status, 'approved');
+    const letIn = client.chat.postMessage.mock.calls.filter((call) =>
+      String(call.arguments[0].text).includes('let into'),
+    );
+    assert.equal(letIn.length, 1);
+    const denied = client.chat.postMessage.mock.calls.filter((call) =>
+      String(call.arguments[0].text).includes('denied'),
+    );
+    assert.equal(denied.length, 0);
+  });
+
+  it('ignores Approve and Deny from anyone but the manager', async () => {
+    const { store, client, submit, decide } = await setup();
+    await submit('UASK');
+    const [request] = store.listPassthroughRequests({ status: 'open' });
+
+    await decide('UASK', request.id, 'approve');
+
+    assert.equal(client.conversations.invite.mock.callCount(), 0);
+    assert.equal(store.getPassthroughRequest(request.id).status, 'open');
+  });
+
+  it('reopens the request when the invite fails, so Approve can be pressed again', async () => {
+    const { store, client, submit, decide } = await setup({ inviteError: 'not_in_channel' });
+    await submit('UASK');
+    const [request] = store.listPassthroughRequests({ status: 'open' });
+
+    await decide('UOWNER', request.id, 'approve');
+
+    assert.equal(store.getPassthroughRequest(request.id).status, 'open');
+    assert(String(client.chat.postMessage.mock.calls.at(-1).arguments[0].text).includes('not_in_channel'));
+  });
+
+  it('does not hand a form to someone already approved, however many approvals came after', async () => {
+    const { store, client, handlers } = await setup();
+    const first = store.createPassthroughRequest({ channelId: 'Cgate', userId: 'UFIRST', mainChannelId: 'Cmain' });
+    store.claimPassthroughRequest(first.id, 'approved');
+    for (let index = 0; index < 205; index += 1) {
+      const later = store.createPassthroughRequest({ channelId: 'Cgate', userId: `U${index}`, mainChannelId: 'Cmain' });
+      store.claimPassthroughRequest(later.id, 'approved');
+    }
+
+    await handlers.events.member_joined_channel({ event: { channel: 'Cgate', user: 'UFIRST' } });
+    assert.equal(client.chat.postMessage.mock.callCount(), 0);
+
+    await handlers.events.member_joined_channel({ event: { channel: 'Cgate', user: 'UNEWCOMER' } });
+    assert.equal(client.chat.postMessage.mock.callCount(), 1);
+  });
+
+  it('no longer listens for reactions at all', async () => {
+    const { handlers } = await setup();
+    assert.deepEqual(Object.keys(handlers.events), ['member_joined_channel']);
   });
 });

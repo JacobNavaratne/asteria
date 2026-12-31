@@ -97,3 +97,40 @@ describe('bot channel directory', () => {
     assert.equal(logger.error.mock.callCount(), 0, 'this is a degraded fallback, not a failure');
   });
 });
+
+describe('bot channel directory, joining something mid-lookup', () => {
+  it('does not let a list asked for before the join pass as the current one', async () => {
+    let release;
+    let calls = 0;
+    const client = {
+      auth: { test: mock.fn(async () => ({ user_id: 'UBOT' })) },
+      users: {
+        conversations: mock.fn(async () => {
+          calls += 1;
+          if (calls === 1) {
+            // Asked before the bot joined Cnew, answered after.
+            await new Promise((resolve) => {
+              release = resolve;
+            });
+            return { channels: [{ id: 'Cold' }] };
+          }
+          return { channels: [{ id: 'Cold' }, { id: 'Cnew' }] };
+        }),
+      },
+      conversations: { list: mock.fn(async () => ({ channels: [] })) },
+    };
+    const directory = createBotChannelDirectory({ client, logger: { info: mock.fn(), error: mock.fn() } });
+
+    const early = directory.list();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    directory.invalidate();
+    const afterJoin = directory.list();
+    release();
+
+    await early;
+    assert.deepEqual(await afterJoin, ['Cold', 'Cnew'], 'whoever asks after the join gets a new lookup');
+    // The older answer arrived last. It must not replace the newer one.
+    assert.deepEqual(await directory.list(), ['Cold', 'Cnew'], 'and the new list is what is remembered');
+    assert.equal(calls, 2, 'without asking Slack a third time');
+  });
+});

@@ -39,8 +39,11 @@ export function recomputeMissingHuddleAwards(store, { logger, dryRun = false } =
     }
 
     // Anyone still flagged as inside when the record says the call ended has
-    // their interval closed at that end time, exactly like a live award.
-    store.closeAllOpenHuddleAttendance(huddle.call_id, huddle.ended_at);
+    // their interval closed at that end time, exactly like a live award. Not
+    // on a dry run: this is a write, and "nothing written" has to be true.
+    if (!dryRun) {
+      store.closeAllOpenHuddleAttendance(huddle.call_id, huddle.ended_at);
+    }
     const attendance = store.computeHuddleAttendance(huddle.call_id, {
       startedAt: huddle.started_at,
       endedAt: huddle.ended_at,

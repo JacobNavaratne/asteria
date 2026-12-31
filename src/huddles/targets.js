@@ -14,7 +14,6 @@
  * shortlist: the page, the summary and the award cannot disagree.
  */
 
-export const TARGET_POINTS = 15;
 export const TARGET_ROTATION_SECONDS = 2 * 60 * 60;
 export const TARGET_SHORTLIST_MIN = 10;
 export const TARGET_SHORTLIST_MAX = 20;
@@ -298,7 +297,11 @@ export function buildTargetMetrics({ huddle, members = [], attendance = null, me
     const entry = ensure(member.user_id);
     const first = Number(member.first_seen_at) || 0;
     const last = Number(member.last_seen_at) || 0;
-    if (first) {
+    // The roster row is only a fallback for when somebody joined. A row made
+    // from Slack's participant list is stamped with the huddle's start time,
+    // so letting it lower a join we actually witnessed put everybody at the
+    // start at once and handed "First in" to people who arrived late.
+    if (first && !entry.visits) {
       entry.joinedAt = entry.joinedAt ? Math.min(entry.joinedAt, first) : first;
     }
     if (last) {

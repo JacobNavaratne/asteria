@@ -48,7 +48,3 @@ export function isDueAtClock(now, timeZone, timeValue) {
 
   return nowMinutes >= targetMinutes;
 }
-
-export function formatClockLabel(timeValue) {
-  return normalizeTimeValue(timeValue, '09:00');
-}

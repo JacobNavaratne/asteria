@@ -79,10 +79,6 @@ export async function resolveDisplayNames(client, slackUserIds, { forceRefresh =
   return byId;
 }
 
-export function clearDisplayNameCache() {
-  displayNameCache.clear();
-}
-
 function ensureArray(value) {
   return Array.isArray(value) ? value : [];
 }
@@ -191,22 +187,47 @@ export async function sendDirectMessage(
   }
 }
 
-export async function addUserToUserGroup(client, userGroupId, userId) {
-  const currentUsers = await fetchUserGroupUsers(client, userGroupId);
-  if (currentUsers.includes(userId)) {
-    return { users: currentUsers };
-  }
-  return client.usergroups.users.update({ usergroup: userGroupId, users: [...currentUsers, userId].join(',') });
+/**
+ * Slack has no "add one person to a group": the whole member list is read,
+ * changed and written back. Two people joining in the same second both read
+ * the same list, and the second write threw the first person away. Changes to
+ * one group are therefore made one at a time, each on top of the last.
+ */
+const userGroupQueues = new Map();
+
+function inGroupOrder(userGroupId, task) {
+  const previous = userGroupQueues.get(userGroupId) ?? Promise.resolve();
+  const next = previous.then(task, task);
+  const settled = next.catch(() => {});
+  userGroupQueues.set(userGroupId, settled);
+  void settled.then(() => {
+    if (userGroupQueues.get(userGroupId) === settled) {
+      userGroupQueues.delete(userGroupId);
+    }
+  });
+  return next;
 }
 
-export async function removeUserFromUserGroup(client, userGroupId, userId) {
-  const currentUsers = await fetchUserGroupUsers(client, userGroupId);
-  if (!currentUsers.includes(userId)) {
-    return { users: currentUsers };
-  }
-  return client.usergroups.users.update({
-    usergroup: userGroupId,
-    users: currentUsers.filter((member) => member !== userId).join(','),
+export function addUserToUserGroup(client, userGroupId, userId) {
+  return inGroupOrder(userGroupId, async () => {
+    const currentUsers = await fetchUserGroupUsers(client, userGroupId);
+    if (currentUsers.includes(userId)) {
+      return { users: currentUsers };
+    }
+    return client.usergroups.users.update({ usergroup: userGroupId, users: [...currentUsers, userId].join(',') });
+  });
+}
+
+export function removeUserFromUserGroup(client, userGroupId, userId) {
+  return inGroupOrder(userGroupId, async () => {
+    const currentUsers = await fetchUserGroupUsers(client, userGroupId);
+    if (!currentUsers.includes(userId)) {
+      return { users: currentUsers };
+    }
+    return client.usergroups.users.update({
+      usergroup: userGroupId,
+      users: currentUsers.filter((member) => member !== userId).join(','),
+    });
   });
 }
 
@@ -266,20 +287,28 @@ export async function sendDailyUpdate(
   });
 
   let threadTs = null;
+  let followUpFailed = false;
   const followUpMessage = contentToMrkdwn(settings.daily_update_thread_message).trim();
   if (settings.daily_update_thread_enabled && followUpMessage) {
-    const followUpResponse = await client.chat.postMessage({
-      channel: settings.personal_channel_id,
-      text: followUpMessage,
-      username: botName,
-    });
-
-    threadTs = followUpResponse.ts || response.ts;
+    // The update itself is already in the channel. If this second post threw,
+    // the whole send was reported as failed with the draft kept, and pressing
+    // Send again posted the Daily Update, and pinged the group, a second time.
+    try {
+      const followUpResponse = await client.chat.postMessage({
+        channel: settings.personal_channel_id,
+        text: followUpMessage,
+        username: botName,
+      });
+      threadTs = followUpResponse.ts || response.ts;
+    } catch {
+      followUpFailed = true;
+    }
   }
 
   return {
     messageTs: response.ts,
     threadTs,
+    followUpFailed,
     text,
     sentByUserId,
     userGroupMention: formatUserGroupMention(settings.daily_update_ping_user_group_id),

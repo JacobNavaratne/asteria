@@ -1,4 +1,5 @@
 import { CTP, ORBIT_FAVICON, ORBIT_MARK_SVG, THEME_TOKENS } from './theme.js';
+import { wrappedYear } from './wrapped-data.js';
 
 /**
  * Orbit's entire website: the public landing page and the signed-in app.
@@ -608,7 +609,7 @@ const VIEWS = {
   <a class="wrapped-callout" href="/wrapped">
     <span class="mark">${ORBIT_MARK_SVG}</span>
     <div>
-      <h2>Your ${new Date().getFullYear()} Wrapped is ready</h2>
+      <h2>Your ${wrappedYear()} Wrapped is ready</h2>
       <p>Every huddle, hour and person, as a story. Sound on.</p>
     </div>
     <span class="btn">Open Wrapped</span>
@@ -946,7 +947,7 @@ function channelRows(channels){
     const dotClass = c.locked ? '' : c.paused ? 'warn' : c.enabled ? 'on' : '';
     const stats = c.stats || {};
     return '<tr>' +
-      '<td><button class="linkish" data-channel="' + esc(c.id) + '">' + esc(c.name) + '</button></td>' +
+      '<td>' + esc(c.name) + '</td>' +
       '<td><span class="tag"><span class="dot ' + dotClass + '"></span>' + state + '</span></td>' +
       '<td class="num">' + (c.locked ? '&mdash;' : num.format(stats.total || 0)) + '</td>' +
       '<td class="num">' + (c.locked ? '&mdash;' : num.format(stats.members || 0)) + '</td>' +
@@ -1241,6 +1242,7 @@ async function initRecaps(){
   });
 }
 
+let usersBound = false;
 async function initUsers(){
   const data = await api('/api/admin/users');
   const counts = data.counts || {};
@@ -1258,9 +1260,13 @@ async function initUsers(){
     '</tr>';
   }).join('') || '<tr><td colspan="5" class="empty-cell">No users.</td></tr>';
 
+  // Bound once. This function runs again after every change, and each run
+  // used to add another listener, so the tenth click sent ten requests.
+  if (usersBound) return;
+  usersBound = true;
   $('users-body').addEventListener('click', function (event) {
     const button = event.target.closest('button[data-fake]');
-    if (!button) return;
+    if (!button || button.disabled) return;
     button.disabled = true;
     api('/api/admin/fake-admins', { method: 'POST', body: JSON.stringify({ userId: button.dataset.fake, enabled: button.dataset.on !== '1' }) })
       .then(initUsers)

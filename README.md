@@ -1,300 +1,270 @@
 # Jacob's Orbit
 
-Jacob's Orbit (Orbit for short) is a cloneable personal channel companion bot for Slack. Fork this repository, create your own Slack app, and run an independent instance that posts Daily Updates, Daily Questions, and welcome messages to your own personal channel.
+Jacob's Orbit (Orbit for short) is a Slack bot with two halves:
 
-> **Designed to be hosted on [Hack Club Nest](https://hackclub.com/nest/).** It runs as a plain Node.js process with Socket Mode (no public webhook URL needed) and persists everything to a SQLite file, so it fits perfectly on a Nest server.
+- **Orbit Huddles** keeps score in every channel the bot is in: who was in each huddle and for how long, points, a leaderboard, huddle targets, start notifications and a year-end Wrapped.
+- **Orbit Channel Management** runs one person's personal channel: the Daily Update, a Daily Question written by Hack Club AI, a welcomer, pass-through entry forms and a Todoist sync.
 
-## What Is Orbit?
+It is one Node.js process. It talks to Slack over Socket Mode, keeps everything in one SQLite file, and serves a small web dashboard on a port of its own.
 
-Orbit manages one specific Slack channel: your personal channel. You write a Daily Update in App Home, optionally add a song and an event, and send it to the channel with a single button press. The update posts under your own name and avatar. Orbit can also generate a daily question with Hack Club AI, ping a Slack user group in the Daily Update, remind you if you have not posted by the deadline, and welcome people who join the channel.
+> **Designed to be hosted on [Hack Club Nest](https://hackclub.com/nest/).** Slack itself needs no public URL (Socket Mode). The dashboard does, if you want people to open it.
 
 ## Features
 
-Orbit is split into two halves: **Orbit Channel Management**, which runs your personal channel, and **Orbit Huddles**, which keeps score in every channel the bot is in.
+### Huddles
 
-- Daily Updates sent manually from App Home.
-- Daily Updates appear in the personal channel under your own name and avatar.
-- Markdown-friendly update text with links, mentions, bullets, and line breaks.
-- Optional Song of the Day and Event of the Day fields.
-- Slack user group mentions for the Daily Update ping.
-- Optional thread starter reply after posting the Daily Update.
-- AI-powered Daily Question generation with Hack Club AI.
-- **Fully editable AI prompt** — write the exact prompt sent to the model, with no tags or variables.
-- Daily Question scheduling in your timezone.
-- Optional inclusion of the Daily Question inside the Daily Update.
-- Orbit generates a fresh AI question every time a Daily Update is sent, even when the automatic Daily Question is disabled.
-- Test the Daily Question: preview the output or send it to the channel.
-- Daily Update reminder DM if you have not posted by the deadline (automatically retried until it is delivered).
-- Welcomer messages when people join the configured personal channel.
-- Optional rules Canvas link in welcome messages.
-- App Home configuration with Daily Update, Daily Question, Welcomer, Sync, and Settings tabs.
-- Owner-only configuration access with restricted views for everyone else.
-- Two-way Todoist ⇄ Slack List sync: list additions become Todoist tasks, completing a Todoist task marks the list item done and posts a message.
-- **Orbit Huddles**: when a huddle in your workspace ends, Orbit DMs for an optional review with total duration, attendance, and the longest / shortest message in the huddle chat.
-- SQLite persistence for settings, drafts, send history, question history, reminder state, and welcome deduplication.
-- Socket Mode operation with no public webhook server.
-- Optional status RSS feed for your bot (great for a Nest uptime monitor).
+- Tracks every huddle in the channels the bot is in, from Slack's own huddle thread and `user_huddle_changed` events.
+- Posts a short notice in the huddle thread when tracking starts, with a button to opt that huddle out.
+- Scores the huddle when it ends: 1 point a minute for time Orbit can prove, 5/3/1 for the top three by time, 5 for starting it, and 15 for whoever completes the huddle's live target.
+- A leaderboard, scoped to the channels the bot is in. Anyone can hide themselves from it.
+- Per-channel switches for tracking, replies to mentions, who may trigger the bot, condensed recaps and a temporary pause. The owner sets them for every channel; a channel's managers set them for their own.
+- Huddle-start notifications: anyone can ask to be pinged in the thread, or sent a DM, when a huddle starts in a channel they can see.
+- A page for every huddle, written recaps, and **Orbit Wrapped**, each person's own year as a story.
+- Message text is never stored. Thread messages are counted and measured once, when a huddle is scored.
+
+### Channel management (owner only)
+
+- Daily Update composed in App Home and posted under your own name and avatar, with an optional song, event, follow-up message and user group ping.
+- Daily Question generated by Hack Club AI from a prompt you write, on a schedule in your timezone, and optionally embedded in the Daily Update.
+- A reminder DM if the Daily Update has not gone out by your deadline.
+- Welcomer messages for people who join the personal channel, with an opt-out from the Daily Update group.
+- **Pass-through channels**: an entry form people fill in to ask to join a channel. Orbit announces the request, runs an anonymous yes/no vote in its thread, and the owner approves or denies.
+- Two-way Todoist ⇄ Slack List sync.
+- Optional step count from Home Assistant in the Daily Update.
+
+### Dashboard
+
+- A website served by the bot: overview, leaderboard, huddles, channels, recaps, Wrapped and owner-only admin pages.
+- Sign in with Slack, or DM the bot `dashboard` for a one-time sign-in link.
+- A private channel, its name included, is only shown to the owner, its managers and the people Slack says are in it.
+- `/health` and a status feed at `/rss.xml`.
 
 ## Requirements
 
 - Node.js 20 or newer.
 - A Slack workspace where you can create and install apps.
-- A Slack app created from the manifest in this repository.
-- A Slack Bot User OAuth Token.
-- A Slack App-Level Token with the `connections:write` scope.
-- A Hack Club AI API key.
-- A valid Hack Club AI model name, such as `qwen/qwen3-32b`.
-- A Hack Club Nest server (or any Debian-based server) to run it on.
+- A Slack Bot User OAuth Token, and an App-Level Token with the `connections:write` scope.
+- Optional: a Hack Club AI API key, for the Daily Question.
+- A server to run it on. Hack Club Nest works well.
 
 ## Quick Start
 
-1. **Fork or copy this repository** and clone it to your Nest server:
+1. Clone the repository and install:
 
    ```sh
    git clone <your-repository-url>
    cd asteria
-   npm install
+   npm ci
    cp .env.example .env
    ```
 
-2. **Create a Slack app** from `manifest.json` (see [Slack App Setup](#slack-app-setup)) and fill in your tokens in `.env`.
-3. **Start the bot** and add it to your personal channel:
+2. Create a Slack app from `manifest.json` (see [Slack App Setup](#slack-app-setup)) and fill in `.env`.
+3. Start it:
 
    ```sh
    npm start
    ```
 
-4. Open Orbit's App Home, and you are ready to configure everything from there.
+4. Add the bot to your personal channel and to any channel whose huddles it should track, then open its App Home.
 
 ## Slack App Setup
 
-1. Open the Slack app manifest flow at https://api.slack.com/apps and create a new app **from a manifest**.
-2. Paste the contents of [manifest.json](manifest.json) into the manifest editor. Feel free to rename `Orbit` to something else — the display name in App Home and chat is just a label.
-3. Create the app in your workspace.
-4. Open the app's Basic Information page and enable Socket Mode.
-5. Create an App-Level Token with the `connections:write` scope and copy it into `SLACK_APP_TOKEN`.
-6. Install the app to your workspace and copy the Bot User OAuth Token into `SLACK_BOT_TOKEN`.
-7. Copy your Slack user ID into `PERSONAL_CHANNEL_OWNER_ID`.
-8. Copy your personal channel ID into `PERSONAL_CHANNEL_ID`.
-9. Create or choose a Slack user group for the Daily Update ping and select it later in App Home.
-10. **Add the bot to your personal channel** (open the channel, go to Details → More → Add apps, and pick your app). The bot needs to be in the channel to post messages and fire the welcomer.
-11. Start Orbit.
+1. Go to https://api.slack.com/apps and create a new app **from a manifest**.
+2. Paste in [manifest.json](manifest.json). Change the `redirect_urls` to your own dashboard address followed by `/auth/slack/callback`, or remove them if you will not use Sign in with Slack.
+3. Create the app in your workspace and make sure Socket Mode is enabled.
+4. Create an App-Level Token with the `connections:write` scope and put it in `SLACK_APP_TOKEN`.
+5. Install the app and put the Bot User OAuth Token in `SLACK_BOT_TOKEN`.
+6. Put your Slack user ID in `PERSONAL_CHANNEL_OWNER_ID` and your personal channel ID in `PERSONAL_CHANNEL_ID`.
+7. For Sign in with Slack on the dashboard, copy the Client ID and Client Secret from Basic Information into `SLACK_CLIENT_ID` and `SLACK_CLIENT_SECRET`.
+8. Add the bot to your channels (channel Details → Integrations → Add apps).
 
-If you change scopes in the manifest later, reinstall the app in Slack so the new scopes take effect.
+If you change scopes or event subscriptions in the manifest later, reinstall the app so they take effect.
 
 ## Environment Variables
 
-| Variable                        | Required | Purpose                                                   | Default                            |
-| ------------------------------- | -------- | --------------------------------------------------------- | ---------------------------------- |
-| `SLACK_BOT_TOKEN`               | Yes      | Bot token used for Web API calls and message posting.     | None                               |
-| `SLACK_APP_TOKEN`               | Yes      | App-level token used for Socket Mode.                     | None                               |
-| `SLACK_SIGNING_SECRET`          | Yes      | Loaded for Bolt configuration consistency.                | None                               |
-| `PERSONAL_CHANNEL_OWNER_ID`     | Yes      | Slack user ID of the only person allowed to edit Orbit. | None                               |
-| `PERSONAL_CHANNEL_ID`           | Yes      | The Slack channel Orbit manages.                        | None                               |
-| `HACKCLUB_AI_KEY`               | Yes      | Hack Club AI API key.                                     | None                               |
-| `HACKCLUB_AI_MODEL`             | No       | Hack Club AI model to use for Daily Questions.            | `qwen/qwen3-32b`                   |
-| `HACKCLUB_AI_BASE_URL`          | No       | OpenAI-compatible Hack Club AI base URL.                  | `https://ai.hackclub.com/proxy/v1` |
-| `ASTERIA_DB_PATH`               | No       | Path to the SQLite database file.                         | `./data/asteria.sqlite`            |
-| `ASTERIA_LOG_LEVEL`             | No       | Bolt log level.                                           | `info`                             |
-| `ASTERIA_POLL_INTERVAL_SECONDS` | No       | How often the scheduler checks for due jobs.              | `60`                               |
-| `ASTERIA_STATUS_PORT`           | No       | Port for the optional status RSS server.                  | `8787`                             |
-| `ASTERIA_STATUS_FILE`           | No       | Where the status server reads/writes events.              | `./data/status-events.json`        |
-| `ASTERIA_STATUS_URL`            | No       | Public base URL used in the status RSS feed.              | `http://localhost`                 |
+### Required
+
+| Variable                    | Purpose                                                    |
+| --------------------------- | ---------------------------------------------------------- |
+| `SLACK_BOT_TOKEN`           | Bot token for Web API calls.                               |
+| `SLACK_APP_TOKEN`           | App-level token for Socket Mode.                           |
+| `PERSONAL_CHANNEL_OWNER_ID` | Slack user ID of the owner, the one person who runs Orbit. |
+| `PERSONAL_CHANNEL_ID`       | The personal channel Orbit manages.                        |
+
+### Bot
+
+| Variable                        | Purpose                                                          | Default                            |
+| ------------------------------- | ---------------------------------------------------------------- | ---------------------------------- |
+| `SLACK_SIGNING_SECRET`          | Not needed in Socket Mode. Read if set.                          | None                               |
+| `HACKCLUB_AI_KEY`               | Hack Club AI key. Without it the Daily Question is skipped.      | None                               |
+| `HACKCLUB_AI_MODEL`             | Model used for the Daily Question.                               | `qwen/qwen3-32b`                   |
+| `HACKCLUB_AI_BASE_URL`          | OpenAI-compatible base URL.                                      | `https://ai.hackclub.com/proxy/v1` |
+| `ASTERIA_DB_PATH`               | Path to the SQLite database file.                                | `./data/asteria.sqlite`            |
+| `ASTERIA_LOG_LEVEL`             | Bolt log level.                                                  | `info`                             |
+| `ASTERIA_POLL_INTERVAL_SECONDS` | How often the scheduler checks for due jobs.                     | `60`                               |
+
+### Dashboard
+
+| Variable                 | Purpose                                                                                   | Default                      |
+| ------------------------ | ----------------------------------------------------------------------------------------- | ---------------------------- |
+| `PUBLIC_URL`             | The dashboard's public address, such as `https://orbit.example.com`. Used for sign-in links, huddle links and Slack sign-in. `ASTERIA_PUBLIC_URL` is read as well. | None |
+| `ASTERIA_DASHBOARD_PORT` | Port the dashboard listens on.                                                            | `8787`                       |
+| `ASTERIA_DASHBOARD_HOST` | Address the dashboard binds to. Use `127.0.0.1` behind a reverse proxy on the same host.  | `0.0.0.0`                    |
+| `SLACK_CLIENT_ID`        | Slack app Client ID, for Sign in with Slack.                                              | None                         |
+| `SLACK_CLIENT_SECRET`    | Slack app Client Secret, for Sign in with Slack.                                          | None                         |
+| `ORBIT_SITE_URL`         | Where a visitor arriving on an old hostname is sent.                                      | `https://orbit.navaratne.uk` |
+| `ORBIT_LEGACY_HOSTS`     | Comma-separated old hostnames that show the "we have moved" page.                         | `asteria.navaratne.uk`       |
+| `ORBIT_FAKE_ADMINS`      | Comma-separated Slack user IDs who may look at the admin pages without changing anything. | None                         |
+| `OPENCODE_USAGE_TOKEN`   | Shared token for posting OpenCode spend to `/api/opencode/usage`.                         | None                         |
+| `ASTERIA_STATUS_FILE`    | Where up/down events for the status feed are kept.                                        | `./data/status-events.json`  |
+
+**Set `PUBLIC_URL` on any instance other people can reach.** Without it the dashboard works out its own address from the request, which is only safe behind a proxy you control. The two `ORBIT_` host settings only matter to an instance that has changed hostname, and can be left alone otherwise.
+
+Without `SLACK_CLIENT_ID` and `SLACK_CLIENT_SECRET` the only way into the dashboard is the link the bot sends when you DM it `dashboard`.
 
 ### Todoist ⇄ Slack List sync
 
-Orbit can two-way sync a Slack List with a Todoist project. Everything below is also
-configurable at runtime from the **Sync** tab in App Home, but these env vars provide the
-initial defaults on first boot.
+Everything here can also be set from the **Sync** tab in App Home. The variables only provide the defaults on first boot.
 
-| Variable                          | Required | Purpose                                                                  | Default                         |
-| --------------------------------- | -------- | ------------------------------------------------------------------------ | ------------------------------- |
-| `TODOIST_API_TOKEN`               | No       | Todoist REST API token (App Management, read/write scopes).              | None                            |
-| `TODOIST_SYNC_ENABLED`            | No       | Set `true` to enable the sync poller at startup.                         | `false`                         |
-| `SLACK_SYNC_LIST_ID`              | No       | ID of the Slack List to sync (from the list URL, e.g. `F0C37D72NNM`).    | None                            |
-| `TODOIST_PROJECT_NAME`            | No       | Todoist project where synced tasks are created.                          | `Public Slack To Do List`       |
-| `SLACK_NOTIFICATION_CHANNEL_ID`   | No       | Channel that receives "Task Completed" messages from Todoist.            | None                            |
-| `TODOIST_SYNC_POLL_INTERVAL_SECONDS` | No    | How often Orbit polls the Slack List for additions/changes.            | `300`                           |
-| `TODOIST_API_BASE_URL`            | No       | Todoist API root to use.                                                 | `https://api.todoist.com/api/v1` |
-| `ASTERIA_WEBHOOK_PORT`            | No       | Local port for the webhook server (`/webhooks/todoist`).                 | `8792`                          |
-| `TODOIST_WEBHOOK_SECRET`          | No       | HMAC secret used to verify Todoist webhook signatures.                   | None                            |
+| Variable                             | Purpose                                                               | Default                          |
+| ------------------------------------ | --------------------------------------------------------------------- | -------------------------------- |
+| `TODOIST_API_TOKEN`                  | Todoist API token with read and write access.                         | None                             |
+| `TODOIST_SYNC_ENABLED`               | Set `true` to turn the sync on at first boot.                         | `false`                          |
+| `SLACK_SYNC_LIST_ID`                 | ID of the Slack List to sync, from its URL.                           | None                             |
+| `TODOIST_PROJECT_NAME`               | Todoist project synced tasks are created in.                          | `Public Slack To Do List`        |
+| `SLACK_NOTIFICATION_CHANNEL_ID`      | Channel that receives "Task Completed" messages.                      | None                             |
+| `TODOIST_SYNC_POLL_INTERVAL_SECONDS` | How often the Slack List is read for changes.                         | `300`                            |
+| `TODOIST_API_BASE_URL`               | Todoist API root.                                                     | `https://api.todoist.com/api/v1` |
+| `TODOIST_WEBHOOK_SECRET`             | Secret used to verify Todoist webhook signatures.                     | None                             |
+| `ASTERIA_WEBHOOK_PORT`               | Port of the stand-alone webhook listener.                             | `8792`                           |
 
 How it works:
 
-- New items added to the Slack List are created as Todoist tasks (title, due date, and a
-  description noting who added them and when), under `TODOIST_PROJECT_NAME`.
-- Unchecking/checking the list item's checkbox completes or reopens the matching Todoist task.
-- When a Todoist task is marked complete, the Slack List checkbox is checked and a
-  `Task Completed: <task> (originally added by <user>)` message is posted to
-  `SLACK_NOTIFICATION_CHANNEL_ID`.
-- Sync runs on the poll interval above; for instant completion messages, create a Todoist
-  webhook that POSTs to `https://<your-public-url>/webhooks/todoist` and set the webhook's
-  HMAC secret (under the webhook settings, "Secret" field) to `TODOIST_WEBHOOK_SECRET`.
-  Orbit verifies the `X-Todoist-Hmac-SHA256` header on every request.
-
-These webhook JSON payloads are signed with HMAC-SHA256 using your secret; requests without
-a configured secret (or with an invalid signature) are rejected. The webhook server also
-serves a `/health` endpoint.
-
-## Running Locally
-
-```sh
-npm start
-```
-
-Orbit starts in Socket Mode and keeps running as a long-lived Node.js process.
+- New items in the Slack List become Todoist tasks, with the due date and a note of who added them.
+- Ticking or unticking the list item completes or reopens the Todoist task. Renaming it renames the task.
+- Completing the task in Todoist ticks the list item and posts `Task Completed: <task> (originally added by <user>)` in the notification channel.
+- The list is read on the poll interval. For instant completion, create a Todoist webhook pointing at `https://<your dashboard address>/webhooks/todoist` and give it the same secret as `TODOIST_WEBHOOK_SECRET`. Requests without a valid `X-Todoist-Hmac-SHA256` signature are refused. The same route is also served on `ASTERIA_WEBHOOK_PORT` if you would sooner expose that port.
+- Clearing a due date in the Slack List does not clear it in Todoist.
 
 ## Running On Hack Club Nest
 
-Orbit is designed for a Hack Club Nest server. Nest servers are reachable at `*.hackclub.app`-style URLs (such as `asteria.sammy.hackclub.app`) and auto-forward traffic from your subdomain to a port of your choosing.
+1. Copy the repository to your Nest server and run `npm ci`.
+2. Put the `.env` file somewhere the service user can read.
+3. Point a subdomain at `ASTERIA_DASHBOARD_PORT` and set `PUBLIC_URL` to that address.
+4. Start it with `npm start`, or install the systemd unit below.
 
-1. Copy the repository to your Nest server (for example `~/asteria` or `/opt/asteria`).
-2. Install Node.js 20 or newer.
-3. Create a dedicated user for the service (optional but recommended).
-4. Place the `.env` file somewhere safe and readable by that user.
-5. Install dependencies with `npm install`.
-6. Start the app with `npm start`, or install the systemd services below.
-
-The SQLite database persists on disk at the path in `ASTERIA_DB_PATH`, so restarts do not wipe settings, drafts, or history.
+The database is one SQLite file at `ASTERIA_DB_PATH`. The bot holds the whole thing in memory and writes it out as it changes, so **never open that file with a second process while the bot is running**: a second writer overwrites the live copy. Stop the service before running any maintenance script against it.
 
 ## systemd
 
-This repository includes example unit files:
+[deploy/asteria.service](deploy/asteria.service) runs the bot:
 
-- [deploy/asteria.service](deploy/asteria.service) — the bot itself.
-- [deploy/asteria-status.service](deploy/asteria-status.service) — the optional status RSS server.
+```sh
+sudo cp deploy/asteria.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now asteria
+journalctl -u asteria -f
+```
 
-Typical deployment steps:
+Edit `WorkingDirectory`, `EnvironmentFile`, `ExecStart`, `User` and `Group` to match your server first.
 
-1. Copy the units to `/etc/systemd/system/`:
+The unit records an `up` or `down` event each time the bot starts or stops, through [scripts/record-status.js](scripts/record-status.js). The dashboard serves those events at `/rss.xml` and reports health at `/health`, so an uptime monitor can watch the dashboard address directly.
 
-   ```sh
-   sudo cp deploy/asteria.service deploy/asteria-status.service /etc/systemd/system/
-   ```
+[deploy/asteria-status.service](deploy/asteria-status.service) is an older stand-alone server for the same feed. You do not need it, and its default port (`8787`) is the dashboard's default too. If you run both, set `ASTERIA_STATUS_PORT` to something else, or the bot will refuse to start because its port is taken.
 
-2. Edit both units so `WorkingDirectory`, `EnvironmentFile`, `ExecStart`, `User`, and `Group` match your server.
-3. Reload systemd and start both services:
+## App Home
 
-   ```sh
-   sudo systemctl daemon-reload
-   sudo systemctl enable --now asteria
-   sudo systemctl enable --now asteria-status
-   ```
+The owner sees two groups of tabs. Everyone else sees the leaderboard and their own huddle notifications. A channel manager also sees the channels they manage.
 
-4. Check the logs with `journalctl -u asteria -f`.
+**Orbit Channel Management** (owner): Daily Update, Daily Question, Welcomer, Home Assistant, Sync, Pass-through, Settings and Delete.
 
-The main unit records an `up`/`down` event every time the bot starts or stops via [scripts/record-status.js](scripts/record-status.js). Point your Nest subdomain at `ASTERIA_STATUS_PORT` (default `8787`) and set `ASTERIA_STATUS_URL` to your public subdomain URL, then subscribe to `/rss.xml` in your uptime monitor of choice.
-
-## App Home Setup
-
-Open Orbit's App Home as the owner. The default tab is Daily Update.
+**Orbit Huddles**: Channels, Huddles, Leaderboard, Notifications and Logs.
 
 ### Daily Update
 
-- Write the day's update in the main text field.
-- Optionally add a Song of the Day.
-- Optionally add an Event of the Day.
-- Optionally enable a thread starter reply and edit its text.
-- Press Send Daily Update to post to the configured personal channel.
-- The update is posted under your Slack display name and avatar using Slack's `chat.postMessage`/`chat:write.customize` behaviour.
-- A fresh AI question is generated each time you send, and is embedded in the update when the "Include in Daily Update" toggle is on. This happens even when the automatic Daily Question is disabled.
+- Press **Compose Daily Update** to write it, with full Slack formatting, a song and an event.
+- Press **Send Daily Update** to post it to the personal channel under your name and avatar.
+- With "Include in Daily Update" on, a fresh AI question is written for each send and embedded in the update. With it off, the AI is not asked.
 
 ### Daily Question
 
-- Enable or disable the generated Daily Question.
-- **Write the AI prompt** in the "AI prompt" field. This text is sent to the model exactly as written — there are no tags, placeholders, or injected topics. A sensible default is pre-filled; replace it with anything you like.
-- Choose whether the question should also appear inside the Daily Update.
-- Set the approximate send time in your timezone.
-- Press **Test Daily Question** to generate a question now. You will be asked whether you want to **preview the output** (nothing is posted) or **send it to the personal channel** (it is posted and recorded).
+- Write the prompt exactly as it should be sent to the model.
+- Set the send time, and whether the question also goes in the Daily Update.
+- **Test Daily Question** writes one now and either shows it to you or posts it.
 
 ### Welcomer
 
-- Enable or disable welcome messages.
-- Edit the welcome text.
-- Use `{user}` where the new member mention should appear.
-- Add an optional rules Canvas URL.
+- Edit the welcome text. `{user}` becomes a mention of the new member.
+- Add an optional rules Canvas link.
+- New members are added to the Daily Update user group and shown a button to opt out.
+
+### Pass-through
+
+- Pick a channel, write up to ten questions (end a line with `| required` to make it compulsory) and choose where requests are announced.
+- Orbit posts a button in that channel. Each request is announced with the answers, an anonymous vote and Approve / Deny buttons in its thread.
+- Only the owner's press of Approve or Deny counts. Approve invites the person. A denial starts a ten-day wait before they can ask again.
 
 ### Settings
 
-- Set the bot name used when Orbit posts its own messages.
-- Set the timezone using a valid IANA timezone such as `Europe/London` or `America/New_York`.
-- Configure the Daily Update reminder deadline.
-- Pick the personal channel.
-- Pick the Slack user group that the Daily Update should mention.
+- The bot's display name, the timezone (an IANA name such as `Europe/London`), the reminder deadline, the personal channel and the user group to ping.
 
-Only the Slack user ID in `PERSONAL_CHANNEL_OWNER_ID` can save these settings. Everyone else sees a restricted App Home view.
+## Direct messages
 
-## Usage
-
-1. Open Orbit's App Home.
-2. Write the Daily Update.
-3. Add an optional song and event.
-4. Press Send Daily Update.
-5. Orbit posts the message to your personal channel under your name and avatar and, if enabled, adds a thread reply. A fresh AI question is generated for every send and embedded when inclusion is enabled.
-6. If the automatic Daily Question is enabled, Orbit also posts it separately on its own schedule, using your AI prompt.
-7. If you have not posted by the reminder deadline, Orbit sends you a DM reminder (and retries if the send fails).
-8. If someone joins your personal channel, Orbit sends the configured welcome message.
-
-When Daily Question inclusion is enabled, a freshly generated question is embedded inside the Daily Update. The Daily Question is also still posted separately on its own schedule when the automatic Daily Question is enabled.
+- DM the bot `dashboard` (or `login`, `sign in`) for a one-time link that signs you into the dashboard. It lasts ten minutes and works once.
+- The owner, or a channel's manager, can DM the bot a link to one of the bot's own messages to delete it.
 
 ## Slack Permissions
 
-Orbit only requests the scopes it actually uses:
+- `chat:write`, `chat:write.customize`: posting, and posting the Daily Update as you.
+- `users:read`, `users.profile:read`: huddle presence events, names and avatars.
+- `channels:read`, `groups:read`: knowing which channels the bot is in.
+- `channels:history`, `groups:history`, `im:history`, `mpim:history`: seeing huddle threads, and DMs sent to the bot.
+- `channels:join`, `channels:manage`, `groups:write`: inviting an approved person into a pass-through channel.
+- `im:write`, `mpim:write`: opening DMs for reminders, notifications and sign-in links.
+- `usergroups:read`, `usergroups:write`: the Daily Update ping group and its opt-out.
+- `lists:read`, `lists:write`: the Slack List sync.
 
-- `chat:write` for posting Daily Updates, Daily Questions, reminders, and welcome messages.
-- `chat:write.customize` for posting the Daily Update with your name and avatar.
-- `users.profile:read` for reading your display name and avatar so the Daily Update can appear as you.
-- `channels:read` and `groups:read` for loading the personal channel picker in App Home.
-- `im:write` for opening a DM channel to you and sending reminder DMs.
-- `usergroups:read` for loading Slack user groups into the App Home selector.
-- `users:read` for the `user_huddle_changed` event that powers huddle presence tracking.
-- `channels:history`, `groups:history`, `im:history`, and `mpim:history` for reading a huddle's chat thread when a review is requested.
+Event subscriptions: `app_home_opened`, `member_joined_channel`, `user_huddle_changed`, and `message.channels`, `message.groups`, `message.im`, `message.mpim`.
 
-The manifest enables the `user_huddle_changed` and `message.*` event subscriptions; these only deliver once the app is reinstalled with the updated manifest.
+## How huddles are tracked
 
-If you change the manifest scopes, reinstall the Slack app in your workspace.
+- A huddle is picked up from its thread message in a channel the bot is in. Orbit only tracks, scores and posts in channels it is a member of.
+- Presence comes from `user_huddle_changed` and from the roster on the huddle thread, sampled while the huddle runs. Time is only counted for stretches Orbit actually saw.
+- When tracking starts, Orbit says so in the huddle thread, with a button to stop tracking that huddle. Once opted out, nothing more is recorded for it.
+- A huddle ends when Slack says it has, or when the roster has been empty for a while. One left open with nobody in it is closed automatically.
+- Each huddle has a shortlist of targets drawn from a fixed pool, with one live at a time. A new one unlocks every two hours.
+- Turning tracking off for a channel, or pausing it, stops recording there. Replies to mentions are a separate switch.
 
-## Huddle Stats
+## Development
 
-When a huddle starts, Orbit tracks attendance through Slack's workspace-wide `user_huddle_changed` event and enriches it with room metadata from `huddle_thread` messages. When the last participant leaves (or a stale huddle times out), the huddle's starter is DMed with an optional "huddle review" button. The review shows total duration, who attended for how long, and — if requested — the longest and shortest messages sent in the huddle's chat thread. The review is only fetched after you press the button; **message text is never stored**, only used once to compute the lengths shown in that review.
+```sh
+npm test          # node --test over tests/*.spec.js
+npm run lint      # Biome
+npm run typecheck # tsc --noEmit over the typed modules
+```
 
-Presence is tracked per (call, user); per-session gaps are approximated from first/last seen timestamps.
-
-- The huddle starter gets the review prompt, falling back to the owner, then to the first person who joined.
-- The App Home has a **Huddles** tab listing every huddle Orbit has seen (channel + local date), most recent first.
-- Messages only count towards the longest/shortest stats if they were sent by a known participant inside the huddle's time window.
-- A `user_huddle_changed` event requires `users:read`; reading a huddle's chat thread requires the `*:history` scopes and the `message.*` event subscriptions enabled in the app manifest. Reinstall the app from the updated `manifest.json` for these to take effect.
-- Huddles left open longer than 12 hours with no active members are finalized automatically.
-
-## Hack Club AI
-
-Orbit uses the OpenAI-compatible Hack Club AI endpoint at `https://ai.hackclub.com/proxy/v1` by default.
-
-- The API key comes from `HACKCLUB_AI_KEY`.
-- The model comes from `HACKCLUB_AI_MODEL`.
-- The Daily Question generator runs on its own schedule and whenever a Daily Update is sent. Its prompt is the one you write in the Daily Question tab.
-- Song of the Day, Event of the Day, and welcome text are always manually configured.
+Maintenance scripts live in [scripts/](scripts/). Stop the bot before running any of them against the live database.
 
 ## Troubleshooting
 
-- Socket Mode not connecting: confirm `SLACK_APP_TOKEN`, `SLACK_BOT_TOKEN`, and `SLACK_SIGNING_SECRET` are set, and make sure the app has Socket Mode enabled.
-- Bot not responding: confirm the bot was installed to the workspace and has the right scopes.
-- Bot cannot post: add the bot to your personal channel (Details → More → Add apps).
-- Daily Question not sending: check `daily_question_enabled`, the send time, the timezone, and the Hack Club AI key/model.
-- User group not pinging: verify the selected Slack user group still exists and reinstall the app if scopes changed.
-- Welcome message not firing: confirm the bot is in the personal channel and `welcomer_enabled` is on.
-- Huddle review prompt not arriving: confirm the app was reinstalled after adding `users:read`, the history scopes, and the `user_huddle_changed` / `message.*` event subscriptions — the bot only sees huddles once its own event subscriptions are live.
-- Owner sees the restricted view: verify `PERSONAL_CHANNEL_OWNER_ID` matches the Slack user who is opening App Home.
-- AI errors: verify `HACKCLUB_AI_KEY` and `HACKCLUB_AI_MODEL`, and check the server logs for the request failure.
-- Timezone issues: use a valid IANA timezone and save the setting again.
-- Permissions or scope errors: reinstall the app after changing the manifest.
-- Status feed is empty: confirm `asteria-status` is running, `ASTERIA_STATUS_URL` is your public URL, and your Nest subdomain points at `ASTERIA_STATUS_PORT`.
+- **Won't start, "Port 8787 is already in use"**: something else has the dashboard port. Set `ASTERIA_DASHBOARD_PORT`, or stop the other process.
+- **Socket Mode not connecting**: check `SLACK_APP_TOKEN` and `SLACK_BOT_TOKEN`, and that Socket Mode is enabled on the app.
+- **Bot cannot post**: add it to the channel.
+- **Huddles not being tracked**: the bot must be in the channel, the app must have been reinstalled since the event subscriptions were added, and tracking must be on for that channel in the Channels tab.
+- **Sign-in link says the dashboard is not set up**: set `PUBLIC_URL`.
+- **Sign in with Slack fails**: check `SLACK_CLIENT_ID` and `SLACK_CLIENT_SECRET`, and that `<PUBLIC_URL>/auth/slack/callback` is listed in the app's redirect URLs.
+- **Daily Question not sending**: check it is enabled, the send time, the timezone and `HACKCLUB_AI_KEY`.
+- **Owner sees the restricted view**: `PERSONAL_CHANNEL_OWNER_ID` must be the Slack user ID of the person opening App Home.
+- **Approve does nothing for a pass-through request**: the bot has to be in that channel itself to invite anyone into it.
 
 ## Files Of Interest
 
-- [manifest.json](manifest.json) — the Slack app manifest.
-- [.env.example](.env.example) — environment template.
-- [deploy/asteria.service](deploy/asteria.service) — example systemd unit for the bot.
-- [deploy/asteria-status.service](deploy/asteria-status.service) — example systemd unit for the status RSS server.
-- [scripts/record-status.js](scripts/record-status.js) — records up/down events for the status feed.
-- [app.js](app.js) — entry point.
+- [app.js](app.js): entry point, startup and shutdown order.
+- [src/orbit.js](src/orbit.js): wires everything together.
+- [src/huddles/](src/huddles/): tracking, scoring, targets and reviews.
+- [src/app-home/](src/app-home/): App Home views and handlers.
+- [src/dashboard/](src/dashboard/): the website.
+- [src/database/store.js](src/database/store.js): the SQLite store.
+- [manifest.json](manifest.json): the Slack app manifest.
+- [.env.example](.env.example): environment template.
+- [deploy/asteria.service](deploy/asteria.service): example systemd unit.

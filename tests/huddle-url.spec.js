@@ -71,7 +71,7 @@ describe('a huddle link the bot posts actually resolves', () => {
     harness = createDashboardServer({
       store,
       client: {},
-      botChannels: { list: async () => [CHANNEL], names: async () => ({}) },
+      botChannels: { list: async () => [CHANNEL], names: async () => ({}), team: async () => 'T0TESTTEAM' },
       logger: { warn() {}, info() {}, error() {} },
     });
     await harness.listen(0, '127.0.0.1');
@@ -87,7 +87,7 @@ describe('a huddle link the bot posts actually resolves', () => {
     oauth = createDashboardServer({
       store,
       client: {},
-      botChannels: { list: async () => [CHANNEL], names: async () => ({}) },
+      botChannels: { list: async () => [CHANNEL], names: async () => ({}), team: async () => 'T0TESTTEAM' },
       logger: {
         warn: (...args) => oauthWarnings.push(args.map(String).join(' ')),
         info() {},
@@ -206,7 +206,9 @@ async function oauthLogin(next, { setNext = true } = {}) {
  */
 async function withStubbedSlack(nonce, run) {
   const seen = [];
-  const claims = Buffer.from(JSON.stringify({ nonce, aud: 'test-client', sub: OWNER })).toString('base64url');
+  const claims = Buffer.from(
+    JSON.stringify({ nonce, aud: 'test-client', sub: OWNER, 'https://slack.com/team_id': 'T0TESTTEAM' }),
+  ).toString('base64url');
   const idToken = `header.${claims}.signature`;
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {

@@ -84,8 +84,14 @@ export function registerDmDeleteByLink({ app, store, client, logger, permissions
     }
   }
 
-  app.message((payload) => {
-    void handleDirectMessage(payload);
+  // Every message the bot can see passes through here. A throw that nobody
+  // catches is an unhandled rejection, so it is caught and logged.
+  app.message(async (payload) => {
+    try {
+      await handleDirectMessage(payload);
+    } catch (error) {
+      logger.error('Handle a DM delete request', error);
+    }
   });
 
   return { handleDirectMessage };

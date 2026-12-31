@@ -37,7 +37,9 @@ before(async () => {
   store = await createStore(path.join(dir, 'asteria.sqlite'));
   const now = Math.floor(Date.now() / 1000);
   store.updateSettings({ personal_channel_owner_id: OWNER });
-  store.upsertHuddleChannel({ channelId: CHANNEL, name: 'general' });
+  // Public, and recorded as such: a channel whose privacy nobody knows is
+  // treated as private, and its recap page is then only for its members.
+  store.upsertHuddleChannel({ channelId: CHANNEL, name: 'general', isPrivate: false });
   store.upsertHuddle({
     callId: 'Rrecap',
     channelId: CHANNEL,

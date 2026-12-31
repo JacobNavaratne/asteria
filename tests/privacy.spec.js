@@ -155,7 +155,7 @@ describe('the public dashboard and private channels', () => {
     });
   }
 
-  test('anonymous sees public channels in full and private ones by name only', async () => {
+  test('anonymous sees public channels in full and private ones not at all', async () => {
     const stats = await build(ANON);
 
     const publicCard = stats.channels.find((channel) => channel.id === PUBLIC);
@@ -164,14 +164,14 @@ describe('the public dashboard and private channels', () => {
     assert.equal(publicCard.stats.total, 1, 'and its huddle data is public');
     assert.equal(publicCard.managers.length, 1, 'including who manages it');
 
-    const privateCard = stats.channels.find((channel) => channel.id === PRIVATE);
-    assert.equal(privateCard.name, 'secret-plans', 'the name is public');
-    assert.equal(privateCard.locked, true, 'but the detail is not');
-    assert.equal(privateCard.stats, null, 'no huddle numbers');
-    assert.deepEqual(privateCard.managers, [], 'and no people');
-    assert.equal(privateCard.ownerCount, 0);
-    assert.equal(privateCard.flaron.members, null, 'not even a headcount');
-    assert.equal(privateCard.enabled, null, 'not even whether tracking is on');
+    // Slack does not show a private channel to somebody who is not in it,
+    // name included, so neither does the dashboard.
+    assert.equal(
+      stats.channels.find((channel) => channel.id === PRIVATE),
+      undefined,
+      'a private channel has no card',
+    );
+    assert(!JSON.stringify(stats.channels).includes('secret-plans'), 'and its name is nowhere in the list');
   });
 
   test('the leaderboard is public and named', async () => {
@@ -195,9 +195,12 @@ describe('the public dashboard and private channels', () => {
 
   test('a signed in non-member still cannot see it', async () => {
     const stats = await build(USER, { viewerId: 'U9', member: false });
-    const privateCard = stats.channels.find((channel) => channel.id === PRIVATE);
-    assert.equal(privateCard.locked, true);
-    assert.equal(privateCard.stats, null);
+    assert.equal(
+      stats.channels.find((channel) => channel.id === PRIVATE),
+      undefined,
+      'no card, so no name either',
+    );
+    assert(!JSON.stringify(stats.channels).includes('secret-plans'));
   });
 
   test('the owner sees every channel in full', async () => {

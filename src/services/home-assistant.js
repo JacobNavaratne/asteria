@@ -1,15 +1,12 @@
-export function createHomeAssistantService({ getSettings, logger }) {
-  function currentSettings() {
-    return (getSettings && getSettings()) || {};
-  }
+/**
+ * The step count is a nice-to-have line in the Daily Update. The send waits
+ * on this, so it gives up quickly and the update goes out without the line.
+ */
+const REQUEST_TIMEOUT_MS = 8000;
 
-  function isConfigured() {
-    const {
-      home_assistant_url: baseUrl,
-      home_assistant_token: token,
-      home_assistant_steps_entity: stepsEntity,
-    } = currentSettings();
-    return Boolean(baseUrl && token && stepsEntity);
+export function createHomeAssistantService({ getSettings }) {
+  function currentSettings() {
+    return getSettings?.() || {};
   }
 
   /**
@@ -34,6 +31,7 @@ export function createHomeAssistantService({ getSettings, logger }) {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
         },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
 
       if (!response.ok) {
@@ -69,7 +67,6 @@ export function createHomeAssistantService({ getSettings, logger }) {
   }
 
   return {
-    isConfigured,
     fetchSteps,
   };
 }

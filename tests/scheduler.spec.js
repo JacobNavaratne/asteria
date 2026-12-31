@@ -404,3 +404,44 @@ describe('scheduler', () => {
     assert(posted[1].text.includes('cleared their status'));
   });
 });
+
+describe('scheduler with no AI key', () => {
+  it('posts no Daily Question at all, not a stock one', async () => {
+    const now = DateTime.utc();
+    const store = {
+      getSettings: () => ({
+        timezone: 'UTC',
+        daily_question_enabled: true,
+        daily_question_send_time: '00:00',
+        daily_update_reminder_enabled: false,
+        personal_channel_owner_id: 'UOWNER',
+        personal_channel_id: 'C123',
+      }),
+      claimScheduledJob: mock.fn(() => true),
+      getScheduledJob: () => null,
+      hasDailyUpdateOnDate: () => true,
+      getRecentDailyQuestionTexts: () => [],
+      recordDailyQuestion: mock.fn(),
+      completeScheduledJob: mock.fn(),
+      failScheduledJob: mock.fn(),
+    };
+    const client = {
+      conversations: { open: mock.fn(async () => ({ channel: { id: 'D123' } })) },
+      chat: { postMessage: mock.fn(async () => ({ ts: '1.1' })) },
+    };
+    const scheduler = createScheduler({
+      store,
+      // What orbit.js passes when HACKCLUB_AI_KEY is not set.
+      aiService: null,
+      client,
+      logger: { error: mock.fn(), warn: mock.fn(), info: mock.fn() },
+      environment: { pollIntervalSeconds: 1 },
+    });
+
+    await scheduler.tick(now.toJSDate());
+
+    assert.equal(client.chat.postMessage.mock.callCount(), 0);
+    assert.equal(store.recordDailyQuestion.mock.callCount(), 0);
+    assert.equal(store.claimScheduledJob.mock.callCount(), 0, 'the day is not used up either');
+  });
+});

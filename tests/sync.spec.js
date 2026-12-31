@@ -7,7 +7,6 @@ import { afterEach, describe, it } from 'node:test';
 import { createStore } from '../src/database/store.js';
 import { createSlackListClient } from '../src/sync/slack-lists.js';
 import { createTodoistSync } from '../src/sync/todoist-sync.js';
-import { hashContent } from '../src/sync/util.js';
 import { createWebhookServer, verifySignature } from '../src/sync/webhook-server.js';
 
 let createdPaths = [];
@@ -191,6 +190,38 @@ describe('Slack list client', () => {
     assert.equal(client.extractDueDate(items[0], columnMap), '2026-10-01');
   });
 
+  it('reads every page of a long list, not only the first', async () => {
+    const pages = {
+      '': { items: [{ id: 'R1' }, { id: 'R2' }], response_metadata: { next_cursor: 'p2' } },
+      p2: { items: [{ id: 'R3' }], response_metadata: { next_cursor: 'p3' } },
+      p3: { items: [{ id: 'R4' }], response_metadata: { next_cursor: '' } },
+    };
+    const calls = [];
+    const client = createSlackListClient({
+      client: {
+        slackLists: {
+          items: {
+            async list(args) {
+              calls.push(args);
+              return { list: { schema: [] }, ...pages[args.cursor || ''] };
+            },
+          },
+        },
+      },
+    });
+
+    const { items } = await client.listItems('LIST');
+    assert.deepEqual(
+      items.map((item) => item.id),
+      ['R1', 'R2', 'R3', 'R4'],
+    );
+    assert.equal(calls.length, 3);
+
+    calls.length = 0;
+    await client.listItems('LIST', 1);
+    assert.equal(calls.length, 1, 'asking for the columns alone reads one page');
+  });
+
   it('extracts name, completion, due date, and added-by from list items', () => {
     const client = createSlackListClient({ client: {}, logger: undefined });
     const columnMap = makeColumnMap();
@@ -290,6 +321,7 @@ describe('Todoist sync service', () => {
       },
     };
 
+    makeSync.lastTodoistClient = todoistClient;
     const sync = createTodoistSync({
       store,
       client,
@@ -392,7 +424,7 @@ describe('Todoist sync service', () => {
       todoistTaskId: '999',
       addedBy: 'UOWNER',
       isCompleted: false,
-      nameHash: hashContent('Ship it|false|'),
+      nameHash: 'Ship it|false|',
     });
 
     const items = [makeListItem({ id: 'Rec1', name: 'Ship it', completed: false, createdBy: 'UOWNER' })];
@@ -414,6 +446,132 @@ describe('Todoist sync service', () => {
     assert.equal(completionMessages.length, 1);
     assert.match(completionMessages[0], /Ship it/);
     assert.match(completionMessages[0], /<@UOWNER>/);
+    store.close();
+  });
+
+  it('does not make a second copy of a task when marking it done fails', async () => {
+    const store = await makeStore();
+    const item = makeListItem({ id: 'Rec1', name: 'Already done', completed: true, createdBy: 'UOWNER' });
+    const { sync, recorder } = makeSync({ todoistLog: [item], slackLog: [], store });
+    const settings = { ...store.getSyncSettings(), todoist_api_token: 'token', slack_list_id: 'LIST' };
+
+    let failures = 1;
+    const realComplete = recorder.completeTaskCalls;
+    const client = makeSync.lastTodoistClient;
+    const originalComplete = client.completeTask;
+    client.completeTask = async (taskId) => {
+      if (failures > 0) {
+        failures -= 1;
+        throw new Error('Todoist API error 503');
+      }
+      return originalComplete(taskId);
+    };
+
+    await sync.syncOnce(settings);
+    await sync.syncOnce(settings);
+    await sync.syncOnce(settings);
+
+    assert.equal(recorder.addTaskCalls.length, 1, 'one task, however many rounds it took');
+    assert.deepEqual(realComplete, ['task-1']);
+    assert.equal(store.getSyncItemBySlackItemId('Rec1').is_completed, 1);
+    store.close();
+  });
+
+  it('carries on with the rest of the list when one item fails', async () => {
+    const store = await makeStore();
+    const items = [
+      makeListItem({ id: 'Rec1', name: 'Broken', completed: false, createdBy: 'UOWNER' }),
+      makeListItem({ id: 'Rec2', name: 'Fine', completed: false, createdBy: 'UOWNER' }),
+    ];
+    const { sync, recorder } = makeSync({ todoistLog: items, slackLog: [], store });
+    const client = makeSync.lastTodoistClient;
+    const originalAdd = client.addTask;
+    client.addTask = async (input) => {
+      if (input.content === 'Broken') {
+        throw new Error('Todoist API error 400');
+      }
+      return originalAdd(input);
+    };
+
+    await sync.syncOnce({ ...store.getSyncSettings(), todoist_api_token: 'token', slack_list_id: 'LIST' });
+
+    assert.deepEqual(
+      recorder.addTaskCalls.map((call) => call.content),
+      ['Fine'],
+    );
+    assert(store.getSyncItemBySlackItemId('Rec2'));
+    assert.equal(store.getSyncItemBySlackItemId('Rec1'), null);
+    store.close();
+  });
+
+  it('does not rewrite the task, or lose its place, after Todoist completes it', async () => {
+    const store = await makeStore();
+    const item = makeListItem({ id: 'Rec1', name: 'Ship | it', completed: false, createdBy: 'UOWNER' });
+    const slackLog = [];
+    const completionMessages = [];
+    const { sync, recorder } = makeSync({ todoistLog: [item], slackLog, store, completionMessages });
+    const settings = {
+      ...store.getSyncSettings(),
+      todoist_api_token: 'token',
+      slack_list_id: 'LIST',
+      notification_channel_id: 'C123',
+    };
+    await sync.syncOnce(settings);
+
+    await sync.handleTodoistEvent({ event_name: 'item:completed', event_data: { id: 'task-1' } }, settings);
+    assert.equal(store.getSyncItemByTodoistTaskId('task-1').name_hash, 'Ship | it|true|');
+    assert.equal(completionMessages.length, 1);
+
+    // The list now shows the box ticked, as the webhook left it.
+    item.fields.find((field) => field.column_id === 'col-done').checkbox = [true];
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await sync.syncOnce(settings);
+
+    assert.equal(recorder.updateTaskCalls.length, 0);
+    assert.equal(recorder.completeTaskCalls.length, 0);
+    assert.equal(recorder.reopenTaskCalls.length, 0);
+    store.close();
+  });
+
+  it('does not reopen a task that Todoist completed while the list was being read', async () => {
+    const store = await makeStore();
+    const item = makeListItem({ id: 'Rec1', name: 'Racy', completed: false, createdBy: 'UOWNER' });
+    const { sync, recorder, client } = makeSync({ todoistLog: [item], slackLog: [], store });
+    const settings = { ...store.getSyncSettings(), todoist_api_token: 'token', slack_list_id: 'LIST' };
+    await sync.syncOnce(settings);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+
+    // The poll reads the list, and before it gets to the item the webhook lands.
+    const originalList = client.slackLists.items.list;
+    client.slackLists.items.list = async (args) => {
+      const snapshot = await originalList(args);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      store.updateSyncItemCompletion('task-1', true);
+      return snapshot;
+    };
+    await sync.syncOnce(settings);
+
+    assert.equal(recorder.reopenTaskCalls.length, 0);
+    assert.equal(store.getSyncItemByTodoistTaskId('task-1').is_completed, 1);
+    store.close();
+  });
+
+  it('cannot be used to ping a channel through a task name', async () => {
+    const store = await makeStore();
+    store.upsertSyncItem({ slackItemId: 'Rec1', todoistTaskId: '999', addedBy: 'UOWNER', nameHash: 'x|false|' });
+    const completionMessages = [];
+    const items = [makeListItem({ id: 'Rec1', name: 'x', completed: false, createdBy: 'UOWNER' })];
+    const { sync } = makeSync({ todoistLog: items, slackLog: [], store, completionMessages });
+
+    await sync.handleTodoistEvent(
+      { event_name: 'item:completed', event_data: { id: '999', content: 'hi <!channel> <@U0123ABCD>' } },
+      { ...store.getSyncSettings(), slack_list_id: 'LIST', notification_channel_id: 'C123' },
+    );
+
+    assert.equal(completionMessages.length, 1);
+    assert(!completionMessages[0].includes('<!channel>'));
+    assert(!completionMessages[0].includes('<@U0123ABCD>'));
+    assert(completionMessages[0].includes('<@UOWNER>'), 'the real "added by" mention is kept');
     store.close();
   });
 
