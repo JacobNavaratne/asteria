@@ -178,6 +178,20 @@ describe('HuddleFM stats UI', () => {
     assert.match(html, /\/api\/huddlefm/);
   });
 
+  it('shows HuddleFM sessions in the admin huddle detail', async () => {
+    const res = await fetch(`${base}/admin/huddles/${CALL}`, { headers: { cookie: ownerCookie } });
+    assert.equal(res.status, 200);
+    const html = await res.text();
+    assert.match(html, /HuddleFM/);
+    assert.match(html, /2 sessions · 3 songs/);
+    assert.match(html, /Most songs added/);
+    assert.match(html, /Alice/);
+    assert.match(html, /paused timeout/);
+    assert.match(html, /idle timeout/);
+    assert.match(html, /Band A/);
+    assert.equal(html.includes('\u2014'), false, 'no em dashes');
+  });
+
   it('adds a personal HuddleFM slide to Wrapped for songs you added', async () => {
     const res = await fetch(`${base}/wrapped`, { headers: { cookie: memberCookie } });
     assert.equal(res.status, 200);

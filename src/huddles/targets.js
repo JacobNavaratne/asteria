@@ -27,6 +27,9 @@ export const TARGET_LABELS = {
   'most-reactions': 'Most reactions',
   'most-reacted-message': 'Most reacted message',
   'fastest-typer': 'Fastest typer',
+  'huddlefm-dj': 'HuddleFM DJ',
+  'huddlefm-variety': 'HuddleFM variety',
+  'huddlefm-host': 'HuddleFM host',
 };
 
 /**
@@ -166,6 +169,30 @@ export const TARGETS = [
     minValue: 0.0001,
   },
   {
+    id: 'huddlefm-dj',
+    label: 'HuddleFM DJ',
+    blurb: 'Add the most songs to HuddleFM.',
+    metric: 'fmSongsAdded',
+    direction: 'max',
+    minValue: 1,
+  },
+  {
+    id: 'huddlefm-variety',
+    label: 'HuddleFM variety',
+    blurb: 'Add songs by the most different artists to HuddleFM.',
+    metric: 'fmUniqueArtistsAdded',
+    direction: 'max',
+    minValue: 2,
+  },
+  {
+    id: 'huddlefm-host',
+    label: 'HuddleFM host',
+    blurb: 'Host the most HuddleFM sessions in this huddle.',
+    metric: 'fmSessionsHosted',
+    direction: 'max',
+    minValue: 1,
+  },
+  {
     id: 'huddle-hopper',
     label: 'Huddle hopper',
     blurb: 'Be in the most huddles today, this one included.',
@@ -281,7 +308,14 @@ export function liveTarget({
  * never the text; history comes from the store so "today" and "this week" mean
  * what they say.
  */
-export function buildTargetMetrics({ huddle, members = [], attendance = null, messageStats = null, context = {} }) {
+export function buildTargetMetrics({
+  huddle,
+  members = [],
+  attendance = null,
+  messageStats = null,
+  huddlefm = null,
+  context = {},
+}) {
   const metrics = new Map();
   const ensure = (userId) => {
     if (!metrics.has(userId)) {
@@ -306,6 +340,9 @@ export function buildTargetMetrics({ huddle, members = [], attendance = null, me
         huddles7d: 0,
         daysSinceLast: 0,
         firstEver: 0,
+        fmSongsAdded: 0,
+        fmUniqueArtistsAdded: 0,
+        fmSessionsHosted: 0,
       });
     }
     return metrics.get(userId);
@@ -368,6 +405,22 @@ export function buildTargetMetrics({ huddle, members = [], attendance = null, me
     if (huddleSeconds > 0 && entry.messages >= 3) {
       entry.messagesPerMinute = entry.messages / (huddleSeconds / 60);
     }
+  }
+
+  for (const row of huddlefm?.requesters ?? []) {
+    if (!row?.userId) {
+      continue;
+    }
+    const entry = ensure(row.userId);
+    entry.fmSongsAdded = Number(row.songs) || 0;
+    entry.fmUniqueArtistsAdded = Number(row.artists) || 0;
+  }
+  for (const host of huddlefm?.hosts ?? []) {
+    if (!host?.hostUserId) {
+      continue;
+    }
+    const entry = ensure(host.hostUserId);
+    entry.fmSessionsHosted = Math.max(entry.fmSessionsHosted || 0, Number(host.sessions) || 0);
   }
 
   for (const [userId, extra] of Object.entries(context ?? {})) {

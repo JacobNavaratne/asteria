@@ -2316,6 +2316,7 @@ export function createDashboardServer({
           intervalsByUser.set(row.user_id, (intervalsByUser.get(row.user_id) || 0) + 1);
         }
         const awardsByUser = new Map(awards.map((award) => [award.userId, award]));
+        const huddlefm = store.getHuddleFmForHuddle?.(requestedCallId) || null;
         const dashboardRows = store.listDashboardUsers();
         const dashboardById = new Map(dashboardRows.map((row) => [row.slack_user_id, row]));
         const userIds = new Set([
@@ -2325,6 +2326,11 @@ export function createDashboardServer({
           ...summaryByUser.keys(),
           ...triggerLog.map((row) => row.user_id).filter(Boolean),
           huddle.created_by || '',
+          ...(huddlefm?.requesters || []).map((row) => row.userId).filter(Boolean),
+          ...(huddlefm?.hosts || []).map((row) => row.hostUserId).filter(Boolean),
+          ...(huddlefm?.sessions || [])
+            .flatMap((session) => [session.hostUserId, session.topRequesterId])
+            .filter(Boolean),
         ]);
         const profiles = cachet && userIds.size ? await cachet.list([...userIds]).catch(() => ({})) : {};
         const profileName = (userId) => {
@@ -2342,6 +2348,33 @@ export function createDashboardServer({
           const profile = profiles[userId] || {};
           return profile.imageUrl || (userId && cachet ? cachet.avatarUrl(userId) : '');
         };
+        if (huddlefm) {
+          const fmName = (userId) => {
+            if (!userId) return '';
+            const profile = profiles[userId] || {};
+            const row = dashboardById.get(userId) || {};
+            return profile.displayName || profile.realName || row.display_name || userId;
+          };
+          huddlefm.requesters = (huddlefm.requesters || []).map((row) => ({
+            ...row,
+            name: fmName(row.userId),
+            username: profileUsername(row.userId),
+            avatarUrl: profileAvatar(row.userId),
+          }));
+          huddlefm.hosts = (huddlefm.hosts || []).map((host) => ({
+            ...host,
+            name: host.hostUserId ? fmName(host.hostUserId) : host.hostLabel || 'Unknown host',
+            avatarUrl: profileAvatar(host.hostUserId),
+          }));
+          huddlefm.sessions = (huddlefm.sessions || []).map((session) => ({
+            ...session,
+            hostName: session.hostUserId ? fmName(session.hostUserId) : session.hostLabel || 'unknown',
+            topRequesterName: session.topRequesterId ? fmName(session.topRequesterId) : '',
+            endedLabel: session.endedAt
+              ? DateTime.fromSeconds(session.endedAt, { zone: timezone }).toFormat('d LLL yyyy, HH:mm')
+              : '',
+          }));
+        }
         const people = [...userIds]
           .filter(Boolean)
           .map((userId) => {
@@ -2391,6 +2424,7 @@ export function createDashboardServer({
             people,
             attendance: attendanceRows,
             target: store.getHuddleTarget?.(requestedCallId) || null,
+            huddlefm,
             timezone,
           }),
         );

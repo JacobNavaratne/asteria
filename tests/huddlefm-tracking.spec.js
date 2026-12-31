@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it, mock } from 'node:test';
 import { createStore } from '../src/database/store.js';
+import { TARGETS } from '../src/huddles/targets.js';
 import { createHuddleTracker } from '../src/huddles/tracker.js';
 
 const createdDirs = [];
@@ -307,6 +308,126 @@ describe('HuddleFM tracking', () => {
     await store.close();
   });
 
+  it('mentions the drawn target in the starting message and can award a HuddleFM target', async () => {
+    const store = await createTestStore();
+    const now = Math.floor(Date.now() / 1000);
+    const others = TARGETS.map((target) => target.id).filter((id) => id !== 'huddlefm-dj');
+    store.setDisabledTargetIds(others);
+    store.upsertHuddleChannel({ channelId: 'Ctest', name: 'test', isPrivate: false, enabled: true });
+    const endedAt = now - 180;
+    const { handlers, tracker, client } = createHarness({
+      store,
+      replies: async () => ({
+        messages: [{ ts: '1798000000.000000', room: { id: 'RHFMTARGET', date_end: endedAt } }],
+      }),
+    });
+    const root = '1798000000.000000';
+    await handlers.message({
+      channel: 'Ctest',
+      message: {
+        subtype: 'huddle_thread',
+        channel: 'Ctest',
+        ts: root,
+        room: {
+          id: 'RHFMTARGET',
+          call_family: 'huddle',
+          created_by: 'UOWNER',
+          date_start: now - 300,
+          date_end: 0,
+          thread_root_ts: root,
+          channels: ['Ctest'],
+          participants: ['U0ALICE', 'U0BOB'],
+          participant_history: ['U0ALICE', 'U0BOB'],
+        },
+      },
+    });
+    const started = client.chat.postMessage.mock.calls
+      .map((call) => call.arguments[0].text || '')
+      .find((text) => text.includes('Huddle started'));
+    assert(started, 'the starting message went out');
+    assert(started.includes('HuddleFM DJ'), 'the drawn target label is in the starting message');
+    assert(started.includes('Add the most songs to HuddleFM.'), 'and its blurb');
+    assert(started.includes('15 bonus points'), 'and the points value');
+
+    tracker.stop();
+    await store.close();
+  });
+
+  it('awards a HuddleFM target to the person who added the most songs', async () => {
+    const store = await createTestStore();
+    const now = Math.floor(Date.now() / 1000);
+    const endedAt = now - 180;
+    const { tracker } = createHarness({
+      store,
+      replies: async () => ({
+        messages: [{ ts: '1798000100.000000', room: { id: 'RHFMAWARD', date_end: endedAt } }],
+      }),
+    });
+    // Let the tracker's startup reconciliation finish against the empty store
+    // before seeding the huddle, so the end is processed exactly once here.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    store.upsertHuddleChannel({ channelId: 'Ctest', name: 'test', isPrivate: false, enabled: true });
+    store.upsertHuddle({
+      callId: 'RHFMAWARD',
+      channelId: 'Ctest',
+      createdBy: 'UOWNER',
+      startedAt: now - 300,
+      endedAt: null,
+      threadRootTs: '1798000100.000000',
+      participantHistory: ['U0ALICE', 'U0BOB'],
+      lastSeenAt: endedAt,
+    });
+    store.saveHuddleTarget('RHFMAWARD', {
+      targetId: 'huddlefm-dj',
+      label: 'HuddleFM DJ',
+      blurb: 'Add the most songs to HuddleFM.',
+      winners: [],
+    });
+    store.openHuddleAttendance('RHFMAWARD', 'U0ALICE', now - 300);
+    store.closeHuddleAttendance('RHFMAWARD', 'U0ALICE', endedAt);
+    store.openHuddleAttendance('RHFMAWARD', 'U0BOB', now - 300);
+    store.closeHuddleAttendance('RHFMAWARD', 'U0BOB', endedAt);
+    store.upsertHuddleMember({
+      callId: 'RHFMAWARD',
+      userId: 'U0ALICE',
+      firstSeenAt: now - 300,
+      lastSeenAt: endedAt,
+      isIn: false,
+    });
+    store.upsertHuddleMember({
+      callId: 'RHFMAWARD',
+      userId: 'U0BOB',
+      firstSeenAt: now - 300,
+      lastSeenAt: endedAt,
+      isIn: false,
+    });
+    store.saveHuddleFmSession({
+      huddleId: 'RHFMAWARD',
+      channelId: 'Ctest',
+      sessionId: 'RHFMAWARD:1',
+      endedAt: now - 240,
+      listeningSeconds: 120,
+      songsPlayed: 3,
+      requestedSongs: 3,
+      autoplaySongs: 0,
+      uniqueArtists: 2,
+      songs: [
+        { position: 1, title: 'One', artist: 'Band A', requesterId: 'U0ALICE', autoplay: 0 },
+        { position: 2, title: 'Two', artist: 'Band B', requesterId: 'U0ALICE', autoplay: 0 },
+        { position: 3, title: 'Three', artist: 'Band A', requesterId: 'U0BOB', autoplay: 0 },
+      ],
+    });
+    await tracker.reconcileEndedHuddles();
+    const target = store.getHuddleTarget('RHFMAWARD');
+    assert.equal(target.targetId, 'huddlefm-dj');
+    assert.deepEqual(target.winners, ['U0ALICE']);
+    const award = store.listHuddleAwards('RHFMAWARD').find((row) => row.userId === 'U0ALICE');
+    assert(award);
+    assert(award.reasons.some((reason) => reason.kind === 'target' && reason.label === 'HuddleFM DJ'));
+    tracker.stop();
+    await store.close();
+  });
+
   it('tracks which history huddles have already had a HuddleFM check', async () => {
     const store = await createTestStore();
     const now = Math.floor(Date.now() / 1000);
@@ -318,11 +439,24 @@ describe('HuddleFM tracking', () => {
       threadRootTs: '1.1',
       status: 'ended',
     });
+    store.upsertHuddle({
+      callId: 'Rlive',
+      channelId: 'Ctest',
+      startedAt: now - 300,
+      endedAt: null,
+      threadRootTs: '2.2',
+      status: 'active',
+    });
     assert.deepEqual(
-      store.listHuddlesMissingHuddleFm().map((row) => row.call_id),
-      ['Rold'],
+      store
+        .listHuddlesMissingHuddleFm()
+        .map((row) => row.call_id)
+        .sort(),
+      ['Rlive', 'Rold'],
+      'active huddles are checked too so recaps missed during a deploy are not lost',
     );
     store.markHuddleFmSynced('Rold', 0);
+    store.markHuddleFmSynced('Rlive', 0);
     assert.deepEqual(store.listHuddlesMissingHuddleFm(), []);
     await store.close();
   });

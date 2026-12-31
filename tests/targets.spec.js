@@ -125,6 +125,43 @@ describe('Huddle targets', () => {
     assert.equal(metrics.get('U3').staySeconds, 300, 'roster span fills in when no intervals exist');
   });
 
+  it('builds HuddleFM target metrics and includes the new targets in the pool', () => {
+    const ids = TARGETS.map((target) => target.id);
+    assert(ids.includes('huddlefm-dj'));
+    assert(ids.includes('huddlefm-variety'));
+    assert(ids.includes('huddlefm-host'));
+
+    const metrics = buildTargetMetrics({
+      huddle: { started_at: 1000, ended_at: 1600 },
+      attendance: {
+        participants: [
+          { userId: 'U1', seconds: 600, intervals: [{ from: 1000, to: 1600 }] },
+          { userId: 'U2', seconds: 500, intervals: [{ from: 1100, to: 1600 }] },
+        ],
+      },
+      huddlefm: {
+        requesters: [
+          { userId: 'U1', songs: 3, artists: 2 },
+          { userId: 'U2', songs: 1, artists: 1 },
+        ],
+        hosts: [{ hostUserId: 'U2', sessions: 2 }],
+      },
+    });
+    assert.equal(metrics.get('U1').fmSongsAdded, 3);
+    assert.equal(metrics.get('U1').fmUniqueArtistsAdded, 2);
+    assert.equal(metrics.get('U2').fmSessionsHosted, 2);
+    assert.deepEqual(evaluateTarget({ metric: 'fmSongsAdded', direction: 'max', minValue: 1 }, metrics).winners, [
+      'U1',
+    ]);
+    assert.deepEqual(
+      evaluateTarget({ metric: 'fmUniqueArtistsAdded', direction: 'max', minValue: 2 }, metrics).winners,
+      ['U1'],
+    );
+    assert.deepEqual(evaluateTarget({ metric: 'fmSessionsHosted', direction: 'max', minValue: 1 }, metrics).winners, [
+      'U2',
+    ]);
+  });
+
   it('resolves the live target first and falls back to one somebody hit', () => {
     const shortlist = [
       { id: 'a', label: 'A', metric: 'messages', direction: 'max', minValue: 1 },
