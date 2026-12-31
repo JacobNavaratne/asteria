@@ -2777,13 +2777,15 @@ export async function createStore(databasePath, options = {}) {
         database,
         `
         SELECT h.* FROM huddles h
-        WHERE h.status = 'ended'
+        WHERE h.status IN ('active', 'ended')
           AND h.channel_id <> ''
           AND h.thread_root_ts <> ''
-          AND h.ended_at IS NOT NULL
-          AND h.ended_at < $cutoff
+          AND (
+            h.status = 'active'
+            OR (h.ended_at IS NOT NULL AND h.ended_at < $cutoff)
+          )
           AND NOT EXISTS (SELECT 1 FROM huddlefm_synced s WHERE s.huddle_id = h.call_id)
-        ORDER BY h.ended_at DESC
+        ORDER BY COALESCE(h.ended_at, h.started_at) DESC
         LIMIT $limit
       `,
         {

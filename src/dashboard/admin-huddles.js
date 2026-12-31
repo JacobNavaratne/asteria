@@ -55,6 +55,17 @@ const ADMIN_STYLES = `
 .section-title{font-size:16px;font-weight:600;margin:20px 0 8px;display:flex;align-items:center;gap:10px}
 .section-title .count{font-family:var(--font-mono);font-size:12px;font-weight:450;color:var(--text-muted)}
 .empty-box{border-radius:12px;background:var(--bg-surface);box-shadow:var(--shadow-card);padding:24px 16px;text-align:center;color:var(--text-muted);font-size:13px}
+.hfm-admin-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 12px}
+.hfm-admin-grid .panel{padding:14px 16px}
+.hfm-admin-grid h3{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);margin:0 0 8px;font-weight:600}
+.hfm-admin-list{list-style:none;margin:0;padding:0;display:grid;gap:7px;font-size:12.5px}
+.hfm-admin-list li{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.hfm-admin-list .hfm-admin-person{display:flex;align-items:center;gap:8px;min-width:0}
+.hfm-admin-list .hfm-admin-person .ev-av{width:24px;height:24px;font-size:10.5px}
+.hfm-admin-list .hfm-admin-person span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hfm-admin-list .hfm-admin-val{font-family:var(--font-mono);font-size:11.5px;color:var(--text-muted);white-space:nowrap}
+.hfm-admin-list .hfm-admin-empty{color:var(--text-muted)}
+@media (max-width:700px){.hfm-admin-grid{grid-template-columns:1fr}}
 
 .ev{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:12px 2px;border-bottom:1px solid var(--border-default)}
 .ev-main{display:flex;align-items:flex-start;gap:10px;min-width:0}
@@ -679,6 +690,94 @@ export function buildHuddleVisualTimeline({ huddle, attendance = [], timeline = 
   return { isLive, start, end, duration, trackMin, gridPct, ticks, rows };
 }
 
+function formatFmDuration(seconds) {
+  const total = Math.max(0, Math.round(Number(seconds) || 0));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  if (hours) return `${hours}h ${minutes}m ${secs}s`;
+  if (minutes) return `${minutes}m ${secs}s`;
+  return `${secs}s`;
+}
+
+function renderAdminHuddleFmSection(huddlefm) {
+  if (!huddlefm) {
+    return '';
+  }
+  const totals = huddlefm.totals || {};
+  const sessions = Array.isArray(huddlefm.sessions) ? huddlefm.sessions : [];
+  const sessionCount = Number(totals.sessionCount) || sessions.length || 0;
+  if (!sessionCount) {
+    return `<h2 class="section-title">HuddleFM <span class="count">0 sessions</span></h2>
+<div class="empty-box">No HuddleFM session recaps recorded for this huddle yet.</div>`;
+  }
+  const listHtml = (rows, render) =>
+    rows.length
+      ? `<ul class="hfm-admin-list">${rows.map(render).join('\n')}</ul>`
+      : '<p class="hfm-admin-empty">No data recorded.</p>';
+  const requesterRows = (huddlefm.requesters || []).slice(0, 10).map((row) => {
+    const avatar = row.avatarUrl
+      ? `<img class="ev-av" src="${escapeHtml(row.avatarUrl)}" alt="" onerror="this.style.display='none'">`
+      : `<span class="ev-av ev-initial">${escapeHtml((row.name || row.userId || '?').slice(0, 1).toUpperCase())}</span>`;
+    return `<li><span class="hfm-admin-person">${avatar}<span>${escapeHtml(row.name || row.userId)}</span></span><span class="hfm-admin-val">${Number(row.songs) || 0} songs</span></li>`;
+  });
+  const artistRows = (huddlefm.topArtists || [])
+    .slice(0, 10)
+    .map(
+      (row) =>
+        `<li><span class="hfm-admin-person"><span>${escapeHtml(row.artist)}</span></span><span class="hfm-admin-val">${Number(row.songs) || 0} plays</span></li>`,
+    );
+  const songRows = (huddlefm.topSongs || [])
+    .slice(0, 10)
+    .map(
+      (row) =>
+        `<li><span class="hfm-admin-person"><span>${escapeHtml(row.title || 'Unknown song')}${row.artist ? ` · ${escapeHtml(row.artist)}` : ''}</span></span><span class="hfm-admin-val">${Number(row.plays) || 0} plays</span></li>`,
+    );
+  const hostRows = (huddlefm.hosts || []).slice(0, 10).map((row) => {
+    const avatar = row.avatarUrl
+      ? `<img class="ev-av" src="${escapeHtml(row.avatarUrl)}" alt="" onerror="this.style.display='none'">`
+      : `<span class="ev-av ev-initial">${escapeHtml((row.name || row.hostLabel || '?').slice(0, 1).toUpperCase())}</span>`;
+    return `<li><span class="hfm-admin-person">${avatar}<span>${escapeHtml(row.name || row.hostLabel || 'Unknown host')}</span></span><span class="hfm-admin-val">${Number(row.sessions) || 0} sessions</span></li>`;
+  });
+  const sessionRows = sessions
+    .map((session, index) => {
+      const longest = session.longestSongTitle
+        ? `${session.longestSongTitle}${session.longestSongSeconds ? ` · ${formatFmDuration(session.longestSongSeconds)}` : ''}`
+        : '';
+      return `<tr>
+  <td class="num">${index + 1}</td>
+  <td>${escapeHtml(session.endedLabel || '')}</td>
+  <td>${escapeHtml(session.reason || 'session ended')}</td>
+  <td>${escapeHtml(session.hostName || session.hostLabel || 'unknown')}</td>
+  <td class="num">${Number(session.songsPlayed) || 0}</td>
+  <td class="num">${Number(session.requestedSongs) || 0}</td>
+  <td class="num">${Number(session.autoplaySongs) || 0}</td>
+  <td class="num">${escapeHtml(formatFmDuration(session.listeningSeconds))}</td>
+  <td>${escapeHtml(session.topRequesterName || '')}</td>
+  <td>${escapeHtml(session.topArtist || '')}</td>
+  <td>${escapeHtml(longest)}</td>
+</tr>`;
+    })
+    .join('\n');
+  return `<h2 class="section-title">HuddleFM <span class="count">${sessionCount} session${sessionCount === 1 ? '' : 's'} · ${Number(totals.songsPlayed) || 0} songs</span></h2>
+<div class="fact-grid">
+  <div class="cell"><div class="k">Listening time</div><div class="v">${escapeHtml(formatFmDuration(totals.listeningSeconds))}</div></div>
+  <div class="cell"><div class="k">Songs played</div><div class="v">${Number(totals.songsPlayed) || 0}</div></div>
+  <div class="cell"><div class="k">Songs added</div><div class="v">${Number(totals.requestedSongs) || 0}</div></div>
+  <div class="cell"><div class="k">Unique artists</div><div class="v">${Number(totals.uniqueArtists) || 0}</div></div>
+</div>
+<div class="hfm-admin-grid">
+  <div class="panel"><h3>Most songs added</h3>${listHtml(requesterRows, (row) => row)}</div>
+  <div class="panel"><h3>Top artists</h3>${listHtml(artistRows, (row) => row)}</div>
+  <div class="panel"><h3>Most played songs</h3>${listHtml(songRows, (row) => row)}</div>
+  <div class="panel"><h3>Session hosts</h3>${listHtml(hostRows, (row) => row)}</div>
+</div>
+<div class="panel flush"><div class="table-wrap"><table class="people-table">
+  <thead><tr><th class="num">#</th><th>Ended</th><th>Reason</th><th>Host</th><th class="num">Songs</th><th class="num">Added</th><th class="num">Autoplay</th><th class="num">Listening</th><th>Top requester</th><th>Top artist</th><th>Longest song</th></tr></thead>
+  <tbody>${sessionRows}</tbody>
+</table></div></div>`;
+}
+
 export function renderAdminHuddleDetail({
   huddle,
   channelName = '',
@@ -686,6 +785,7 @@ export function renderAdminHuddleDetail({
   people = [],
   attendance = [],
   target = null,
+  huddlefm = null,
   timezone = 'UTC',
 }) {
   const callId = huddle.call_id;
@@ -761,7 +861,11 @@ export function renderAdminHuddleDetail({
     );
   }
   if (target?.label) {
-    const winners = Array.isArray(target.winners) && target.winners.length ? target.winners.join(', ') : 'nobody';
+    const nameById = new Map(people.map((person) => [person.userId, person.name || person.userId]));
+    const winners =
+      Array.isArray(target.winners) && target.winners.length
+        ? target.winners.map((id) => nameById.get(id) || id).join(', ')
+        : 'nobody';
     notes.push(
       `<p class="note"><b>Target:</b> ${escapeHtml(target.label)}${target.blurb ? ` · ${escapeHtml(target.blurb)}` : ''} · winners: ${escapeHtml(winners)}</p>`,
     );
@@ -857,6 +961,7 @@ ${notes.join('')}
   <div class="cell"><div class="k">Points awarded</div><div class="v">${people.reduce((sum, person) => sum + (Number(person.points) || 0), 0)}</div></div>
   <div class="cell"><div class="k">Logged events</div><div class="v">${timeline.length}${errorCount ? ` <span class="tag bad">${errorCount} error${errorCount === 1 ? '' : 's'}</span>` : ''}</div></div>
 </div>
+${renderAdminHuddleFmSection(huddlefm)}
 <h2 class="section-title">Timeline <span class="count">${visual.rows.length} ${visual.rows.length === 1 ? 'person' : 'people'} · ${escapeHtml(formatHuddleLength(visual.duration))}</span></h2>
 ${visualCard}
 <h2 class="section-title">Event log <span class="count">${timeline.length} events</span></h2>

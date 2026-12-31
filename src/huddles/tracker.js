@@ -261,12 +261,20 @@ export function createHuddleTracker({
     return { text };
   }
 
-  function buildHuddleStartedNotice(callId) {
-    const url = huddleUrl(callId);
+  function buildHuddleStartedNotice(huddle) {
+    const url = huddleUrl(huddle?.call_id);
     if (!url) {
       return null;
     }
-    return { text: `:headphones: Huddle started. Live stats and the page will be here: ${url}` };
+    const target = huddle?.call_id ? store.getHuddleTarget?.(huddle.call_id) : null;
+    const label = String(target?.label || '').trim();
+    const blurb = String(target?.blurb || '').trim();
+    const targetLine = label
+      ? `\n:dart: *Target:* ${label}${blurb ? ` · ${blurb}` : ''} · ${TARGET_POINTS} bonus points`
+      : '';
+    return {
+      text: `:headphones: Huddle started. Live stats and the page will be here: ${url}${targetLine}`,
+    };
   }
 
   function buildOptOutPrompt(callId) {
@@ -424,7 +432,7 @@ export function createHuddleTracker({
   }
 
   async function announceHuddleStart(huddle) {
-    return postToHuddleThread(huddle, buildHuddleStartedNotice(huddle.call_id));
+    return postToHuddleThread(huddle, buildHuddleStartedNotice(huddle));
   }
 
   /**
@@ -772,14 +780,15 @@ export function createHuddleTracker({
       });
       return;
     }
-    const awards = await awardHuddlePoints(huddle);
     // HuddleFM can leave several times during one huddle. Whatever was missed
-    // live is still sitting in the thread, so read all recaps at the close.
+    // live is still sitting in the thread, so read all recaps before targets
+    // are resolved: some targets are decided by who added the most songs.
     try {
       await syncHuddleFmForHuddle(huddle);
     } catch (error) {
       logger.error(`Failed to sync HuddleFM recaps for ${callId}`, error);
     }
+    const awards = await awardHuddlePoints(huddle);
     const members = store.listHuddleMembers(callId);
     const duration = huddle.started_at && endedAt ? Math.max(0, endedAt - huddle.started_at) : 0;
 
@@ -881,7 +890,8 @@ export function createHuddleTracker({
       startedAt: huddle.started_at,
       userIds: members.map((member) => member.user_id),
     });
-    const metrics = buildTargetMetrics({ huddle, members, attendance, messageStats, context });
+    const huddlefm = store.getHuddleFmForHuddle?.(huddle.call_id) || null;
+    const metrics = buildTargetMetrics({ huddle, members, attendance, messageStats, huddlefm, context });
     for (const userId of [...metrics.keys()]) {
       if (!inHuddle.has(userId)) {
         metrics.delete(userId);
