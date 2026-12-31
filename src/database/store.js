@@ -8,12 +8,18 @@ import { isSlackUserId } from '../permissions.js';
 import { DEFAULT_QUESTION_PROMPT } from '../services/ai.js';
 import { neutralizeMentions } from '../utils/messages.js';
 import { isValidTimeZone, normalizeTimeValue } from '../utils/time.js';
+import {
+  closeRemoteDatabase,
+  loadRemoteSnapshot,
+  remoteDatabaseConfigured,
+  saveRemoteSnapshot,
+} from './remote-store.js';
 
 const DEFAULT_SETTINGS = {
   personal_channel_owner_id: '',
   personal_channel_id: '',
   timezone: 'UTC',
-  bot_display_name: "Jacob's Orbit",
+  bot_display_name: 'Asteria',
   daily_question_enabled: 1,
   daily_question_prompt: DEFAULT_QUESTION_PROMPT,
   daily_question_include_in_daily_update: 0,
@@ -81,6 +87,24 @@ function parseBoolean(value) {
   return value === 1 || value === '1' || value === true;
 }
 
+function parseStringList(value) {
+  try {
+    const parsed = JSON.parse(value || '[]');
+    return Array.isArray(parsed) ? parsed.filter((entry) => typeof entry === 'string' && entry) : [];
+  } catch {
+    return [];
+  }
+}
+
+function parseJsonList(value) {
+  try {
+    const parsed = JSON.parse(value || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 function sanitizeSettingsPatch(patch, stored = {}) {
   const sanitizedPatch = { ...patch };
 
@@ -98,7 +122,7 @@ function sanitizeSettingsPatch(patch, stored = {}) {
   }
 
   if ('bot_display_name' in sanitizedPatch) {
-    sanitizedPatch.bot_display_name = String(sanitizedPatch.bot_display_name ?? '').trim() || "Jacob's Orbit";
+    sanitizedPatch.bot_display_name = String(sanitizedPatch.bot_display_name ?? '').trim() || 'Asteria';
   }
 
   if (sanitizedPatch.daily_question_send_time) {
@@ -293,7 +317,27 @@ export async function createStore(databasePath, options = {}) {
     locateFile: (fileName) => path.join(sqlJsDistDir, fileName),
   });
 
-  const databaseBytes = fs.existsSync(databasePath) ? fs.readFileSync(databasePath) : null;
+  let databaseBytes = null;
+  if (remoteDatabaseConfigured()) {
+    // On Orchard the durable copy lives in managed Postgres. The local file is
+    // only a cache; the Postgres snapshot always wins on boot. If the remote
+    // copy cannot be read we must not silently start empty and overwrite it.
+    let snapshot = null;
+    try {
+      snapshot = await loadRemoteSnapshot('sqlite');
+    } catch (error) {
+      throw new Error(`Could not load the Asteria database snapshot from Postgres: ${error?.message || error}`);
+    }
+    if (snapshot) {
+      databaseBytes = snapshot;
+    } else if (fs.existsSync(databasePath)) {
+      databaseBytes = fs.readFileSync(databasePath);
+    } else {
+      throw new Error('Orchard Postgres has no Asteria database snapshot yet; upload one before starting the bot');
+    }
+  } else if (fs.existsSync(databasePath)) {
+    databaseBytes = fs.readFileSync(databasePath);
+  }
   if (databaseBytes && databaseBytes.length === 0) {
     // An empty file is not a new database, it is one that lost its contents.
     // sql.js would open it as a blank database without a word, so say so.
@@ -307,9 +351,20 @@ export async function createStore(databasePath, options = {}) {
       personal_channel_owner_id TEXT NOT NULL DEFAULT '',
       personal_channel_id TEXT NOT NULL DEFAULT '',
       timezone TEXT NOT NULL DEFAULT 'UTC',
-      bot_display_name TEXT NOT NULL DEFAULT 'Jacob''s Orbit',
+      bot_display_name TEXT NOT NULL DEFAULT 'Asteria',
       -- People who can look at the admin surfaces but cannot change anything.
       fake_admin_ids TEXT NOT NULL DEFAULT '[]',
+      -- Target ids the super admin has switched off. Empty means every target
+      -- in the pool is eligible when a huddle draws one.
+      disabled_targets TEXT NOT NULL DEFAULT '[]',
+      -- JSON map of feature switches: wrapped, feedback, publicProfiles,
+      -- joinPrompt, publicLeaderboard.
+      feature_flags TEXT NOT NULL DEFAULT '{}',
+      -- Mention AI settings.
+      ai_enabled INTEGER NOT NULL DEFAULT 1,
+      ai_model TEXT NOT NULL DEFAULT 'qwen/qwen4-35b-a3b',
+      ai_access_mode TEXT NOT NULL DEFAULT 'all',
+      ai_allowed_users TEXT NOT NULL DEFAULT '[]',
       daily_question_enabled INTEGER NOT NULL DEFAULT 1,
       daily_question_prompt TEXT NOT NULL DEFAULT '',
       daily_question_include_in_daily_update INTEGER NOT NULL DEFAULT 0,
@@ -549,17 +604,64 @@ export async function createStore(databasePath, options = {}) {
       slack_user_id TEXT PRIMARY KEY,
       display_name TEXT NOT NULL DEFAULT '',
       leaderboard_opt_in INTEGER NOT NULL DEFAULT 1,
+      theme TEXT NOT NULL DEFAULT 'gruvbox',
+      join_prompt_done INTEGER NOT NULL DEFAULT 0,
+      hackclub_id TEXT NOT NULL DEFAULT '',
+      email TEXT NOT NULL DEFAULT '',
+      slack_username TEXT NOT NULL DEFAULT '',
+      username TEXT NOT NULL DEFAULT '',
+      profile_public INTEGER NOT NULL DEFAULT 0,
+      banned INTEGER NOT NULL DEFAULT 0,
+      is_bot INTEGER NOT NULL DEFAULT 0,
+      permissions TEXT NOT NULL DEFAULT '[]',
       last_login_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
-    -- One row per person per answer, not per version: the version column says
-    -- which wording they answered, so bumping it makes the question come back
-    -- without losing what they said last time.
-    CREATE TABLE IF NOT EXISTS user_agreements (
-      user_id TEXT PRIMARY KEY,
-      version TEXT NOT NULL DEFAULT '',
-      agreed INTEGER NOT NULL DEFAULT 0,
+    CREATE TABLE IF NOT EXISTS magic_links (
+      token TEXT PRIMARY KEY,
+      slack_user_id TEXT NOT NULL,
+      purpose TEXT NOT NULL DEFAULT 'dashboard',
+      expires_at INTEGER NOT NULL DEFAULT 0,
+      used_at INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS feedback (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id TEXT NOT NULL DEFAULT '',
+      body TEXT NOT NULL DEFAULT '',
+      page TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'open',
+      admin_reply TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS manual_points (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id TEXT NOT NULL,
+      points INTEGER NOT NULL DEFAULT 0,
+      reason TEXT NOT NULL DEFAULT '',
+      huddle_id TEXT NOT NULL DEFAULT '',
+      channel_id TEXT NOT NULL DEFAULT '',
+      awarded_by TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_manual_points_user ON manual_points(user_id);
+
+    -- Configurable bot triggers. Each row owns a set of trigger words, where
+    -- they are allowed to fire, and the list of responses to choose from.
+    CREATE TABLE IF NOT EXISTS bot_triggers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL DEFAULT '',
+      trigger_words TEXT NOT NULL DEFAULT '[]',
+      scope TEXT NOT NULL DEFAULT 'anywhere',
+      match_mode TEXT NOT NULL DEFAULT 'contains',
+      response_choices TEXT NOT NULL DEFAULT '[]',
+      enabled INTEGER NOT NULL DEFAULT 1,
+      uses INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
@@ -579,6 +681,9 @@ export async function createStore(databasePath, options = {}) {
       -- When on, the bot posts only the one line summary and leaves the detail
       -- on the huddle's own page.
       condensed_review INTEGER NOT NULL DEFAULT 0,
+      -- The super admin can switch the bot off entirely for a channel. While
+      -- banned it does not track huddles, reply or run triggers there.
+      bot_banned INTEGER NOT NULL DEFAULT 0,
       -- 1 once the manager list has been set by anyone, a person or the one
       -- automatic seed. After that the seed never runs again, so removing the
       -- last manager stays removed.
@@ -593,19 +698,6 @@ export async function createStore(databasePath, options = {}) {
     -- breakdown on a huddle's own page. Reasons are kept as written by
     -- computeHuddlePoints ("12m", "rank 1", "longest message") so the wording
     -- on the page is the wording the rules produced.
-    CREATE TABLE IF NOT EXISTS huddle_recaps (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      channel_id TEXT NOT NULL,
-      user_id TEXT NOT NULL,
-      body TEXT NOT NULL,
-      links TEXT NOT NULL DEFAULT '[]',
-      policy_accepted_at TEXT NOT NULL,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_huddle_recaps_channel ON huddle_recaps(channel_id);
-    CREATE INDEX IF NOT EXISTS idx_huddle_recaps_user ON huddle_recaps(user_id);
-
     CREATE TABLE IF NOT EXISTS huddle_awards (
       huddle_id TEXT NOT NULL,
       user_id TEXT NOT NULL,
@@ -702,7 +794,7 @@ export async function createStore(databasePath, options = {}) {
     (column) => column.name,
   );
   if (!existingSettingColumns.includes('bot_display_name')) {
-    bindAndRun(database, "ALTER TABLE app_settings ADD COLUMN bot_display_name TEXT NOT NULL DEFAULT 'Jacob''s Orbit'");
+    bindAndRun(database, "ALTER TABLE app_settings ADD COLUMN bot_display_name TEXT NOT NULL DEFAULT 'Asteria'");
   }
   if (!existingSettingColumns.includes('fake_admin_ids')) {
     bindAndRun(database, "ALTER TABLE app_settings ADD COLUMN fake_admin_ids TEXT NOT NULL DEFAULT '[]'");
@@ -747,6 +839,51 @@ export async function createStore(databasePath, options = {}) {
     bindAndRun(database, "ALTER TABLE passthrough_requests ADD COLUMN decided_at TEXT NOT NULL DEFAULT ''");
   }
 
+  // Per-account appearance, identity, moderation and prompt state landed after
+  // the first release, so older databases need the columns added.
+  const dashboardUserColumns = bindAndFetchAll(database, 'PRAGMA table_info(dashboard_users)').map(
+    (column) => column.name,
+  );
+  const dashboardUserMigrations = [
+    ['theme', "ALTER TABLE dashboard_users ADD COLUMN theme TEXT NOT NULL DEFAULT 'gruvbox'"],
+    ['join_prompt_done', 'ALTER TABLE dashboard_users ADD COLUMN join_prompt_done INTEGER NOT NULL DEFAULT 0'],
+    ['hackclub_id', "ALTER TABLE dashboard_users ADD COLUMN hackclub_id TEXT NOT NULL DEFAULT ''"],
+    ['email', "ALTER TABLE dashboard_users ADD COLUMN email TEXT NOT NULL DEFAULT ''"],
+    ['slack_username', "ALTER TABLE dashboard_users ADD COLUMN slack_username TEXT NOT NULL DEFAULT ''"],
+    ['username', "ALTER TABLE dashboard_users ADD COLUMN username TEXT NOT NULL DEFAULT ''"],
+    ['profile_public', 'ALTER TABLE dashboard_users ADD COLUMN profile_public INTEGER NOT NULL DEFAULT 0'],
+    ['banned', 'ALTER TABLE dashboard_users ADD COLUMN banned INTEGER NOT NULL DEFAULT 0'],
+    ['is_bot', 'ALTER TABLE dashboard_users ADD COLUMN is_bot INTEGER NOT NULL DEFAULT 0'],
+    ['permissions', "ALTER TABLE dashboard_users ADD COLUMN permissions TEXT NOT NULL DEFAULT '[]'"],
+  ];
+  for (const [column, sql] of dashboardUserMigrations) {
+    if (!dashboardUserColumns.includes(column)) {
+      bindAndRun(database, sql);
+    }
+  }
+  bindAndRun(
+    database,
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_dashboard_users_username ON dashboard_users(username) WHERE username != ''",
+  );
+  if (!existingSettingColumns.includes('disabled_targets')) {
+    bindAndRun(database, "ALTER TABLE app_settings ADD COLUMN disabled_targets TEXT NOT NULL DEFAULT '[]'");
+  }
+  if (!existingSettingColumns.includes('feature_flags')) {
+    bindAndRun(database, "ALTER TABLE app_settings ADD COLUMN feature_flags TEXT NOT NULL DEFAULT '{}'");
+  }
+  if (!existingSettingColumns.includes('ai_enabled')) {
+    bindAndRun(database, 'ALTER TABLE app_settings ADD COLUMN ai_enabled INTEGER NOT NULL DEFAULT 1');
+  }
+  if (!existingSettingColumns.includes('ai_model')) {
+    bindAndRun(database, "ALTER TABLE app_settings ADD COLUMN ai_model TEXT NOT NULL DEFAULT 'qwen/qwen4-35b-a3b'");
+  }
+  if (!existingSettingColumns.includes('ai_access_mode')) {
+    bindAndRun(database, "ALTER TABLE app_settings ADD COLUMN ai_access_mode TEXT NOT NULL DEFAULT 'all'");
+  }
+  if (!existingSettingColumns.includes('ai_allowed_users')) {
+    bindAndRun(database, "ALTER TABLE app_settings ADD COLUMN ai_allowed_users TEXT NOT NULL DEFAULT '[]'");
+  }
+
   // Added after the first release, so existing databases need them backfilled.
   // is_private defaults to -1 (unknown) rather than 0, because guessing "public"
   // for a channel we have not checked would publish a private channel's detail.
@@ -758,6 +895,9 @@ export async function createStore(databasePath, options = {}) {
   }
   if (!huddleChannelColumns.includes('condensed_review')) {
     bindAndRun(database, 'ALTER TABLE huddle_channels ADD COLUMN condensed_review INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!huddleChannelColumns.includes('bot_banned')) {
+    bindAndRun(database, 'ALTER TABLE huddle_channels ADD COLUMN bot_banned INTEGER NOT NULL DEFAULT 0');
   }
   if (!huddleChannelColumns.includes('owners_seeded')) {
     bindAndRun(database, 'ALTER TABLE huddle_channels ADD COLUMN owners_seeded INTEGER NOT NULL DEFAULT 0');
@@ -869,14 +1009,61 @@ export async function createStore(databasePath, options = {}) {
   );
   const syncSettingsSeedAppliedThisBoot = getRowsChanged(database) > 0;
 
+  let remotePending = null;
+  let remoteBusy = false;
+  let remoteRetryTimer = null;
+
+  async function pumpRemote() {
+    if (remoteBusy) {
+      return;
+    }
+    remoteBusy = true;
+    try {
+      while (remotePending) {
+        const bytes = remotePending;
+        remotePending = null;
+        try {
+          await saveRemoteSnapshot('sqlite', bytes);
+        } catch (error) {
+          console.error('[store] could not save the Postgres snapshot:', error?.message || error);
+          if (!remotePending) {
+            remotePending = bytes;
+          }
+          remoteRetryTimer = setTimeout(() => {
+            remoteRetryTimer = null;
+            void pumpRemote();
+          }, 2000);
+          remoteRetryTimer.unref?.();
+          break;
+        }
+      }
+    } finally {
+      remoteBusy = false;
+      if (remotePending && !remoteRetryTimer) {
+        void pumpRemote();
+      }
+    }
+  }
+
+  async function drainRemote(maxWaitMs = 15000) {
+    const startedAt = Date.now();
+    while ((remoteBusy || remotePending) && Date.now() - startedAt < maxWaitMs) {
+      if (remoteRetryTimer) {
+        clearTimeout(remoteRetryTimer);
+        remoteRetryTimer = null;
+      }
+      if (!remoteBusy && remotePending) {
+        await pumpRemote();
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+    }
+  }
+
   // sql.js keeps the whole database in memory, so saving means serialising all
-  // of it. That used to happen, synchronously, on every single write: one huddle
-  // ending was dozens of full exports back to back, and each blocked the event
-  // loop for as long as the file took to write. Writes now mark the database
-  // dirty and one export covers everything that changed inside the window.
-  //
-  // persistDelayMs = 0 (the default, used by tests and one-off scripts) keeps
-  // the old behaviour of writing before the call returns.
+  // of it. Writes mark the database dirty and one export covers everything that
+  // changed inside the window. persistDelayMs = 0 (the default, used by tests
+  // and one-off scripts) writes before the call returns.
   const persistDelayMs = Math.max(0, Number(options.persistDelayMs) || 0);
   const syncToDisk = options.fsync ?? persistDelayMs > 0;
   // Written through to the real file when the path is a link to it. Renaming
@@ -889,11 +1076,23 @@ export async function createStore(databasePath, options = {}) {
   }
   const tempPath = `${targetPath}.tmp`;
   const CANNOT_REPLACE = new Set(['EPERM', 'EACCES', 'EBUSY', 'EROFS']);
-  // How soon a save that failed is tried again.
+  // How soon a failed save is tried again.
   const FLUSH_RETRY_MS = 15_000;
   let dirty = false;
   let flushTimer = null;
   let closed = false;
+
+  const queueRemote = (bytes) => {
+    if (!remoteDatabaseConfigured()) {
+      return;
+    }
+    // Coalesce bursts: only the newest snapshot matters, and an in-flight
+    // upload never blocks the bot's synchronous store calls.
+    remotePending = bytes;
+    if (!remoteBusy && !remoteRetryTimer) {
+      void pumpRemote();
+    }
+  };
 
   /**
    * Write the database out now, if anything changed. The file is written
@@ -908,7 +1107,7 @@ export async function createStore(databasePath, options = {}) {
     if (!dirty || closed) {
       return false;
     }
-    const bytes = database.export();
+    const bytes = Buffer.from(database.export());
     // The new file takes the old one's permissions. It holds tokens, and a
     // database somebody had restricted came back readable by everyone.
     let mode = null;
@@ -927,6 +1126,7 @@ export async function createStore(databasePath, options = {}) {
       }
       fs.writeFileSync(targetPath, bytes);
       dirty = false;
+      queueRemote(bytes);
       return true;
     }
     try {
@@ -956,6 +1156,7 @@ export async function createStore(databasePath, options = {}) {
       fs.rmSync(tempPath, { force: true });
     }
     dirty = false;
+    queueRemote(bytes);
     return true;
   };
 
@@ -1230,7 +1431,7 @@ export async function createStore(databasePath, options = {}) {
      */
     getFakeAdminIds() {
       const stored = parseOwnerIds(this.getSettings().fake_admin_ids);
-      const fromEnv = String(process.env.ORBIT_FAKE_ADMINS || '')
+      const fromEnv = String(process.env.ASTERIA_FAKE_ADMINS || process.env.ORBIT_FAKE_ADMINS || '')
         .split(/[,\s]+/)
         .filter((id) => /^[UW][A-Z0-9]+$/.test(id));
       return [...new Set([...stored, ...fromEnv])];
@@ -1239,6 +1440,118 @@ export async function createStore(databasePath, options = {}) {
     setFakeAdminIds(ids) {
       const clean = [...new Set((ids || []).filter((id) => typeof id === 'string' && /^[UW][A-Z0-9]+$/.test(id)))];
       bindAndRun(database, 'UPDATE app_settings SET fake_admin_ids = $ids WHERE id = 1', {
+        $ids: JSON.stringify(clean),
+      });
+      persist();
+      return clean;
+    },
+
+    getAiSettings() {
+      const row = this.getSettings();
+      const mode = ['all', 'selected', 'none'].includes(row.ai_access_mode) ? row.ai_access_mode : 'all';
+      return {
+        enabled: row.ai_enabled == null ? true : Number(row.ai_enabled) === 1,
+        model: String(row.ai_model || 'qwen/qwen4-35b-a3b').trim() || 'qwen/qwen4-35b-a3b',
+        accessMode: mode,
+        allowedUserIds: parseStringList(row.ai_allowed_users),
+      };
+    },
+
+    setAiSettings(patch = {}) {
+      const current = this.getAiSettings();
+      const enabled = 'enabled' in patch ? Boolean(patch.enabled) : current.enabled;
+      const model =
+        patch.model !== undefined
+          ? String(patch.model || '')
+              .trim()
+              .slice(0, 120) || current.model
+          : current.model;
+      const accessMode =
+        patch.accessMode !== undefined && ['all', 'selected', 'none'].includes(patch.accessMode)
+          ? patch.accessMode
+          : current.accessMode;
+      const allowedUserIds =
+        patch.allowedUserIds !== undefined
+          ? [...new Set((Array.isArray(patch.allowedUserIds) ? patch.allowedUserIds : []).filter(isSlackUserId))]
+          : current.allowedUserIds;
+      bindAndRun(
+        database,
+        `UPDATE app_settings SET
+           ai_enabled = $enabled,
+           ai_model = $model,
+           ai_access_mode = $mode,
+           ai_allowed_users = $allowed
+         WHERE id = 1`,
+        {
+          $enabled: enabled ? 1 : 0,
+          $model: model,
+          $mode: accessMode,
+          $allowed: JSON.stringify(allowedUserIds),
+        },
+      );
+      persist();
+      return this.getAiSettings();
+    },
+
+    isAiAllowed(userId) {
+      const settings = this.getAiSettings();
+      if (!settings.enabled || settings.accessMode === 'none') {
+        return false;
+      }
+      if (settings.accessMode === 'all') {
+        return true;
+      }
+      return settings.allowedUserIds.includes(String(userId || ''));
+    },
+
+    getFeatureFlags() {
+      const defaults = {
+        wrapped: true,
+        feedback: true,
+        publicProfiles: true,
+        joinPrompt: true,
+        publicLeaderboard: true,
+      };
+      let stored = {};
+      try {
+        const parsed = JSON.parse(this.getSettings().feature_flags || '{}');
+        stored = parsed && typeof parsed === 'object' ? parsed : {};
+      } catch {
+        stored = {};
+      }
+      const out = { ...defaults };
+      for (const key of Object.keys(defaults)) {
+        if (key in stored) out[key] = stored[key] !== false;
+      }
+      return out;
+    },
+
+    setFeatureFlags(patch = {}) {
+      const current = this.getFeatureFlags();
+      const next = { ...current };
+      for (const key of Object.keys(current)) {
+        if (key in patch) next[key] = Boolean(patch[key]);
+      }
+      bindAndRun(database, 'UPDATE app_settings SET feature_flags = $flags WHERE id = 1', {
+        $flags: JSON.stringify(next),
+      });
+      persist();
+      return next;
+    },
+
+    getDisabledTargetIds() {
+      const raw = this.getSettings().disabled_targets;
+      try {
+        const parsed = JSON.parse(raw || '[]');
+        return Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string' && id) : [];
+      } catch {
+        return [];
+      }
+    },
+
+    setDisabledTargetIds(ids) {
+      const clean = [...new Set((ids || []).filter((id) => typeof id === 'string' && id))];
+      bindAndRun(database, 'UPDATE app_settings SET disabled_targets = $ids WHERE id = 1', {
         $ids: JSON.stringify(clean),
       });
       persist();
@@ -2085,6 +2398,28 @@ export async function createStore(databasePath, options = {}) {
      * live placeholder version of the same thing is handled by
      * purgeUnverifiedHuddles.
      */
+    /** Remove one huddle and everything attached to it. Used when a huddle is
+     * discovered to be in a channel Asteria is not in, or a channel is banned. */
+    deleteHuddle(callId) {
+      const id = String(callId || '');
+      if (!id) {
+        return false;
+      }
+      const existing = bindAndFetchOne(database, 'SELECT call_id FROM huddles WHERE call_id = $call_id', {
+        $call_id: id,
+      });
+      if (!existing) {
+        return false;
+      }
+      bindAndRun(database, 'DELETE FROM huddle_members WHERE call_id = $call_id', { $call_id: id });
+      bindAndRun(database, 'DELETE FROM huddle_attendance WHERE call_id = $call_id', { $call_id: id });
+      bindAndRun(database, 'DELETE FROM huddle_awards WHERE huddle_id = $call_id', { $call_id: id });
+      bindAndRun(database, 'DELETE FROM huddle_targets WHERE huddle_id = $call_id', { $call_id: id });
+      bindAndRun(database, 'DELETE FROM huddles WHERE call_id = $call_id', { $call_id: id });
+      persist();
+      return true;
+    },
+
     purgeOrphanHuddles() {
       const rows = bindAndFetchAll(database, `SELECT call_id FROM huddles WHERE channel_id = '' AND status = 'ended'`);
       for (const row of rows) {
@@ -2364,6 +2699,9 @@ export async function createStore(databasePath, options = {}) {
 
     awardHuddlePoints(userId, points, channelId = '') {
       const award = Math.max(0, Math.floor(points));
+      if (!userId || award <= 0 || this.isDashboardUserBlocked(userId)) {
+        return;
+      }
       bindAndRun(
         database,
         `
@@ -2399,52 +2737,127 @@ export async function createStore(databasePath, options = {}) {
       persist();
     },
 
-    listHuddleLeaderboard(limit = 50, channelIds = null) {
+    _leaderboardRows(channelIds = null, limit = null) {
+      const limitClause = limit == null ? '' : 'LIMIT $limit';
+      const limitParam = limit == null ? {} : { $limit: Math.max(1, Math.min(10000, Number(limit) || 100)) };
+      const blocked = `user_id NOT IN (
+        SELECT slack_user_id FROM dashboard_users
+        WHERE leaderboard_opt_in = 0 OR banned = 1 OR is_bot = 1
+      )`;
       if (Array.isArray(channelIds)) {
         if (channelIds.length === 0) {
           return [];
         }
         const placeholders = channelIds.map((_, index) => `$channel_${index}`).join(', ');
-        const params = { $limit: Math.max(1, Math.min(100, limit)) };
+        const params = { ...limitParam };
         channelIds.forEach((channelId, index) => {
           params[`$channel_${index}`] = channelId;
         });
-        // Scope off the attributed copy only. huddle_channel_points is written
-        // alongside huddle_leaderboard for every award that has a channel, so it
-        // is the only table that can answer "points in THESE channels". Starting
-        // from the lifetime total and subtracting the points we can prove landed
-        // elsewhere cannot work: any untracked channel that was never attributed
-        // stays in the total, which is exactly how untracked people ended up on
-        // the board. rebuildHuddleChannelPoints backfills the attribution for
-        // huddles that predate it.
         return bindAndFetchAll(
           database,
           `
           SELECT user_id, SUM(points) AS points
-          FROM huddle_channel_points
-          WHERE channel_id IN (${placeholders})
-            AND user_id NOT IN (SELECT slack_user_id FROM dashboard_users WHERE leaderboard_opt_in = 0)
+          FROM (
+            SELECT user_id, SUM(points) AS points
+            FROM huddle_channel_points
+            WHERE channel_id IN (${placeholders})
+            GROUP BY user_id
+            UNION ALL
+            SELECT user_id, SUM(points) AS points
+            FROM manual_points
+            GROUP BY user_id
+          ) AS totals
+          WHERE ${blocked}
           GROUP BY user_id
           HAVING SUM(points) > 0
           ORDER BY points DESC, user_id ASC
-          LIMIT $limit
+          ${limitClause}
         `,
           params,
         );
       }
-
       return bindAndFetchAll(
         database,
         `
         SELECT user_id, points FROM huddle_leaderboard
-        WHERE user_id NOT IN (SELECT slack_user_id FROM dashboard_users WHERE leaderboard_opt_in = 0)
+        WHERE ${blocked}
         ORDER BY points DESC, updated_at ASC, user_id ASC
+        ${limitClause}
+      `,
+        limitParam,
+      );
+    },
+
+    listHuddleLeaderboard(limit = 50, channelIds = null) {
+      return this._leaderboardRows(channelIds, limit);
+    },
+
+    listHuddleLeaderboardAll(channelIds = null) {
+      return this._leaderboardRows(channelIds, null);
+    },
+
+    /** Every stored leaderboard row, including hidden or blocked accounts, for admin views. */
+    listHuddleLeaderboardRaw(limit = 2000) {
+      return bindAndFetchAll(
+        database,
+        'SELECT user_id, points FROM huddle_leaderboard ORDER BY points DESC, user_id ASC LIMIT $limit',
+        { $limit: Math.max(1, Math.min(10000, Number(limit) || 2000)) },
+      );
+    },
+
+    getHuddleLeaderboardEntry(userId, channelIds = null) {
+      const id = String(userId || '');
+      if (!id) {
+        return { points: 0, rank: 0, ranked: 0 };
+      }
+      const rows = this._leaderboardRows(channelIds, null);
+      const index = rows.findIndex((row) => row.user_id === id);
+      const points = index === -1 ? 0 : Number(rows[index].points) || 0;
+      return {
+        points,
+        rank: index === -1 ? 0 : index + 1,
+        ranked: rows.filter((row) => Number(row.points) > 0).length,
+      };
+    },
+
+    listUserHuddles(userId, { limit = 50 } = {}) {
+      const id = String(userId || '');
+      if (!id) {
+        return [];
+      }
+      return bindAndFetchAll(
+        database,
+        `
+        SELECT h.call_id, h.channel_id, COALESCE(NULLIF(c.name, ''), h.channel_name, '') AS channel_name,
+               h.started_at, h.ended_at, h.status,
+               COALESCE(a.points, 0) AS points, COALESCE(a.reasons, '[]') AS reasons,
+               COALESCE((SELECT SUM(
+                 CASE
+                   WHEN ha.left_at IS NOT NULL THEN MAX(0, ha.left_at - ha.joined_at)
+                   WHEN h.ended_at IS NOT NULL THEN MAX(0, h.ended_at - ha.joined_at)
+                   ELSE 0
+                 END
+               ) FROM huddle_attendance ha WHERE ha.call_id = h.call_id AND ha.user_id = $user_id), 0) AS seconds
+        FROM huddle_members m
+        JOIN huddles h ON h.call_id = m.call_id
+        LEFT JOIN huddle_channels c ON c.channel_id = h.channel_id
+        LEFT JOIN huddle_awards a ON a.huddle_id = h.call_id AND a.user_id = m.user_id
+        WHERE m.user_id = $user_id AND h.status NOT IN ('opted_out', 'unverified')
+        ORDER BY h.started_at DESC
         LIMIT $limit
       `,
-        {
-          $limit: Math.max(1, Math.min(100, limit)),
-        },
-      );
+        { $user_id: id, $limit: Math.max(1, Math.min(500, Number(limit) || 50)) },
+      ).map((row) => ({
+        callId: row.call_id,
+        channelId: row.channel_id || '',
+        channelName: row.channel_name || '',
+        startedAt: Number(row.started_at) || 0,
+        endedAt: row.ended_at ? Number(row.ended_at) : null,
+        status: row.status || 'ended',
+        points: Number(row.points) || 0,
+        reasons: parseJsonList(row.reasons),
+        seconds: Number(row.seconds) || 0,
+      }));
     },
 
     /**
@@ -2619,6 +3032,33 @@ export async function createStore(databasePath, options = {}) {
       );
     },
 
+    /**
+     * Everything logged about one huddle, oldest first, for the admin timeline.
+     * Some rows suffix detail with `:extra` (for example the partial-attendance
+     * count), so both exact and prefixed details match.
+     */
+    listHuddleTriggerLog(callId, limit = 500) {
+      const id = String(callId || '');
+      if (!id) {
+        return [];
+      }
+      return bindAndFetchAll(
+        database,
+        `
+        SELECT id, user_id, action, detail, channel_id, created_at
+        FROM trigger_log
+        WHERE detail = $call_id OR detail LIKE $prefix
+        ORDER BY id ASC
+        LIMIT $limit
+      `,
+        {
+          $call_id: id,
+          $prefix: `${id}:%`,
+          $limit: Math.max(1, Math.min(1000, Number(limit) || 500)),
+        },
+      );
+    },
+
     listTriggerLog(limit = 50, channelIds = null) {
       if (Array.isArray(channelIds)) {
         if (channelIds.length === 0) {
@@ -2705,58 +3145,6 @@ export async function createStore(databasePath, options = {}) {
           { $user_id: String(userId || ''), $channel_id: String(channelId || '') },
         ),
       );
-    },
-
-    addHuddleRecap({ channelId, userId, body, links = [], policyAcceptedAt }) {
-      bindAndRun(
-        database,
-        `
-        INSERT INTO huddle_recaps (channel_id, user_id, body, links, policy_accepted_at)
-        VALUES ($channel_id, $user_id, $body, $links, $policy)
-      `,
-        {
-          $channel_id: String(channelId || ''),
-          $user_id: String(userId || ''),
-          $body: String(body || ''),
-          $links: JSON.stringify(Array.isArray(links) ? links : []),
-          $policy: String(policyAcceptedAt || new Date().toISOString()),
-        },
-      );
-      persist();
-      return true;
-    },
-
-    listHuddleRecaps(channelId, { userId = '' } = {}) {
-      const rows = userId
-        ? bindAndFetchAll(
-            database,
-            'SELECT * FROM huddle_recaps WHERE channel_id = $channel_id AND user_id = $user_id ORDER BY id DESC',
-            { $channel_id: String(channelId || ''), $user_id: String(userId) },
-          )
-        : bindAndFetchAll(database, 'SELECT * FROM huddle_recaps WHERE channel_id = $channel_id ORDER BY id DESC', {
-            $channel_id: String(channelId || ''),
-          });
-      return rows.map((row) => {
-        let links = [];
-        try {
-          const parsed = JSON.parse(row.links || '[]');
-          links = Array.isArray(parsed) ? parsed.filter((link) => typeof link === 'string') : [];
-        } catch {
-          links = [];
-        }
-        return { ...row, links };
-      });
-    },
-
-    countHuddleRecaps() {
-      const out = {};
-      for (const row of bindAndFetchAll(
-        database,
-        'SELECT channel_id, COUNT(1) AS n FROM huddle_recaps GROUP BY channel_id',
-      )) {
-        out[row.channel_id] = Number(row.n) || 0;
-      }
-      return out;
     },
 
     listHuddleChannels() {
@@ -3033,6 +3421,7 @@ export async function createStore(databasePath, options = {}) {
             configured: false,
             is_private: -1,
             condensed_review: 0,
+            bot_banned: 0,
           });
         } else if (row.channel_name && !configured.get(row.channel_id).name) {
           configured.get(row.channel_id).name = row.channel_name;
@@ -3046,6 +3435,7 @@ export async function createStore(databasePath, options = {}) {
         // have never been told about is never treated as publishable.
         isPrivate: Number(row.is_private) === 0 ? 0 : Number(row.is_private) === 1 ? 1 : -1,
         condensedReview: Number(row.condensed_review) === 1,
+        botBanned: Number(row.bot_banned) === 1,
       }));
     },
 
@@ -3179,7 +3569,7 @@ export async function createStore(databasePath, options = {}) {
      */
     adjustHuddlePoints(userId, delta, channelId = '') {
       const change = Math.floor(Number(delta) || 0);
-      if (!userId || change === 0) {
+      if (!userId || change === 0 || this.isDashboardUserBlocked(userId)) {
         return false;
       }
       bindAndRun(
@@ -3344,17 +3734,6 @@ export async function createStore(databasePath, options = {}) {
       const awards = bindAndFetchAll(database, 'SELECT * FROM huddle_awards WHERE user_id = $user_id', {
         $user_id: id,
       });
-      const recaps = bindAndFetchAll(
-        database,
-        `
-        SELECT r.*, COALESCE(c.name, '') AS channel_name
-        FROM huddle_recaps r
-        LEFT JOIN huddle_channels c ON c.channel_id = r.channel_id
-        WHERE r.user_id = $user_id
-        ORDER BY r.id DESC
-      `,
-        { $user_id: id },
-      );
 
       // Rank and the opt-out flag come from the same place the leaderboard does,
       // so a person who hid themselves does not get a rank out of Wrapped that
@@ -3380,11 +3759,11 @@ export async function createStore(databasePath, options = {}) {
         SELECT
           (SELECT COUNT(1) FROM period_points
             WHERE points > COALESCE((SELECT points FROM period_points WHERE user_id = $user_id), 0)
-              AND user_id NOT IN (SELECT slack_user_id FROM dashboard_users WHERE leaderboard_opt_in = 0)
+              AND user_id NOT IN (SELECT slack_user_id FROM dashboard_users WHERE leaderboard_opt_in = 0 OR banned = 1 OR is_bot = 1)
           ) + 1 AS rank,
           (SELECT COUNT(1) FROM period_points
             WHERE points > 0
-              AND user_id NOT IN (SELECT slack_user_id FROM dashboard_users WHERE leaderboard_opt_in = 0)
+              AND user_id NOT IN (SELECT slack_user_id FROM dashboard_users WHERE leaderboard_opt_in = 0 OR banned = 1 OR is_bot = 1)
           ) AS ranked,
           COALESCE((SELECT points FROM period_points WHERE user_id = $user_id), 0) AS points
       `,
@@ -3396,7 +3775,6 @@ export async function createStore(databasePath, options = {}) {
         members,
         attendance,
         awards,
-        recaps,
         optedIn: !optRow || Number(optRow.leaderboard_opt_in) !== 0,
         rank: {
           rank: Number(rankRow?.rank) || 0,
@@ -3676,7 +4054,14 @@ export async function createStore(databasePath, options = {}) {
     },
 
     setHuddleChannelFlag(channelId, field, value) {
-      const allowed = new Set(['enabled', 'auto_replies', 'restrict_triggers', 'condensed_review', 'paused_until']);
+      const allowed = new Set([
+        'enabled',
+        'auto_replies',
+        'restrict_triggers',
+        'condensed_review',
+        'paused_until',
+        'bot_banned',
+      ]);
       if (!allowed.has(field)) {
         return false;
       }
@@ -4120,17 +4505,26 @@ export async function createStore(databasePath, options = {}) {
       return true;
     },
 
-    upsertDashboardUser({ slackUserId, displayName = '' }) {
+    upsertDashboardUser({ slackUserId, displayName = '', hackclubId = '', email = '', slackUsername = '' }) {
       bindAndRun(
         database,
         `
-        INSERT INTO dashboard_users (slack_user_id, display_name, last_login_at, created_at)
-        VALUES ($slack_user_id, $display_name, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        INSERT INTO dashboard_users (slack_user_id, display_name, hackclub_id, email, slack_username, last_login_at, created_at)
+        VALUES ($slack_user_id, $display_name, $hackclub_id, $email, $slack_username, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
         ON CONFLICT(slack_user_id) DO UPDATE SET
           display_name = CASE WHEN excluded.display_name != '' THEN excluded.display_name ELSE dashboard_users.display_name END,
+          hackclub_id = CASE WHEN excluded.hackclub_id != '' THEN excluded.hackclub_id ELSE dashboard_users.hackclub_id END,
+          email = CASE WHEN excluded.email != '' THEN excluded.email ELSE dashboard_users.email END,
+          slack_username = CASE WHEN excluded.slack_username != '' THEN excluded.slack_username ELSE dashboard_users.slack_username END,
           last_login_at = CURRENT_TIMESTAMP
       `,
-        { $slack_user_id: slackUserId, $display_name: displayName },
+        {
+          $slack_user_id: slackUserId,
+          $display_name: displayName,
+          $hackclub_id: hackclubId,
+          $email: email,
+          $slack_username: slackUsername,
+        },
       );
       persist();
     },
@@ -4138,9 +4532,418 @@ export async function createStore(databasePath, options = {}) {
     getDashboardUser(slackUserId) {
       return bindAndFetchOne(
         database,
-        'SELECT slack_user_id, display_name, leaderboard_opt_in, last_login_at FROM dashboard_users WHERE slack_user_id = $id',
+        `SELECT slack_user_id, display_name, leaderboard_opt_in, theme, join_prompt_done,
+                hackclub_id, email, slack_username, username, profile_public, banned, is_bot,
+                permissions, last_login_at, created_at
+         FROM dashboard_users WHERE slack_user_id = $id`,
         { $id: slackUserId },
       );
+    },
+
+    getDashboardUserByUsername(username) {
+      const value = String(username || '')
+        .trim()
+        .toLowerCase()
+        .replace(/^@/, '');
+      if (!value) {
+        return null;
+      }
+      return bindAndFetchOne(
+        database,
+        `SELECT slack_user_id, display_name, theme, username, profile_public, banned, is_bot,
+                leaderboard_opt_in, last_login_at, created_at
+         FROM dashboard_users WHERE username = $username`,
+        { $username: value },
+      );
+    },
+
+    getDashboardUserByHackclubId(hackclubId) {
+      const value = String(hackclubId || '').trim();
+      if (!value) {
+        return null;
+      }
+      return bindAndFetchOne(database, 'SELECT * FROM dashboard_users WHERE hackclub_id = $id', { $id: value });
+    },
+
+    setDashboardIdentity(slackUserId, { hackclubId = '', email = '', slackUsername = '' } = {}) {
+      bindAndRun(
+        database,
+        `
+        INSERT INTO dashboard_users (slack_user_id, hackclub_id, email, slack_username, last_login_at)
+        VALUES ($id, $hackclub_id, $email, $slack_username, CURRENT_TIMESTAMP)
+        ON CONFLICT(slack_user_id) DO UPDATE SET
+          hackclub_id = CASE WHEN excluded.hackclub_id != '' THEN excluded.hackclub_id ELSE dashboard_users.hackclub_id END,
+          email = CASE WHEN excluded.email != '' THEN excluded.email ELSE dashboard_users.email END,
+          slack_username = CASE WHEN excluded.slack_username != '' THEN excluded.slack_username ELSE dashboard_users.slack_username END
+      `,
+        { $id: slackUserId, $hackclub_id: hackclubId, $email: email, $slack_username: slackUsername },
+      );
+      persist();
+      return this.getDashboardUser(slackUserId);
+    },
+
+    setDashboardUsername(slackUserId, username) {
+      const value = String(username || '')
+        .trim()
+        .toLowerCase();
+      bindAndRun(
+        database,
+        `
+        INSERT INTO dashboard_users (slack_user_id, username, last_login_at)
+        VALUES ($id, $username, CURRENT_TIMESTAMP)
+        ON CONFLICT(slack_user_id) DO UPDATE SET username = excluded.username
+      `,
+        { $id: slackUserId, $username: value },
+      );
+      persist();
+      return this.getDashboardUser(slackUserId);
+    },
+
+    setDashboardProfilePublic(slackUserId, isPublic) {
+      bindAndRun(
+        database,
+        `
+        INSERT INTO dashboard_users (slack_user_id, profile_public, last_login_at)
+        VALUES ($id, $public, CURRENT_TIMESTAMP)
+        ON CONFLICT(slack_user_id) DO UPDATE SET profile_public = excluded.profile_public
+      `,
+        { $id: slackUserId, $public: isPublic ? 1 : 0 },
+      );
+      persist();
+      return this.getDashboardUser(slackUserId);
+    },
+
+    setDashboardAccountFlags(slackUserId, { banned, isBot } = {}) {
+      const current = this.getDashboardUser(slackUserId) || {};
+      const nextBanned = banned === undefined ? Number(current.banned) || 0 : banned ? 1 : 0;
+      const nextBot = isBot === undefined ? Number(current.is_bot) || 0 : isBot ? 1 : 0;
+      bindAndRun(
+        database,
+        `
+        INSERT INTO dashboard_users (slack_user_id, banned, is_bot, last_login_at)
+        VALUES ($id, $banned, $is_bot, CURRENT_TIMESTAMP)
+        ON CONFLICT(slack_user_id) DO UPDATE SET banned = excluded.banned, is_bot = excluded.is_bot
+      `,
+        { $id: slackUserId, $banned: nextBanned, $is_bot: nextBot },
+      );
+      if (nextBanned) {
+        bindAndRun(database, 'DELETE FROM dashboard_sessions WHERE slack_user_id = $id', { $id: slackUserId });
+      }
+      persist();
+      return this.getDashboardUser(slackUserId);
+    },
+
+    setDashboardPermissions(slackUserId, permissions) {
+      const list = [
+        ...new Set(
+          (Array.isArray(permissions) ? permissions : [])
+            .map((permission) => String(permission || '').trim())
+            .filter(Boolean),
+        ),
+      ];
+      bindAndRun(
+        database,
+        `
+        INSERT INTO dashboard_users (slack_user_id, permissions, last_login_at)
+        VALUES ($id, $permissions, CURRENT_TIMESTAMP)
+        ON CONFLICT(slack_user_id) DO UPDATE SET permissions = excluded.permissions
+      `,
+        { $id: slackUserId, $permissions: JSON.stringify(list) },
+      );
+      persist();
+      return this.getDashboardUser(slackUserId);
+    },
+
+    getDashboardPermissions(slackUserId) {
+      const raw = bindAndFetchOne(database, 'SELECT permissions FROM dashboard_users WHERE slack_user_id = $id', {
+        $id: slackUserId,
+      })?.permissions;
+      try {
+        const parsed = JSON.parse(raw || '[]');
+        return Array.isArray(parsed) ? parsed.filter((permission) => typeof permission === 'string' && permission) : [];
+      } catch {
+        return [];
+      }
+    },
+
+    isDashboardUserBlocked(slackUserId) {
+      const row = bindAndFetchOne(database, 'SELECT banned, is_bot FROM dashboard_users WHERE slack_user_id = $id', {
+        $id: String(slackUserId || ''),
+      });
+      return Boolean(row && (Number(row.banned) === 1 || Number(row.is_bot) === 1));
+    },
+
+    isDashboardUserBanned(slackUserId) {
+      const row = bindAndFetchOne(database, 'SELECT banned FROM dashboard_users WHERE slack_user_id = $id', {
+        $id: String(slackUserId || ''),
+      });
+      return Number(row?.banned) === 1;
+    },
+
+    deleteDashboardSessionsForUser(slackUserId) {
+      bindAndRun(database, 'DELETE FROM dashboard_sessions WHERE slack_user_id = $id', {
+        $id: String(slackUserId || ''),
+      });
+      persist();
+    },
+
+    createMagicLink({ token, slackUserId, purpose = 'dashboard', expiresAt = 0 }) {
+      bindAndRun(
+        database,
+        `
+        INSERT INTO magic_links (token, slack_user_id, purpose, expires_at)
+        VALUES ($token, $slack_user_id, $purpose, $expires_at)
+        ON CONFLICT(token) DO UPDATE SET
+          slack_user_id = excluded.slack_user_id,
+          purpose = excluded.purpose,
+          expires_at = excluded.expires_at,
+          used_at = 0
+      `,
+        {
+          $token: String(token || ''),
+          $slack_user_id: String(slackUserId || ''),
+          $purpose: purpose,
+          $expires_at: Number(expiresAt) || 0,
+        },
+      );
+      persist();
+    },
+
+    consumeMagicLink(token) {
+      const wanted = String(token || '');
+      if (!wanted) {
+        return null;
+      }
+      const now = Math.floor(Date.now() / 1000);
+      const row = bindAndFetchOne(
+        database,
+        'SELECT slack_user_id, purpose, expires_at, used_at FROM magic_links WHERE token = $token',
+        { $token: wanted },
+      );
+      if (!row || Number(row.used_at) !== 0 || Number(row.expires_at) < now) {
+        return null;
+      }
+      bindAndRun(database, 'UPDATE magic_links SET used_at = $now WHERE token = $token AND used_at = 0', {
+        $token: wanted,
+        $now: now,
+      });
+      persist();
+      return { slackUserId: row.slack_user_id, purpose: row.purpose || 'dashboard' };
+    },
+
+    pruneMagicLinks() {
+      const now = Math.floor(Date.now() / 1000);
+      bindAndRun(database, 'DELETE FROM magic_links WHERE expires_at < $cutoff', { $cutoff: now - 24 * 60 * 60 });
+      persist();
+    },
+
+    addManualPoints({ userId = '', points = 0, reason = '', huddleId = '', channelId = '', awardedBy = '' } = {}) {
+      const id = String(userId || '').trim();
+      const delta = Math.trunc(Number(points) || 0);
+      const why = String(reason || '').trim();
+      if (!id || !delta) {
+        throw new TypeError('addManualPoints needs a user and a non-zero points value');
+      }
+      bindAndRun(
+        database,
+        `
+        INSERT INTO manual_points (user_id, points, reason, huddle_id, channel_id, awarded_by)
+        VALUES ($user_id, $points, $reason, $huddle_id, $channel_id, $awarded_by)
+      `,
+        {
+          $user_id: id,
+          $points: delta,
+          $reason: why,
+          $huddle_id: String(huddleId || ''),
+          $channel_id: String(channelId || ''),
+          $awarded_by: String(awardedBy || ''),
+        },
+      );
+      bindAndRun(
+        database,
+        `
+        INSERT INTO huddle_leaderboard (user_id, points, updated_at)
+        VALUES ($user_id, MAX(0, $points), CURRENT_TIMESTAMP)
+        ON CONFLICT(user_id) DO UPDATE SET
+          points = MAX(0, huddle_leaderboard.points + $points),
+          updated_at = CURRENT_TIMESTAMP
+      `,
+        { $user_id: id, $points: delta },
+      );
+      persist();
+      const row = bindAndFetchOne(database, 'SELECT * FROM manual_points ORDER BY id DESC LIMIT 1');
+      return row
+        ? { ...row, points: Number(row.points) || 0, reason: row.reason || '', huddleId: row.huddle_id || '' }
+        : null;
+    },
+
+    listManualPoints(userId = '', { limit = 50 } = {}) {
+      const id = String(userId || '').trim();
+      const sql = id
+        ? 'SELECT * FROM manual_points WHERE user_id = $user_id ORDER BY id DESC LIMIT $limit'
+        : 'SELECT * FROM manual_points ORDER BY id DESC LIMIT $limit';
+      const params = { $limit: Math.max(1, Math.min(500, Number(limit) || 50)) };
+      if (id) params.$user_id = id;
+      return bindAndFetchAll(database, sql, params).map((row) => ({
+        ...row,
+        points: Number(row.points) || 0,
+        reason: row.reason || '',
+        huddleId: row.huddle_id || '',
+      }));
+    },
+
+    createFeedback({ userId = '', body = '', page = '' }) {
+      bindAndRun(database, 'INSERT INTO feedback (user_id, body, page) VALUES ($user_id, $body, $page)', {
+        $user_id: String(userId || ''),
+        $body: String(body || ''),
+        $page: String(page || ''),
+      });
+      const row = bindAndFetchOne(database, 'SELECT * FROM feedback ORDER BY id DESC LIMIT 1');
+      persist();
+      return row;
+    },
+
+    listFeedback({ userId = '', limit = 200 } = {}) {
+      if (userId) {
+        return bindAndFetchAll(
+          database,
+          'SELECT * FROM feedback WHERE user_id = $user_id ORDER BY id DESC LIMIT $limit',
+          { $user_id: String(userId || ''), $limit: Math.max(1, Math.min(500, Number(limit) || 200)) },
+        );
+      }
+      return bindAndFetchAll(database, 'SELECT * FROM feedback ORDER BY id DESC LIMIT $limit', {
+        $limit: Math.max(1, Math.min(500, Number(limit) || 200)),
+      });
+    },
+
+    updateFeedback(id, { status, adminReply } = {}) {
+      const row = bindAndFetchOne(database, 'SELECT * FROM feedback WHERE id = $id', { $id: Number(id) });
+      if (!row) {
+        return null;
+      }
+      const nextStatus = status !== undefined ? String(status || 'open') : row.status;
+      const nextReply = adminReply !== undefined ? String(adminReply || '') : row.admin_reply;
+      bindAndRun(
+        database,
+        'UPDATE feedback SET status = $status, admin_reply = $reply, updated_at = CURRENT_TIMESTAMP WHERE id = $id',
+        { $id: Number(id), $status: nextStatus, $reply: nextReply },
+      );
+      persist();
+      return bindAndFetchOne(database, 'SELECT * FROM feedback WHERE id = $id', { $id: Number(id) });
+    },
+
+    deleteFeedback(id) {
+      bindAndRun(database, 'DELETE FROM feedback WHERE id = $id', { $id: Number(id) });
+      persist();
+    },
+
+    listBotTriggers() {
+      return bindAndFetchAll(database, 'SELECT * FROM bot_triggers ORDER BY id ASC').map((row) => ({
+        ...row,
+        enabled: Number(row.enabled) === 1,
+        uses: Number(row.uses) || 0,
+        trigger_words: parseStringList(row.trigger_words),
+        response_choices: parseStringList(row.response_choices),
+      }));
+    },
+
+    saveBotTrigger({
+      id = null,
+      name = '',
+      triggerWords = [],
+      scope = 'anywhere',
+      matchMode = 'contains',
+      responseChoices = [],
+      enabled = true,
+    } = {}) {
+      const cleanWords = [
+        ...new Set(
+          (Array.isArray(triggerWords) ? triggerWords : []).map((word) => String(word || '').trim()).filter(Boolean),
+        ),
+      ];
+      const cleanChoices = (Array.isArray(responseChoices) ? responseChoices : [])
+        .map((choice) => String(choice ?? '').trim())
+        .filter(Boolean);
+      const values = {
+        $name: String(name || '').trim() || cleanWords[0] || 'trigger',
+        $trigger_words: JSON.stringify(cleanWords),
+        $scope: ['anywhere', 'threads', 'huddle_threads', 'dm'].includes(scope) ? scope : 'anywhere',
+        $match_mode: ['contains', 'exact', 'starts_with'].includes(matchMode) ? matchMode : 'contains',
+        $response_choices: JSON.stringify(cleanChoices),
+        $enabled: enabled ? 1 : 0,
+      };
+      if (id) {
+        bindAndRun(
+          database,
+          `UPDATE bot_triggers SET name = $name, trigger_words = $trigger_words, scope = $scope,
+             match_mode = $match_mode, response_choices = $response_choices, enabled = $enabled,
+             updated_at = CURRENT_TIMESTAMP WHERE id = $id`,
+          { ...values, $id: Number(id) },
+        );
+      } else {
+        bindAndRun(
+          database,
+          `INSERT INTO bot_triggers (name, trigger_words, scope, match_mode, response_choices, enabled)
+           VALUES ($name, $trigger_words, $scope, $match_mode, $response_choices, $enabled)`,
+          values,
+        );
+      }
+      persist();
+      const row = id
+        ? bindAndFetchOne(database, 'SELECT * FROM bot_triggers WHERE id = $id', { $id: Number(id) })
+        : bindAndFetchOne(database, 'SELECT * FROM bot_triggers ORDER BY id DESC LIMIT 1');
+      return row
+        ? {
+            ...row,
+            enabled: Number(row.enabled) === 1,
+            uses: Number(row.uses) || 0,
+            trigger_words: parseStringList(row.trigger_words),
+            response_choices: parseStringList(row.response_choices),
+          }
+        : null;
+    },
+
+    deleteBotTrigger(id) {
+      bindAndRun(database, 'DELETE FROM bot_triggers WHERE id = $id', { $id: Number(id) });
+      persist();
+    },
+
+    recordBotTriggerUse(id) {
+      bindAndRun(database, 'UPDATE bot_triggers SET uses = uses + 1, updated_at = CURRENT_TIMESTAMP WHERE id = $id', {
+        $id: Number(id),
+      });
+      persist();
+    },
+
+    setDashboardTheme(slackUserId, theme) {
+      const value = String(theme || 'gruvbox')
+        .trim()
+        .toLowerCase();
+      bindAndRun(
+        database,
+        `
+        INSERT INTO dashboard_users (slack_user_id, theme, last_login_at)
+        VALUES ($id, $theme, CURRENT_TIMESTAMP)
+        ON CONFLICT(slack_user_id) DO UPDATE SET theme = excluded.theme
+      `,
+        { $id: slackUserId, $theme: value },
+      );
+      persist();
+      return this.getDashboardUser(slackUserId);
+    },
+
+    setDashboardJoinPromptDone(slackUserId, done = true) {
+      bindAndRun(
+        database,
+        `
+        INSERT INTO dashboard_users (slack_user_id, join_prompt_done, last_login_at)
+        VALUES ($id, $done, CURRENT_TIMESTAMP)
+        ON CONFLICT(slack_user_id) DO UPDATE SET join_prompt_done = excluded.join_prompt_done
+      `,
+        { $id: slackUserId, $done: done ? 1 : 0 },
+      );
+      persist();
+      return this.getDashboardUser(slackUserId);
     },
 
     setDashboardLeaderboardOptIn(slackUserId, optedIn) {
@@ -4157,36 +4960,28 @@ export async function createStore(databasePath, options = {}) {
       return this.getDashboardUser(slackUserId);
     },
 
-    getUserAgreement(userId) {
-      return bindAndFetchOne(
-        database,
-        'SELECT user_id, version, agreed, created_at, updated_at FROM user_agreements WHERE user_id = $id',
-        { $id: String(userId || '') },
-      );
-    },
-
-    setUserAgreement(userId, { version = '', agreed = false } = {}) {
-      bindAndRun(
-        database,
-        `
-        INSERT INTO user_agreements (user_id, version, agreed, created_at, updated_at)
-        VALUES ($id, $version, $agreed, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-        ON CONFLICT(user_id) DO UPDATE SET
-          version = excluded.version,
-          agreed = excluded.agreed,
-          updated_at = CURRENT_TIMESTAMP
-      `,
-        { $id: String(userId || ''), $version: String(version || ''), $agreed: agreed ? 1 : 0 },
-      );
-      persist();
-      return this.getUserAgreement(userId);
-    },
-
     listDashboardUsers() {
       return bindAndFetchAll(
         database,
-        'SELECT slack_user_id, display_name, leaderboard_opt_in, last_login_at FROM dashboard_users ORDER BY last_login_at DESC LIMIT 200',
+        `SELECT slack_user_id, display_name, leaderboard_opt_in, theme, join_prompt_done,
+                hackclub_id, email, slack_username, username, profile_public, banned, is_bot,
+                permissions, last_login_at, created_at
+         FROM dashboard_users ORDER BY last_login_at DESC LIMIT 500`,
       );
+    },
+
+    /**
+     * Write the local file now and wait for the remote Postgres snapshot to
+     * finish. Used by the admin maintenance button so the owner can force a
+     * durable checkpoint before a deploy or restart.
+     */
+    async flushSnapshot() {
+      persistNow();
+      if (!remoteDatabaseConfigured()) {
+        return { remote: false };
+      }
+      await drainRemote();
+      return { remote: true };
     },
 
     isLeaderboardOptedIn(slackUserId) {
@@ -4204,7 +4999,7 @@ export async function createStore(databasePath, options = {}) {
       return flush();
     },
 
-    close() {
+    async close() {
       if (closed) {
         return;
       }
@@ -4212,6 +5007,10 @@ export async function createStore(databasePath, options = {}) {
       flush();
       closed = true;
       database.close();
+      if (remoteDatabaseConfigured()) {
+        await drainRemote();
+        await closeRemoteDatabase();
+      }
     },
   };
 

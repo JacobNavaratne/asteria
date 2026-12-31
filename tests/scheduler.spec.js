@@ -386,12 +386,12 @@ describe('scheduler', () => {
     assert.equal(posted.length, 0);
 
     // A changed status is announced to the personal channel.
-    profile = { status_text: 'Building Orbit', status_emoji: ':headphones:', status_expiration: 0 };
+    profile = { status_text: 'Building Asteria', status_emoji: ':headphones:', status_expiration: 0 };
     await scheduler.tick();
     assert.equal(posted.length, 1);
     assert.equal(posted[0].channel, 'C123');
     assert(posted[0].text.includes('updated their status'));
-    assert(posted[0].text.includes(':headphones: Building Orbit'));
+    assert(posted[0].text.includes(':headphones: Building Asteria'));
 
     // The same status again does not repeat the announcement.
     await scheduler.tick();

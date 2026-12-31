@@ -15,7 +15,13 @@ import {
   buildThreadMessageModal,
   buildWelcomeMessageModal,
 } from '../src/app-home/modals.js';
-import { buildNavigationBlocks, fitHomeView, SUB_TABS, subNavigationActionId } from '../src/app-home/views.js';
+import {
+  buildHomeView,
+  buildNavigationBlocks,
+  fitHomeView,
+  SUB_TABS,
+  subNavigationActionId,
+} from '../src/app-home/views.js';
 import { createStore } from '../src/database/store.js';
 
 let createdPaths = [];
@@ -139,7 +145,7 @@ describe('App Home handlers', () => {
     assert(mainCall.text.includes('Today update'));
     const threadCall = client.chat.postMessage.mock.calls[1].arguments[0];
     assert.equal(threadCall.thread_ts, undefined);
-    assert.equal(threadCall.username, "Jacob's Orbit");
+    assert.equal(threadCall.username, 'Asteria');
     assert.equal(store.getDraft().main_update_text, '');
     store.close();
   });
@@ -342,7 +348,7 @@ describe('App Home handlers', () => {
         type: 'rich_text_section',
         elements: [
           { type: 'text', text: 'Shipped ', bold: true },
-          { type: 'text', text: "Jacob's Orbit" },
+          { type: 'text', text: 'Asteria' },
         ],
       },
     ]);
@@ -1149,8 +1155,8 @@ describe('App Home categories and huddle channel controls', () => {
 
     await handlers.publishTab(client, 'UOWNER', 'channels', 'daily-update');
     let labels = buttonLabels(client.views.publish.mock.calls.at(-1).arguments[0].view.blocks);
-    assert(labels.includes('Orbit Channel Management'), 'category tab');
-    assert(labels.includes('Orbit Huddles'), 'category tab');
+    assert(labels.includes('Asteria Channel Management'), 'category tab');
+    assert(labels.includes('Asteria Huddles'), 'category tab');
     assert(labels.includes('Daily Update'), 'sub-category tab');
     assert(labels.includes('Daily Question'));
     assert(!labels.includes('Logs'), 'the channels category has no Logs sub-tab');
@@ -1172,8 +1178,8 @@ describe('App Home categories and huddle channel controls', () => {
     const view = client.views.publish.mock.calls.at(-1).arguments[0].view;
     const labels = buttonLabels(view.blocks);
     assert.equal(view.callback_id, 'asteria_home_huddle_channels');
-    assert(labels.includes('Orbit Huddles'));
-    assert(!labels.includes('Orbit Channel Management'), 'no channel manager for a non app owner');
+    assert(labels.includes('Asteria Huddles'));
+    assert(!labels.includes('Asteria Channel Management'), 'no channel manager for a non app owner');
     assert(!labels.includes('Logs'), 'logs stay app-owner only');
     store.close();
   });
@@ -1392,7 +1398,7 @@ describe('App Home categories and huddle channel controls', () => {
     assert(configLogs.some((entry) => entry.detail.includes('tracking off')));
     assert(configLogs.some((entry) => entry.detail.includes('auto replies off')));
     assert(configLogs.some((entry) => entry.detail.includes('trigger access owners only')));
-    assert(configLogs.some((entry) => entry.detail.includes('condensed recaps on')));
+    assert(configLogs.some((entry) => entry.detail.includes('condensed reviews on')));
     assert(configLogs.some((entry) => entry.detail.includes('paused')));
     assert(configLogs.some((entry) => entry.detail.includes('resumed')));
     store.close();
@@ -1727,6 +1733,68 @@ describe('Huddle notification settings in App Home', () => {
     });
     assert.equal(store.listHuddleSubscriptionsForUser('USTRANGER').length, 0);
     assert(JSON.stringify(client.views.publish.mock.calls.at(-1).arguments[0].view).includes('not available'));
+    store.close();
+  });
+});
+
+describe('App Home robustness', () => {
+  it('splits long log lists into Slack-safe sections instead of rejecting the view', () => {
+    const logs = Array.from({ length: 40 }, (_, index) => ({
+      created_at: '2026-12-29 12:00:00',
+      user_id: 'U1',
+      action: 'huddle_channel_config',
+      channel_id: 'C1',
+      detail: `${index} ${'x'.repeat(120)}`,
+    }));
+    const view = buildHomeView({
+      category: 'huddles',
+      sub: 'logs',
+      settings: { timezone: 'UTC', personal_channel_owner_id: 'UOWNER' },
+      syncSettings: {},
+      draft: null,
+      questionPreview: '',
+      recentQuestions: [],
+      notice: '',
+      isOwner: true,
+      leaderboard: [],
+      logs,
+    });
+    const sections = view.blocks.filter((block) => block.type === 'section');
+    assert(sections.length > 1, 'long logs become multiple section blocks');
+    for (const block of sections) {
+      assert(block.text.text.length <= 3000, 'every section stays under the 3000 character cap');
+    }
+    assert(view.blocks.length <= 100, 'and the view stays under the block cap');
+  });
+
+  it('logs a Slack view rejection instead of throwing out of the handler', async () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
+    const databasePath = path.join(tempDir, 'asteria.sqlite');
+    createdPaths.push(databasePath);
+    const store = await createStore(databasePath);
+    store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
+    const client = createClient();
+    client.views.publish = mock.fn(async () => {
+      const error = new Error('An API error occurred: invalid_blocks');
+      error.data = { error: 'invalid_blocks' };
+      throw error;
+    });
+    const handlers = createHandlerTestHarness({ store });
+    const ok = await handlers.publishTab(client, 'UOWNER', 'channels', 'daily-update');
+    assert.equal(ok, false, 'failure is returned, not thrown');
+    store.close();
+  });
+
+  it('does not touch Slack channel lists to publish the default daily update tab', async () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
+    const databasePath = path.join(tempDir, 'asteria.sqlite');
+    createdPaths.push(databasePath);
+    const store = await createStore(databasePath);
+    store.updateSettings({ personal_channel_owner_id: 'UOWNER', timezone: 'UTC' });
+    const client = createClient();
+    const harness = createHandlerTestHarness({ store, botChannelIds: ['Crandom'] });
+    await harness.publishTab(client, 'UOWNER', 'channels', 'daily-update');
+    assert.equal(harness.botChannels.list.mock.callCount(), 0, 'daily update needs no channel lookup');
     store.close();
   });
 });

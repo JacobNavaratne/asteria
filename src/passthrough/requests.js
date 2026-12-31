@@ -6,7 +6,7 @@ import { neutralizeMentions } from '../utils/messages.js';
  *
  * A pass-through channel is one people can ask to be let into. The owner writes
  * the questions once. Someone presses the button in that channel, answers, and
- * Orbit announces the request in the main channel with the answers in the
+ * Asteria announces the request in the main channel with the answers in the
  * thread, then runs an anonymous yes/no vote there. Who voted is stored (so
  * nobody votes twice) and never printed.
  */
@@ -136,7 +136,7 @@ export function parseRequestMeta(raw) {
 }
 
 /**
- * The per-person message Orbit posts when someone joins a pass-through channel.
+ * The per-person message Asteria posts when someone joins a pass-through channel.
  * The button value names them, so the form only opens for the person it was
  * written for.
  */
@@ -144,7 +144,7 @@ export function buildJoinMessage({ channelId, userId, label = '', questionCount 
   const target = label ? `*${label}* (<#${channelId}>)` : `<#${channelId}>`;
   const questions = questionCount === 1 ? '1 question' : `${questionCount} questions`;
   const body = test
-    ? `:passport_control: *Test entry form for ${target}.*\nThis is a test, <@${userId}>. Fill it in (${questions}) and Orbit will show you exactly what the owner sees. Nothing is announced and nobody votes on it.`
+    ? `:passport_control: *Test entry form for ${target}.*\nThis is a test, <@${userId}>. Fill it in (${questions}) and Asteria will show you exactly what the owner sees. Nothing is announced and nobody votes on it.`
     : `:passport_control: *Welcome, <@${userId}>.*\nBefore you go any further, fill in the entry form for ${target} (${questions}). It takes a minute, and only the owner sees your answers.`;
   return {
     text: test

@@ -1,7 +1,7 @@
 {
-  "name": "orbit",
+  "name": "asteria",
   "version": "1.0.0",
-  "description": "Jacob's Orbit: a Slack companion that tracks huddles, scores them, and runs your daily channel.",
+  "description": "Asteria: a Slack companion that tracks huddles, scores them, and runs your daily channel.",
   "type": "module",
   "main": "app.js",
   "scripts": {
@@ -22,6 +22,7 @@
     "@slack/bolt": "^5.0.0",
     "dotenv": "~17.4.2",
     "luxon": "^3.7.1",
+    "pg": "^8.23.1",
     "sql.js": "^1.14.2"
   },
   "devDependencies": {

@@ -1,5 +1,5 @@
 /**
- * Orbit Wrapped: the story page.
+ * Asteria Wrapped: the story page.
  *
  * A single server-rendered document with no build step, because the rest of the
  * dashboard works that way and a second toolchain for one page would be a
@@ -137,12 +137,28 @@ function compactDuration(seconds) {
 }
 
 /** The share card's payload, kept to plain strings and numbers. */
+/**
+ * The averages slide used to read its own four numbers back as a sentence. This
+ * says the thing the numbers alone do not: whether the hours were sane.
+ */
+function averageSentence(report) {
+  const late =
+    report.lateNight > 0 ? `${numberLabel(report.lateNight)} late night${report.lateNight === 1 ? '' : 's'}` : '';
+  const early =
+    report.earlyBird > 0 ? `${numberLabel(report.earlyBird)} early start${report.earlyBird === 1 ? '' : 's'}` : '';
+  const total = numberLabel(report.totals.huddles);
+  const bits = [late, early].filter(Boolean);
+  if (bits.length === 2) return `Of ${total} huddles, ${bits.join(' and ')}. Not that anybody is judging.`;
+  if (bits.length === 1) return `Of ${total} huddles, ${bits[0]}. The rest kept ordinary hours.`;
+  return `Of ${total} huddles, none before 9am and none after 10pm. Sensible lot.`;
+}
+
 function buildCardModel({ report, viewer }) {
   const buddy = report.buddies[0] || null;
   return {
-    name: viewer.name || 'Orbit member',
+    name: viewer.name || 'Asteria member',
     year: report.year,
-    kicker: 'Orbit Wrapped',
+    kicker: 'Asteria Wrapped',
     stats: [
       { label: 'Huddles', value: numberLabel(report.totals.huddles) },
       { label: 'Time in them', value: compactDuration(report.totals.seconds) },
@@ -155,7 +171,7 @@ function buildCardModel({ report, viewer }) {
       },
     ],
     buddy: buddy ? `Most huddles with ${buddy.name}` : '',
-    footer: 'orbit.navaratne.uk/wrapped',
+    footer: 'asteria.navaratne.uk/wrapped',
   };
 }
 
@@ -169,14 +185,14 @@ function renderSlides({ report, viewer }) {
       id: 'empty',
       ms: 12000,
       html: `
-  <p class="kicker anim" style="--i:0">Orbit Wrapped ${escapeHtml(report.year)}</p>
+  <p class="kicker anim" style="--i:0">Asteria Wrapped ${escapeHtml(report.year)}</p>
   <h1 class="headline anim" style="--i:1">Nothing to<br>wrap. Yet.</h1>
-  <p class="lede anim" style="--i:2">Orbit has no finished huddle with you in it for ${escapeHtml(String(report.year))}. Join one and this page fills itself in.</p>
+  <p class="lede anim" style="--i:2">Asteria has no finished huddle with you in it for ${escapeHtml(String(report.year))}. Join one and this page fills itself in.</p>
   <div class="spacer"></div>
   <div class="cta-row anim" style="--i:3">
-    <a class="cta primary" href="/dashboard">Back to Orbit</a>
+    <a class="cta primary" href="/dashboard">Back to Asteria</a>
   </div>
-  <p class="fine anim" style="--i:4">Huddles count once they end and Orbit knows which channel they were in.</p>`,
+  <p class="fine anim" style="--i:4">Huddles count once they end and Asteria knows which channel they were in.</p>`,
     });
     return slides;
   }
@@ -187,7 +203,7 @@ function renderSlides({ report, viewer }) {
     ms: 6500,
     html: `
   <div class="rings" aria-hidden="true"></div>
-  <p class="kicker anim" style="--i:0">Orbit Wrapped</p>
+  <p class="kicker anim" style="--i:0">Asteria Wrapped</p>
   <h1 class="cover-name anim" style="--i:1;--n:${String(viewer.name || 'You').length}">${escapeHtml(viewer.name || 'You')}</h1>
   <p class="cover-sub anim" style="--i:2">${escapeHtml(String(report.year))} · your year in huddles</p>
   <div class="spacer"></div>
@@ -195,7 +211,7 @@ function renderSlides({ report, viewer }) {
     <span class="play" aria-hidden="true"></span>
     <span>Tap to start</span>
   </button>
-  <p class="fine anim" style="--i:4">Sound on. Press M to mute.</p>`,
+  <p class="fine anim" style="--i:4">Sound on. M mutes it, space pauses.</p>`,
   });
 
   // 2. Time in huddles
@@ -218,12 +234,13 @@ function renderSlides({ report, viewer }) {
   <p class="kicker anim" style="--i:0">Time in huddles</p>
   ${bigRow(duration.value, duration.unit)}
   <div class="dots" aria-hidden="true">${dots}</div>
-  <p class="lede anim" style="--i:2">${escapeHtml(plainDuration(report.totals.seconds))} in total, one dot each. Counted only from the stretches Orbit can prove you were in the call.</p>
+  <p class="lede anim" style="--i:2">${escapeHtml(plainDuration(report.totals.seconds))} of your ${escapeHtml(String(report.year))}, one dot an hour. From your first huddle to your last.</p>
   <div class="spacer"></div>
   <div class="fact-row anim" style="--i:3">
     <div class="fact"><span class="fk">First huddle</span><span class="fv">${escapeHtml(shortDate(report.firstHuddle?.at, report.timezone))}</span></div>
     <div class="fact"><span class="fk">Last huddle</span><span class="fv">${escapeHtml(shortDate(report.lastHuddle?.at, report.timezone))}</span></div>
-  </div>`,
+  </div>
+  <p class="fine anim" style="--i:4">Only the time Asteria can prove you were in the room.</p>`,
   });
 
   // 3. Huddles attended
@@ -233,7 +250,7 @@ function renderSlides({ report, viewer }) {
     html: `
   <p class="kicker anim" style="--i:0">Huddles you were in</p>
   ${bigRow(numberLabel(report.totals.huddles), 'huddles')}
-  <p class="lede anim" style="--i:2">Across ${escapeHtml(numberLabel(report.totals.channels))} ${report.totals.channels === 1 ? 'channel' : 'channels'}, between ${escapeHtml(shortDate(report.firstHuddle?.at, report.timezone))} and ${escapeHtml(shortDate(report.lastHuddle?.at, report.timezone))}.</p>
+  <p class="lede anim" style="--i:2">Across ${escapeHtml(numberLabel(report.totals.channels))} ${report.totals.channels === 1 ? 'channel' : 'channels'}, from your first on ${escapeHtml(shortDate(report.firstHuddle?.at, report.timezone))} to your last on ${escapeHtml(shortDate(report.lastHuddle?.at, report.timezone))}.</p>
   <div class="spacer"></div>
   <div class="rows anim" style="--i:3">
     <div class="row"><span class="rk">First</span><span class="rn">${escapeHtml(channelLabel(report.firstHuddle?.channelName))}</span><span class="rm">${escapeHtml(shortDate(report.firstHuddle?.at, report.timezone))}</span></div>
@@ -364,12 +381,10 @@ function renderSlides({ report, viewer }) {
   <div class="stats anim" style="--i:2">
     <div class="stat"><span class="sv">${escapeHtml(averageValue)}</span><span class="sl">Average huddle</span></div>
     <div class="stat"><span class="sv">${escapeHtml(numberLabel(report.average.people))}</span><span class="sl">People per room</span></div>
-    <div class="stat"><span class="sv">${escapeHtml(numberLabel(report.lateNight))}</span><span class="sl">Late nights</span></div>
-    <div class="stat"><span class="sv">${escapeHtml(numberLabel(report.earlyBird))}</span><span class="sl">Early starts</span></div>
   </div>
   <div class="spacer"></div>
-  <p class="lede anim" style="--i:3">The average call lasted ${escapeHtml(plainDuration(report.average.seconds))}, measured the same way as every other number here: only the time Orbit can prove you were in the room.</p>
-  ${report.points.messageAwards || report.recapsWritten ? `<p class="fine anim" style="--i:4">${report.points.messageAwards ? `${escapeHtml(numberLabel(report.points.messageAwards))} best-message awards. ` : ''}${report.recapsWritten ? `${escapeHtml(numberLabel(report.recapsWritten))} recaps written.` : ''}</p>` : ''}`,
+  <p class="lede anim" style="--i:3">${escapeHtml(averageSentence(report))}</p>
+  ${report.points.messageAwards ? `<p class="fine anim" style="--i:4">${escapeHtml(numberLabel(report.points.messageAwards))} best-message awards.</p>` : ''}`,
   });
 
   // 10. Longest
@@ -415,7 +430,7 @@ function renderSlides({ report, viewer }) {
       .join('')}
   </div>
   <div class="spacer"></div>
-  <p class="lede anim" style="--i:3">${escapeHtml(numberLabel(report.totals.people))} people crossed paths with you in a huddle this year.</p>`,
+  <p class="lede anim" style="--i:3">${escapeHtml(numberLabel(report.totals.people))} ${report.totals.people === 1 ? 'person shared' : 'people shared'} a huddle with you this year.</p>`,
     });
   }
 
@@ -477,22 +492,7 @@ function renderSlides({ report, viewer }) {
   </div>`,
   });
 
-  // 14. Recaps
-  if (report.recaps.length > 0) {
-    const quote = report.recaps[0];
-    slides.push({
-      id: 'recaps',
-      ms: 11000,
-      html: `
-  <p class="kicker anim" style="--i:0">In your words</p>
-  <blockquote class="quote anim" style="--i:1">${escapeHtml(quote.body.slice(0, 260))}${quote.body.length > 260 ? '…' : ''}</blockquote>
-  <p class="attrib anim" style="--i:2">${escapeHtml(channelLabel(quote.channelName))}${quote.date ? ` · ${escapeHtml(quote.date)}` : ''}</p>
-  <div class="spacer"></div>
-  <p class="fine anim" style="--i:3">${report.recapsWritten > 1 ? `One of ${escapeHtml(numberLabel(report.recapsWritten))} recaps you wrote in Orbit.` : 'A recap you wrote in Orbit.'}</p>`,
-    });
-  }
-
-  // 15. Share
+  // 14. Share
   const cards = [
     report.totals.huddles && { label: 'Huddles', value: numberLabel(report.totals.huddles) },
     { label: 'Time', value: compactDuration(report.totals.seconds) },
@@ -520,7 +520,7 @@ function renderSlides({ report, viewer }) {
     <button class="cta primary" type="button" data-act="save">Save image</button>
     <button class="cta" type="button" data-act="copy">Copy link</button>
   </div>
-  <button class="replay anim" type="button" data-act="replay" style="--i:4">Play it again</button>
+  <button class="replay anim" type="button" data-act="replay" style="--i:4">Start over</button>
   <p class="fine credit anim" style="--i:5">Music: Sumner, Good Light.</p>`,
   });
 
@@ -558,13 +558,15 @@ a{color:inherit;text-decoration:none}
     radial-gradient(60vw 60vw at 18% 8%,rgba(203,166,247,.10),transparent 60%),
     radial-gradient(50vw 50vw at 86% 92%,rgba(250,179,135,.08),transparent 60%),
     var(--paper);}
-.frame{position:relative;width:min(430px,calc(100dvh * 9 / 16 - 40px));aspect-ratio:9/16;
+/* The frame is always 9:16. It used to fill the viewport on narrow windows,
+   which stretched it wide and pushed the bottom of every slide out of view. */
+.frame{position:relative;width:min(430px,100%,calc((100dvh - 48px) * 9 / 16));aspect-ratio:9/16;
   container-type:size;overflow:hidden;border-radius:24px;isolation:isolate;
   background:
     radial-gradient(90% 60% at 50% -10%,rgba(203,166,247,.12),transparent 60%),
     radial-gradient(70% 50% at 80% 100%,rgba(250,179,135,.07),transparent 60%),
     var(--paper);
-  box-shadow:inset 0 0 0 1px rgba(244,239,233,.12),0 50px 90px -40px rgba(0,0,0,.9),0 10px 30px -20px rgba(0,0,0,.8);}
+  box-shadow:0 30px 70px -45px rgba(0,0,0,.9),0 0 0 1px rgba(244,239,233,.07);}
 .grain{position:absolute;inset:-10%;z-index:4;pointer-events:none;opacity:.14;mix-blend-mode:soft-light;
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='.7'/%3E%3C/svg%3E");}
 .vignette{position:absolute;inset:0;z-index:3;pointer-events:none;
@@ -770,8 +772,8 @@ a{color:inherit;text-decoration:none}
 
 @media (max-width:640px){
   body{overflow:hidden}
-  .stage{padding:0;gap:0;place-items:stretch}
-  .frame{width:100%;height:100dvh;aspect-ratio:auto;border-radius:0;box-shadow:none}
+  .stage{padding:0;gap:0;place-items:center}
+  .frame{width:min(100%,calc(100dvh * 9 / 16));border-radius:0;box-shadow:none}
   .hints{display:none}
   .slide{padding-top:19cqw}
 }
@@ -877,7 +879,7 @@ const SCRIPT = `
 
   const pauseBtn = frame.querySelector('[data-act="pause"]');
   const muteBtn = frame.querySelector('[data-act="mute"]');
-  const muted = () => { try { return localStorage.getItem('orbit-wrapped-muted') === '1'; } catch { return false; } };
+  const muted = () => { try { return localStorage.getItem('asteria-wrapped-muted') === '1'; } catch { return false; } };
 
   function syncPause() {
     if (!pauseBtn) return;
@@ -914,10 +916,12 @@ const SCRIPT = `
     let started = false;
     let fade = 0;
     let stopTimer = 0;
-    const level = 0.42;
+    // Deliberately quiet: this plays on a phone speaker straight after a
+    // countdown, so it should sit under the story rather than announce it.
+    const level = 0.26;
 
     function save() {
-      try { localStorage.setItem('orbit-wrapped-muted', isMuted ? '1' : '0'); } catch {}
+      try { localStorage.setItem('asteria-wrapped-muted', isMuted ? '1' : '0'); } catch {}
     }
 
     function paint() {
@@ -1027,16 +1031,19 @@ const SCRIPT = `
 
   window.addEventListener('keydown', (event) => {
     if (event.target.closest('input,textarea')) return;
-    if (event.key === 'ArrowRight' || event.key === 'PageDown' || event.key === ' ') {
+    // Space is pause, arrows move: the two things everybody tries first. A
+    // focused button keeps its own space behaviour so it does not fire twice.
+    if (event.key === ' ' || event.key === 'Spacebar') {
+      if (event.target.closest('button,a')) return;
+      event.preventDefault(); togglePause();
+    } else if (event.key === 'ArrowRight' || event.key === 'PageDown' || event.key === 'ArrowDown') {
       event.preventDefault(); advance(1);
-    } else if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
+    } else if (event.key === 'ArrowLeft' || event.key === 'PageUp' || event.key === 'ArrowUp') {
       event.preventDefault(); advance(-1);
     } else if (event.key === 'Home') {
       event.preventDefault(); show(0);
     } else if (event.key === 'End') {
       event.preventDefault(); show(slides.length - 1);
-    } else if (event.key.toLowerCase() === 'p') {
-      event.preventDefault(); togglePause();
     } else if (event.key.toLowerCase() === 'm') {
       event.preventDefault(); music.toggle();
     } else if (event.key === 'Enter' && slides[index]?.querySelector('[data-act="start"]')) {
@@ -1153,7 +1160,7 @@ const SCRIPT = `
     ctx.fillStyle = ink;
     ctx.font = '800 26px Archivo, sans-serif';
     ctx.letterSpacing = '7px';
-    ctx.fillText('ORBIT WRAPPED', 142, 127);
+    ctx.fillText('ASTERIA WRAPPED', 142, 127);
     ctx.letterSpacing = '0px';
     ctx.fillStyle = dim;
     ctx.font = '700 26px Archivo, sans-serif';
@@ -1218,30 +1225,45 @@ const SCRIPT = `
     ctx.stroke();
     ctx.fillStyle = dim;
     ctx.font = '600 26px Archivo, sans-serif';
-    ctx.fillText(card.footer || 'orbit.navaratne.uk/wrapped', 100, 1710);
+    ctx.fillText(card.footer || 'asteria.navaratne.uk/wrapped', 100, 1710);
     ctx.textAlign = 'right';
-    ctx.fillText('made with Orbit', W - 100, 1710);
+    ctx.fillText('made with Asteria', W - 100, 1710);
     ctx.textAlign = 'left';
 
     return canvas;
   }
 
   async function saveImage() {
+    const button = frame.querySelector('[data-act="save"]');
+    if (button) { button.disabled = true; button.textContent = 'Drawing…'; }
     try {
       const canvas = await drawCard();
       const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
-      if (!blob) { say('Could not draw the card'); return; }
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = 'orbit-wrapped-' + (card.year || '') + '.png';
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-      say('Saved');
-    } catch {
-      say('Could not draw the card');
+      let handedOver = false;
+      if (blob) {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'asteria-wrapped-' + (card.year || '') + '.png';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+        handedOver = true;
+      }
+      if (!handedOver) {
+        // A couple of browsers refuse a blob download outright. Opening the
+        // image still lets the person keep it.
+        window.open(canvas.toDataURL('image/png'), '_blank', 'noopener');
+        say('Opened the card. Long press or right click to save it.');
+      } else {
+        say('Saved to your downloads');
+      }
+    } catch (error) {
+      console.error('[wrapped] could not draw the share card', error);
+      say('Could not draw the card. Try Safari or Chrome.');
+    } finally {
+      if (button) { button.disabled = false; button.textContent = 'Save image'; }
     }
   }
 
@@ -1337,8 +1359,8 @@ ${slide.html}
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow,noarchive">
 <meta name="color-scheme" content="dark">
-<title>${escapeHtml(viewer.name || 'Your')} · Orbit Wrapped ${escapeHtml(String(report.year))}</title>
-<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(ORBIT_FAVICON)}" type="image/svg+xml">
+<title>${escapeHtml(viewer.name || 'Your')} · Asteria Wrapped ${escapeHtml(String(report.year))}</title>
+<link rel="icon" href="/assets/asteria-logo.svg" type="image/svg+xml">
 <style>${STYLES}</style>
 </head>
 <body>
@@ -1353,8 +1375,8 @@ ${body}
     <button class="edge next" type="button" data-nav="1"><span>Next slide</span></button>
   </main>
   <div class="hints">
-    <span><b>Orbit Wrapped</b> · ${escapeHtml(String(report.year))}</span>
-    <span class="keys"><span>← →</span><span>Space</span><span>P pause</span><span>M mute</span></span>
+    <span><b>Asteria Wrapped</b> · ${escapeHtml(String(report.year))} · <a href="https://hugs.gideon.zip/" target="_blank" rel="noopener" style="color:inherit">design base</a></span>
+    <span class="keys"><span>← →</span><span>Space pause</span><span>M mute</span></span>
   </div>
 </div>
 <div class="toast" role="status" aria-live="polite"></div>

@@ -25,7 +25,7 @@ function getLogLevel(logLevel) {
   return LogLevel.INFO;
 }
 
-export async function createOrbitRuntime() {
+export async function createAsteriaRuntime() {
   const environment = loadEnvironment();
   const store = await createStore(environment.databasePath, {
     ownerId: environment.personalChannelOwnerId,
@@ -155,6 +155,7 @@ export async function createOrbitRuntime() {
     botChannels,
     channelMembers,
     ownerId: store.getSettings().personal_channel_owner_id || environment.personalChannelOwnerId,
+    aiService,
     // Every huddle gets a link in its channel. Without this the link would be
     // built from a guess, and a wrong host in a public channel is not a small bug.
     baseUrl: environment.publicUrl,

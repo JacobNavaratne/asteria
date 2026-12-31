@@ -266,7 +266,7 @@ export async function buildDashboardStats({
       return {
         id: channel.channel_id,
         isPrivate: isPrivate ? 1 : 0,
-        name: channelLabel({ name: channel.name, channelId: channel.channel_id }),
+        name: channel.name || 'Unknown channel',
         inBot: channelIds.includes(channel.channel_id),
         // A private channel the viewer cannot see into publishes nothing but its
         // name. Not even whether tracking is on, or how many people manage it.

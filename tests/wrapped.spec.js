@@ -85,15 +85,7 @@ function fixture() {
       ],
     },
   ];
-  const recaps = [
-    {
-      body: '  The shortbread incident.  ',
-      channel_id: CHANNEL,
-      channel_name: 'pub',
-      created_at: '2026-03-11 21:00:00',
-    },
-  ];
-  return { huddles, members, attendance, awards, recaps };
+  return { huddles, members, attendance, awards };
 }
 
 describe('wrapped data', () => {
@@ -151,9 +143,6 @@ describe('wrapped data', () => {
     assert.equal(closestBuddy.seconds, 1500, 'shared time is measured by overlap');
     const secondBuddy = report.buddies.find((buddy) => buddy.userId === SECOND);
     assert.equal(secondBuddy.seconds, 1200);
-    assert.equal(report.recaps[0].body, 'The shortbread incident.');
-    assert.equal(report.recaps[0].channelName, 'pub');
-    assert.equal(report.recaps[0].date, '11 Mar');
     assert.equal(report.points.total, 35);
     assert.deepEqual(report.points.breakdown.map((group) => group.kind).sort(), ['minutes', 'rank', 'starter']);
     assert.equal(report.points.messageAwards, 0);
@@ -172,7 +161,6 @@ describe('wrapped data', () => {
     assert.equal(report.lateNight, 0);
     assert.equal(report.earlyBird, 0);
     assert.equal(report.sameStarts, null, 'one shared start is a coincidence');
-    assert.equal(report.recapsWritten, 1);
   });
 
   it('adds late nights, streaks and a repeat co-starter', () => {
@@ -209,7 +197,7 @@ describe('wrapped data', () => {
   });
 
   it('is about the year in its title and no other', () => {
-    const { huddles, members, attendance, awards, recaps } = fixture();
+    const { huddles, members, attendance, awards } = fixture();
     const lastYear = Math.floor(Date.parse('2025-11-02T20:00:00Z') / 1000);
     const report = buildWrappedReport({
       userId: OWNER,
@@ -230,14 +218,12 @@ describe('wrapped data', () => {
         { call_id: 'OLD', user_id: OWNER, joined_at: lastYear, left_at: lastYear + 7200, inferred: 0 },
       ],
       awards: [...awards, { huddle_id: 'OLD', user_id: OWNER, points: 500, reasons: [] }],
-      recaps: [...recaps, { body: 'Last year.', channel_id: CHANNEL, created_at: '2025-11-02 21:00:00' }],
       timezone: 'UTC',
       year: 2026,
     });
     assert.equal(report.totals.huddles, 3);
     assert.equal(report.totals.seconds, 4800);
     assert.equal(report.points.total, 35);
-    assert(!report.recaps.some((recap) => recap.body === 'Last year.'));
 
     const before = buildWrappedReport({
       userId: OWNER,
@@ -275,7 +261,6 @@ describe('wrapped data', () => {
       members: [],
       attendance: [],
       awards: [],
-      recaps: [],
       timezone: 'UTC',
       year: 2026,
     });
@@ -454,9 +439,8 @@ describe('wrapped page', () => {
         ],
       ]),
     );
-    store.addHuddleRecap({ channelId: CHANNEL, userId: OWNER, body: 'The shortbread incident.' });
-    // Rank comes from the awards of the year being shown, so these lifetime
-    // totals do not move it: one person scored this year, so it is 1 of 1.
+    // The board is how rank is decided; without a row the rank is 1 of 1.
+
     store.setLeaderboardTotals(OWNER, 35, CHANNEL);
     store.setLeaderboardTotals(FRIEND, 20, CHANNEL);
     store.setLeaderboardTotals(SECOND, 10, CHANNEL);
@@ -503,21 +487,25 @@ describe('wrapped page', () => {
     assert(html.includes('Freddie'), 'a huddle buddy is named');
     assert(html.includes('Eloise'), 'and the other one');
     assert(!html.includes('HuddleFM'), 'bots are not people you spent the year with');
-    assert(html.includes('2 people crossed paths'), 'the count is humans, not rows');
+    assert(html.includes('2 people shared a huddle'), 'the count is humans, not rows');
     assert(html.includes('class="start anim"'), 'the cover waits for a tap');
     assert(html.includes('id="wrapped-audio"'), 'the music bed is a real audio element');
     assert(html.includes('src="/assets/wrapped.mp3"'));
     assert(html.includes('data-id="months"'), 'the year strip is one of the slides');
     assert(html.includes('data-id="averages"'), 'and so are the averages');
     assert(html.includes('Music: Sumner'), 'the track is credited');
+    assert(html.includes('Space pause'), 'space pauses and the arrows move');
+    assert(!html.includes('P pause'), 'the old key legend is gone');
+    assert(html.includes('Start over'), 'the story is not a game');
+    assert(html.includes('aspect-ratio:9/16'), 'the frame keeps its shape on a short window');
     assert(html.includes('Save image'), 'the share slide offers a card');
     assert(html.includes('name="robots" content="noindex'), 'the story is not indexed');
     assert(html.includes('secret-lounge'), 'a channel with no stored name is asked for, not printed as an id');
     assert(!html.includes(UNSTORED), 'and the raw id never reaches the page');
 
     const member = await (await get('/wrapped', cookies[FRIEND])).text();
-    assert(member.includes('<title>Freddie · Orbit Wrapped'), "the story is the viewer's own");
-    assert(!member.includes('<title>Jacob Macaroni · Orbit Wrapped'), "one member cannot read another's story");
+    assert(member.includes('<title>Freddie · Asteria Wrapped'), "the story is the viewer's own");
+    assert(!member.includes('<title>Jacob Macaroni · Asteria Wrapped'), "one member cannot read another's story");
   });
 
   it('degrades to an empty state for somebody with no huddles', async () => {

@@ -15,7 +15,7 @@ afterEach(() => {
   createdPaths = [];
 });
 
-describe('Orbit store, what has to survive', () => {
+describe('Asteria store', () => {
   async function open(options) {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-store-'));
     const databasePath = path.join(tempDir, 'asteria.sqlite');
@@ -80,9 +80,7 @@ describe('Orbit store, what has to survive', () => {
     assert.equal(target.getSettings().timezone, 'Europe/London', 'and the real file got the write');
     target.close();
   });
-});
 
-describe('Orbit store', () => {
   it('persists settings and drafts across restarts', async () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-store-'));
     const databasePath = path.join(tempDir, 'asteria.sqlite');
@@ -133,7 +131,7 @@ describe('Orbit store', () => {
     createdPaths.push(databasePath);
 
     let store = await createStore(databasePath);
-    assert.equal(store.getSettings().bot_display_name, "Jacob's Orbit");
+    assert.equal(store.getSettings().bot_display_name, 'Asteria');
     store.updateSettings({ bot_display_name: 'Star' });
     assert.equal(store.getSettings().bot_display_name, 'Star');
     store.close();
@@ -141,7 +139,7 @@ describe('Orbit store', () => {
     store = await createStore(databasePath);
     assert.equal(store.getSettings().bot_display_name, 'Star');
     store.updateSettings({ bot_display_name: '   ' });
-    assert.equal(store.getSettings().bot_display_name, "Jacob's Orbit");
+    assert.equal(store.getSettings().bot_display_name, 'Asteria');
     store.close();
   });
 

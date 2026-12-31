@@ -1,8 +1,13 @@
-import { createOrbitRuntime } from './src/orbit.js';
+import { createAsteriaRuntime } from './src/asteria.js';
+import { runStandby } from './src/standby.js';
 
 async function main() {
+  if ((process.env.ASTERIA_STANDBY || process.env.ORBIT_STANDBY) === '1') {
+    await runStandby();
+    return;
+  }
   const { app, scheduler, store, syncPoller, webhookServer, dashboardServer, huddleTracker, housekeeping } =
-    await createOrbitRuntime();
+    await createAsteriaRuntime();
 
   const dashboardPort = Number(process.env.ASTERIA_DASHBOARD_PORT || 8787);
   const dashboardHost = process.env.ASTERIA_DASHBOARD_HOST || '0.0.0.0';
@@ -32,7 +37,7 @@ async function main() {
     webhookServer.stop();
     await app.stop().catch(() => {});
     await dashboardServer.close().catch(() => {});
-    store.close();
+    await store.close();
   };
 
   for (const signal of ['SIGINT', 'SIGTERM']) {
@@ -68,10 +73,10 @@ async function main() {
   scheduler.start();
   syncPoller.start();
   housekeeping.start();
-  app.logger.info("Jacob's Orbit is running in Socket Mode.");
+  app.logger.info('Asteria is running in Socket Mode.');
 }
 
 main().catch((error) => {
-  console.error("Jacob's Orbit failed to start:", error);
+  console.error('Asteria failed to start:', error);
   process.exit(1);
 });

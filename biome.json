@@ -44,5 +44,8 @@
     "enabled": true,
     "clientKind": "git",
     "useIgnoreFile": true
+  },
+  "files": {
+    "includes": ["**", "!assets/hackclub.js", "!assets/hackclub.css", "!assets/*.svg"]
   }
 }

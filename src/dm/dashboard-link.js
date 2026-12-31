@@ -73,7 +73,13 @@ export function registerDmDashboardLink({ app, client, auth, store, logger, base
     }
     let link;
     try {
-      link = auth.issueMagicLink(slackUserId, baseUrl);
+      const origin =
+        String(baseUrl || '').replace(/\/+$/, '') ||
+        String(process.env.PUBLIC_URL || process.env.ASTERIA_PUBLIC_URL || 'https://asteria.navaratne.uk').replace(
+          /\/+$/,
+          '',
+        );
+      link = auth.issueMagicLink(slackUserId, origin);
     } catch (error) {
       logger.error('Could not issue a dashboard sign in link', error);
       return;
@@ -81,7 +87,7 @@ export function registerDmDashboardLink({ app, client, auth, store, logger, base
     try {
       await client.chat.postMessage({
         channel: message.channel,
-        text: `Here is your Orbit dashboard link: ${link} It signs you in straight away and expires in 10 minutes. If you did not ask for it, ignore this message and nothing happens.`,
+        text: `Here is your Asteria dashboard link: ${link} It signs you in straight away and expires in 10 minutes. If you did not ask for it, ignore this message and nothing happens.`,
         // The link works once. A preview fetch must never be the one that uses it.
         unfurl_links: false,
         unfurl_media: false,

@@ -1,5 +1,5 @@
 /**
- * Orbit Wrapped, the numbers half.
+ * Asteria Wrapped, the numbers half.
  *
  * This module is deliberately a pure function of rows: no database, no network,
  * no clock of its own. That makes the story testable from a fixture, and it
@@ -9,7 +9,7 @@
  * The one thing it does need from outside is time. Wall clock statistics are
  * binned in a named zone, because "you huddle at 10pm" is only true somewhere,
  * and a server has no idea where a person is sitting. The zone the bot schedules
- * its own jobs in is the only honest answer Orbit has, and the page says so.
+ * its own jobs in is the only honest answer Asteria has, and the page says so.
  */
 
 import { DateTime } from 'luxon';
@@ -123,6 +123,36 @@ export function provenSpansFor({ huddle, attendanceRows = [], member = null, use
   return [];
 }
 
+/** "27h 40m", "8m", "45s". Deliberately never prints a bare 0. */
+export function formatWrappedLength(seconds) {
+  const total = Math.max(0, Math.round(Number(seconds) || 0));
+  if (total <= 0) {
+    return '0m';
+  }
+  if (total < 60) {
+    return `${total}s`;
+  }
+  let hours = Math.floor(total / 3600);
+  let minutes = Math.round((total % 3600) / 60);
+  if (minutes === 60) {
+    hours += 1;
+    minutes = 0;
+  }
+  if (hours === 0) {
+    return `${Math.max(1, minutes)}m`;
+  }
+  if (minutes === 0) {
+    return `${hours}h`;
+  }
+  return `${hours}h ${minutes}m`;
+}
+
+/** "22:00", in the report's zone. */
+export function formatHour(hour) {
+  const value = Math.max(0, Math.min(23, Number(hour) || 0));
+  return `${String(value).padStart(2, '0')}:00`;
+}
+
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 /**
@@ -211,7 +241,6 @@ const POINT_GROUPS = {
  * @param {Array}  input.members     every member row for those huddles
  * @param {Array}  input.attendance  every attendance row for those huddles
  * @param {Array}  input.awards      this person's award rows
- * @param {Array}  input.recaps      this person's recaps
  * @param {string} input.timezone    IANA zone the wall clock bins use
  * @param {number} input.year
  * @param {object} input.rank        { rank, ranked, points } or null when unknown
@@ -222,23 +251,16 @@ export function buildWrappedReport({
   members = [],
   attendance = [],
   awards: everyAward = [],
-  recaps: everyRecap = [],
   timezone = 'UTC',
   year = new Date().getUTCFullYear(),
   rank = null,
 } = {}) {
   const zone = timezone || 'UTC';
-  // The page is titled with a year, so it is that year and nothing else. It
-  // used to be every huddle ever recorded under this year's name.
   const bounds = wrappedYearBounds(Number(year) || new Date().getUTCFullYear(), zone);
   const inYear = (seconds) => Number(seconds) >= bounds.from && Number(seconds) < bounds.to;
   const huddles = everyHuddle.filter((huddle) => inYear(huddle.started_at));
   const yearCalls = new Set(huddles.map((huddle) => huddle.call_id));
   const awards = everyAward.filter((row) => yearCalls.has(row.huddle_id ?? row.call_id));
-  const recaps = everyRecap.filter((row) => {
-    const created = DateTime.fromSQL(String(row.created_at || ''), { zone: 'utc' });
-    return created.isValid && inYear(created.toSeconds());
-  });
   const membersByCall = new Map();
   for (const row of members) {
     const list = membersByCall.get(row.call_id) || [];
@@ -374,18 +396,6 @@ export function buildWrappedReport({
     .sort((a, b) => b.points - a.points)
     .map((group) => ({ ...group, ...POINT_GROUPS[group.kind] }));
 
-  const recapList = recaps
-    .map((row) => {
-      const created = DateTime.fromSQL(String(row.created_at || ''), { zone: 'utc' });
-      return {
-        body: String(row.body || '').trim(),
-        channelName: String(row.channel_name || row.channel_id || ''),
-        date: created.isValid ? created.setZone(zone).toFormat('d LLL') : '',
-      };
-    })
-    .filter((recap) => recap.body)
-    .slice(0, 3);
-
   const first = attended[0]?.huddle || null;
   const last = attended.at(-1)?.huddle || null;
   const streak = longestDailyStreak(days);
@@ -450,7 +460,6 @@ export function buildWrappedReport({
   const sameStarts = sameStartsEntry && sameStartsEntry.count >= 2 ? sameStartsEntry : null;
 
   const messageAwards = pointGroups.get('message')?.count || 0;
-  const recapsWritten = recaps.filter((row) => String(row.body || '').trim()).length;
 
   return {
     userId,
@@ -492,7 +501,6 @@ export function buildWrappedReport({
     lateNight,
     earlyBird,
     sameStarts,
-    recapsWritten,
     longest: longest
       ? {
           seconds: longest.seconds,
@@ -514,7 +522,6 @@ export function buildWrappedReport({
     buddies: buddyList,
     channels: [...channels.values()].sort((a, b) => b.huddles - a.huddles || b.seconds - a.seconds).slice(0, 5),
     points: { total: pointTotal, breakdown, messageAwards },
-    recaps: recapList,
     weekdayNames: WEEKDAYS,
   };
 }

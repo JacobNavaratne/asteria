@@ -578,7 +578,7 @@ export function buildPassthroughTestModal({ channel, defaultUserId = '' } = {}) 
         type: 'section',
         text: {
           type: 'mrkdwn',
-          text: `Orbit will DM that person a real copy of the entry form for <#${channel?.channel_id}>. Filling it in shows you what a submission looks like, and files nothing.`,
+          text: `Asteria will DM that person a real copy of the entry form for <#${channel?.channel_id}>. Filling it in shows you what a submission looks like, and files nothing.`,
         },
       },
       {

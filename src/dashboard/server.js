@@ -4,44 +4,100 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DateTime } from 'luxon';
+import { loadRemoteAsset, remoteDatabaseConfigured, remoteDatabaseStats } from '../database/remote-store.js';
 import { describeHuddleChannels } from '../huddles/channels.js';
 import { awardItems, POINT_RULES } from '../huddles/points.js';
-import { createPermissions, isSlackUserId, parseOwnerIds } from '../permissions.js';
+import { TARGETS } from '../huddles/targets.js';
+import {
+  createPermissions,
+  DASHBOARD_PERMISSION_IDS,
+  DASHBOARD_PERMISSIONS,
+  isSlackUserId,
+  parseOwnerIds,
+} from '../permissions.js';
 import { createChannelMembers } from '../services/channel-members.js';
 import { buildStatusRss, readStatusEvents } from '../status/status-core.js';
 import { getLocalDateKey } from '../utils/time.js';
-import { RECAP_AGREEMENT, RECAP_AGREEMENT_VERSION } from './agreement.js';
+import { buildHuddleTimeline, renderAdminHuddleDetail, renderAdminHuddlesIndex } from './admin-huddles.js';
 import { createDashboardAuth } from './auth.js';
 import { createCachetDirectory } from './cachet.js';
 import { createFlaronDirectory } from './flaron.js';
 import { renderHuddlePage } from './huddle-page.js';
+import { buildOrchardStats } from './orchard-stats.js';
 import { resolvePermissions } from './permissions.js';
 import { isChannelPublic } from './privacy.js';
-import { isLegacyHost, renderRebrandPage } from './rebrand.js';
-import { channelSlug, parseRecapLink, renderRecapPage } from './recap.js';
-import { LANDING_NOTICES, renderApp, renderErrorPage, renderLanding } from './site.js';
+import { buildPublicData } from './public-data.js';
+import { isLegacyHost, legacyRedirectTarget, mainSiteUrl } from './rebrand.js';
+import {
+  LANDING_NOTICES,
+  renderApp,
+  renderErrorPage,
+  renderLanding,
+  renderPublicLeaderboard,
+  renderPublicProfile,
+} from './site.js';
 import { buildDashboardStats } from './stats.js';
+import { normalizeTheme, ORBIT_THEMES } from './ui.js';
 import { renderWrappedPage } from './wrapped.js';
 import { buildWrappedReport, wrappedYear, wrappedYearBounds } from './wrapped-data.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const SESSION_COOKIE = 'asteria_session';
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
-const WRAPPED_FONT_PATH = path.join(repoRoot, 'assets/fonts/archivo-latin.woff2');
 const WRAPPED_AUDIO_PATH = path.join(repoRoot, 'assets/audio/wrapped.mp3');
-let wrappedFontCache = null;
+const STATIC_ASSETS = new Map([
+  ...[
+    'phantom-sans-100',
+    'phantom-sans-300',
+    'phantom-sans-350',
+    'phantom-sans-350-italic',
+    'phantom-sans-400',
+    'phantom-sans-400-italic',
+    'phantom-sans-500',
+    'phantom-sans-500-italic',
+    'phantom-sans-600',
+    'phantom-sans-600-italic',
+    'phantom-sans-700',
+    'phantom-sans-700-italic',
+    'zarathustra-400',
+  ].map((name) => [`/assets/fonts/${name}.woff2`, { file: `assets/fonts/${name}.woff2`, type: 'font/woff2' }]),
+  ['/assets/allo.woff2', { file: 'assets/fonts/allo.woff2', type: 'font/woff2' }],
+  ['/assets/archivo.woff2', { file: 'assets/fonts/archivo-latin.woff2', type: 'font/woff2' }],
+  ['/assets/crimson-pro.woff2', { file: 'assets/fonts/crimson-pro.woff2', type: 'font/woff2' }],
+  ['/assets/crimson-pro-italic.woff2', { file: 'assets/fonts/crimson-pro-italic.woff2', type: 'font/woff2' }],
+  ['/assets/platypi.woff2', { file: 'assets/fonts/platypi.woff2', type: 'font/woff2' }],
+  ['/assets/noise.png', { file: 'assets/noise.png', type: 'image/png' }],
+  ['/assets/asteria-logo.svg', { file: 'assets/asteria-logo.svg', type: 'image/svg+xml' }],
+  ['/assets/asteria-mark.svg', { file: 'assets/asteria-mark.svg', type: 'image/svg+xml' }],
+  ['/assets/asteria-avatar.svg', { file: 'assets/asteria-avatar.svg', type: 'image/svg+xml' }],
+  ['/assets/asteria-avatar.png', { file: 'assets/asteria-avatar-512.png', type: 'image/png' }],
+  ['/assets/catboy-button.mp3', { file: 'assets/catboy-button.mp3', type: 'audio/mpeg' }],
+  ['/assets/hackclub.css', { file: 'assets/hackclub.css', type: 'text/css; charset=utf-8' }],
+  ['/assets/hackclub.js', { file: 'assets/hackclub.js', type: 'text/javascript; charset=utf-8' }],
+]);
+const staticAssetCache = new Map();
 let wrappedAudioCache = null;
 const PAGES = {
   '/dashboard': 'dashboard',
+  '/settings': 'settings',
   '/j-log': 'j-log',
   '/huddles': 'huddles',
   '/channels': 'channels',
-  '/recaps': 'recaps',
+  '/feedback': 'feedback',
   '/admin': 'admin',
   '/users': 'users',
   '/messages': 'messages',
   '/opencode': 'opencode',
 };
+// The Asteria channel the first sign-in prompt asks people to join. Overridable
+// by env because a channel id is workspace specific and should not need a code
+// change if the community channel moves.
+const JOIN_CHANNEL_ID = String(
+  process.env.ASTERIA_JOIN_CHANNEL_ID || process.env.ORBIT_JOIN_CHANNEL_ID || 'C0CDBUL6T35',
+).trim();
+const JOIN_CHANNEL_FALLBACK_NAME =
+  String(process.env.ASTERIA_JOIN_CHANNEL_NAME || process.env.ORBIT_JOIN_CHANNEL_NAME || 'orbiting').trim() ||
+  'orbiting';
 // Long enough to stop a channel being a nuisance for a while without needing a
 // separate unpause control.
 const PAUSE_SECONDS = 60 * 60 * 12;
@@ -64,6 +120,7 @@ export function createDashboardServer({
   // Shared with the App Home, so a channel's member list is read once for both.
   channelMembers: injectedChannelMembers = null,
 }) {
+  let requestCount = 0;
   const eventsFilePath = process.env.ASTERIA_STATUS_FILE || path.join(repoRoot, 'data', 'status-events.json');
   const cachet = injectedCachet || createCachetDirectory({ logger });
   const flaron = injectedFlaron || createFlaronDirectory({ logger });
@@ -86,7 +143,24 @@ export function createDashboardServer({
   const STATS_TTL_MS = 15_000;
   const STATS_CACHE_MAX = 120;
   const viewerKey = (session) => `${session?.session?.slack_user_id || 'anon'}:${session?.permissions?.role || 'none'}`;
-  const invalidateStats = () => statsCache.clear();
+  const publicDataCache = new Map();
+  const invalidateStats = () => {
+    statsCache.clear();
+    publicDataCache.clear();
+  };
+  async function publicData({ page = 1, pageSize = 10 } = {}) {
+    const key = `${Math.max(1, Number(page) || 1)}:${Math.max(1, Number(pageSize) || 10)}`;
+    const hit = publicDataCache.get(key);
+    if (hit && Date.now() - hit.at < 20_000) {
+      return hit.body;
+    }
+    const body = await buildPublicData({ store, botChannels, cachet, page, pageSize });
+    if (publicDataCache.size > 80) {
+      publicDataCache.clear();
+    }
+    publicDataCache.set(key, { at: Date.now(), body });
+    return body;
+  }
 
   /**
    * The leaderboard on its own.
@@ -105,18 +179,26 @@ export function createDashboardServer({
     const rows = store.listHuddleLeaderboard(25, scope);
     const profiles = cachet && rows.length ? await cachet.list(rows.map((row) => row.user_id)).catch(() => ({})) : {};
     const managers = new Set(store.listHuddleChannels().flatMap((channel) => parseOwnerIds(channel.owner_ids)));
+    const dashboardUsers = new Map(
+      (typeof store.listDashboardUsers === 'function' ? store.listDashboardUsers() : []).map((row) => [
+        row.slack_user_id,
+        row,
+      ]),
+    );
     return rows.map((row, index) => {
       const profile = profiles[row.user_id] || {};
+      const userRow = dashboardUsers.get(row.user_id);
       return {
         rank: index + 1,
         key: row.user_id,
         userId: row.user_id,
         points: Number(row.points) || 0,
-        displayName: profile.displayName || profile.realName || row.user_id,
+        displayName: profile.displayName || profile.realName || userRow?.display_name || row.user_id,
         realName: profile.realName || '',
         pronouns: profile.pronouns || '',
         imageUrl: profile.imageUrl || (cachet ? cachet.avatarUrl(row.user_id) : ''),
         profileUrl: cachet ? cachet.profileUrl(row.user_id) : '',
+        profilePath: userRow && Number(userRow.profile_public) === 1 && userRow.username ? `/@${userRow.username}` : '',
         channelManager: managers.has(row.user_id),
       };
     });
@@ -151,10 +233,7 @@ export function createDashboardServer({
     statsCache.set(key, { at: Date.now(), body });
     return body;
   }
-  // A member can post a recap, but not fifty of them in a minute.
-  const recapPosts = new Map();
-  const RECAP_LIMIT = 10;
-  const RECAP_WINDOW_MS = 60 * 60 * 1000;
+
   const INFO_TTL_MS = 10 * 60 * 1000;
   const cachedInfo = async (channelId, compute) => {
     const hit = infoCache.get(channelId);
@@ -210,6 +289,9 @@ export function createDashboardServer({
     client,
     store,
     logger,
+    hackclubClientId: process.env.HACKCLUB_AUTH_CLIENT_ID || '',
+    hackclubClientSecret: process.env.HACKCLUB_AUTH_CLIENT_SECRET || '',
+    hackclubBaseUrl: process.env.HACKCLUB_AUTH_BASE_URL || 'https://auth.hackclub.com',
     slackClientId: process.env.SLACK_CLIENT_ID || '',
     slackClientSecret: process.env.SLACK_CLIENT_SECRET || '',
   });
@@ -217,6 +299,112 @@ export function createDashboardServer({
   // settings is a per channel question, so it is asked here rather than trusted
   // from whatever list happened to be in the session cookie.
   const permissions = createPermissions({ store });
+
+  /**
+   * Display names for a set of channels, merging what we already saved in the
+   * database with a Slack lookup. Used everywhere a channel is named so a raw
+   * C... id never leaks into a filter, card or timeline.
+   */
+  async function resolveChannelNames(channelIds = []) {
+    const ids = [...new Set((channelIds || []).filter(Boolean).map(String))];
+    const out = {};
+    if (!ids.length) {
+      return out;
+    }
+    const wanted = new Set(ids);
+    for (const row of store.listTrackedHuddleChannels()) {
+      if (row?.channel_id && row.name && wanted.has(row.channel_id)) {
+        out[row.channel_id] = row.name;
+      }
+    }
+    try {
+      if (typeof botChannels?.names === 'function') {
+        const fromSlack = await botChannels.names(ids).catch(() => ({}));
+        for (const [id, name] of Object.entries(fromSlack || {})) {
+          if (name && wanted.has(id)) {
+            out[id] = String(name).replace(/^#/, '');
+          }
+        }
+      }
+    } catch {
+      // Stored names are enough; never fail a page for a Slack lookup.
+    }
+    return out;
+  }
+
+  function getFeatures() {
+    if (typeof store.getFeatureFlags === 'function') {
+      return store.getFeatureFlags();
+    }
+    return {
+      wrapped: true,
+      feedback: true,
+      publicProfiles: true,
+      joinPrompt: true,
+      publicLeaderboard: true,
+    };
+  }
+
+  /** The channel name for the first-sign-in Join prompt, with a safe fallback. */
+  async function joinChannelInfo() {
+    if (!JOIN_CHANNEL_ID) {
+      return null;
+    }
+    const info = await cachedInfo(`${JOIN_CHANNEL_ID}:join`, async () => {
+      try {
+        if (typeof client?.conversations?.info !== 'function') {
+          return null;
+        }
+        const response = await client.conversations.info({ channel: JOIN_CHANNEL_ID });
+        const name = String(response?.channel?.name || '').trim();
+        return { id: JOIN_CHANNEL_ID, name: name || JOIN_CHANNEL_FALLBACK_NAME };
+      } catch {
+        return null;
+      }
+    });
+    return info || { id: JOIN_CHANNEL_ID, name: JOIN_CHANNEL_FALLBACK_NAME };
+  }
+
+  function joinChannelErrorMessage(code) {
+    if (code === 'missing_scope' || code === 'not_allowed_token_type') {
+      return 'Slack would not let Asteria add you automatically. Open the channel in Slack and join there.';
+    }
+    if (code === 'user_is_restricted' || code === 'restricted_action') {
+      return 'Your Slack workspace needs an admin to add you to that channel. Open it in Slack and ask to join.';
+    }
+    if (code === 'channel_not_found') {
+      return 'Asteria cannot see that channel right now. Open it in Slack instead.';
+    }
+    return 'Asteria could not add you to the channel automatically. Open it in Slack and join there.';
+  }
+
+  async function inviteToJoinChannel(userId) {
+    const channel = await joinChannelInfo();
+    if (!channel) {
+      return { ok: false, status: 400, error: 'No join channel is configured.', channel: null };
+    }
+    try {
+      if (typeof client?.conversations?.join === 'function') {
+        await client.conversations.join({ channel: channel.id });
+      }
+    } catch {
+      // Already in the channel, private, or missing scope. The invite owns the error.
+    }
+    try {
+      if (typeof client?.conversations?.invite !== 'function') {
+        throw Object.assign(new Error('invite unavailable'), { data: { error: 'invite_unavailable' } });
+      }
+      await client.conversations.invite({ channel: channel.id, users: userId });
+      return { ok: true, channel };
+    } catch (error) {
+      const code = String(error?.data?.error || error?.message || '');
+      if (code === 'already_in_channel') {
+        return { ok: true, channel, already: true };
+      }
+      logger.warn?.('[dashboard] join channel invite failed', code || error);
+      return { ok: false, status: 502, error: joinChannelErrorMessage(code), channel };
+    }
+  }
 
   function readSession(req) {
     const cookies = parseCookies(req.headers.cookie || '');
@@ -251,7 +439,7 @@ export function createDashboardServer({
       'x-frame-options': 'DENY',
       'referrer-policy': 'same-origin',
       'content-security-policy':
-        "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' https: data:; font-src 'self'; media-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+        "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' https: data:; font-src 'self'; media-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
     });
     res.end(html);
   }
@@ -261,9 +449,22 @@ export function createDashboardServer({
     res.end();
   }
 
+  function cookieDomain(req) {
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase()
+      .split(':')[0];
+    return host.endsWith('.navaratne.uk') ? '.navaratne.uk' : '';
+  }
+
+  function cookieAttrs(req, maxAge) {
+    const domain = cookieDomain(req);
+    return `Path=/${domain ? `; Domain=${domain}` : ''}; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${isSecure(req) ? '; Secure' : ''}`;
+  }
+
   function sessionCookie(token, req) {
-    const secure = isSecure(req);
-    return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_MAX_AGE_SECONDS}${secure ? '; Secure' : ''}`;
+    return `${SESSION_COOKIE}=${token}; ${cookieAttrs(req, SESSION_MAX_AGE_SECONDS)}`;
   }
 
   // Anything that changes how the bot behaves is limited to people who already
@@ -273,7 +474,9 @@ export function createDashboardServer({
     if (!session) {
       return false;
     }
-    return permissions.mayConfigureChannel(session.session.slack_user_id, channelId);
+    return (
+      hasGrant(session, 'manage_channels') || permissions.mayConfigureChannel(session.session.slack_user_id, channelId)
+    );
   }
 
   function requireManager(res, session) {
@@ -288,11 +491,41 @@ export function createDashboardServer({
     return true;
   }
 
-  // An admin viewer can open every admin surface, but only the real owner can
-  // change anything. A fake admin gets a 403 with `sike: true`, which the client
-  // turns into a full screen SIKE.
+  // An admin viewer can open the admin surfaces. The real owner can change
+  // anything; a granted user can use the sections they were given; a fake admin
+  // sees everything and gets the joke when they try to write.
+  function hasGrant(session, permission) {
+    return Boolean(
+      session?.permissions.isOwner ||
+        (Array.isArray(session?.permissions.grants) && session.permissions.grants.includes(permission)),
+    );
+  }
+
   function isAdminViewer(session) {
-    return Boolean(session?.permissions.isOwner || session?.permissions.fakeAdmin);
+    if (!session) {
+      return false;
+    }
+    if (session.permissions.isOwner || session.permissions.fakeAdmin) {
+      return true;
+    }
+    const grants = Array.isArray(session.permissions.grants) ? session.permissions.grants : [];
+    return grants.length > 0;
+  }
+
+  function requireCapability(res, session, permission) {
+    if (!session) {
+      sendJson(res, 401, { error: 'Sign in first' });
+      return false;
+    }
+    if (session.permissions.fakeAdmin) {
+      sike(res);
+      return false;
+    }
+    if (!hasGrant(session, permission)) {
+      sendJson(res, 403, { error: 'Not allowed' });
+      return false;
+    }
+    return true;
   }
 
   function sike(res) {
@@ -365,8 +598,8 @@ export function createDashboardServer({
     return renderErrorPage({
       title: 'No such huddle',
       heading: 'No such huddle',
-      body: `<p>If this is your huddle, <a href="/login">sign in with Slack</a> and try again.</p>
-<p class="small muted">Huddle pages are only visible to Orbit's owner and to people who were in the huddle.</p>`,
+      body: `<p>If this is your huddle, <a href="/login">sign in with Hack Club</a> and try again.</p>
+<p class="small muted">Huddle pages are only visible to Asteria's owner and to people who were in the huddle.</p>`,
     });
   }
 
@@ -446,17 +679,20 @@ export function createDashboardServer({
     const timezone = huddleStore.getSettings().timezone || 'UTC';
     const isLive = huddle.status === 'active' && !huddle.ended_at;
     const durationSeconds = huddle.ended_at && huddle.started_at ? Math.max(0, huddle.ended_at - huddle.started_at) : 0;
+    const storedChannelName = huddleStore.getHuddleChannel(huddle.channel_id || '')?.name || '';
+    const resolvedChannelNames = huddle.channel_id ? await resolveChannelNames([huddle.channel_id]) : {};
+    const channelDisplayName =
+      flaronRecord?.name || resolvedChannelNames[huddle.channel_id] || huddle.channel_name || storedChannelName || '';
 
     return {
       huddle,
       participants,
-      channel: {
-        // Flaron is the authority on the name. If it cannot answer, fall back to
-        // the raw id rather than a Slack channel link, which would render as
-        // "#unknown" in some contexts.
-        name: flaronRecord?.name || '',
-        isPrivate: huddleStore.getHuddleChannel(huddle.channel_id || '')?.is_private ?? -1,
-      },
+      channel: (() => {
+        return {
+          name: channelDisplayName,
+          isPrivate: huddleStore.getHuddleChannel(huddle.channel_id || '')?.is_private ?? -1,
+        };
+      })(),
       totalPoints: awards.reduce((sum, award) => sum + award.points, 0),
       startedLabel: huddle.started_at
         ? DateTime.fromSeconds(huddle.started_at, { zone: timezone }).toFormat('d LLL yyyy, HH:mm')
@@ -531,48 +767,32 @@ export function createDashboardServer({
     return typeof value === 'string' && /^[A-Za-z0-9]{1,32}$/.test(value) ? value : '';
   }
 
-  async function resolveChannelBySlug(slug) {
-    const ids = await botChannels.list();
-    const names = await botChannels.names(ids);
-    const wanted = String(slug || '').toLowerCase();
-    if (/^c[a-z0-9]{6,}$/.test(wanted) && ids.includes(slug.toUpperCase())) {
-      return { id: slug.toUpperCase(), name: names[slug.toUpperCase()] || slug.toUpperCase() };
-    }
-    for (const id of ids) {
-      const name = names[id] || '';
-      if (name && channelSlug(name) === wanted) {
-        return { id, name };
-      }
-    }
-    return null;
-  }
-
   async function describeHuddleConfig(session) {
     const { channels, available } = await describeHuddleChannels({
       store,
       botChannels,
       userId: session?.session?.slack_user_id || '',
-      isAdminViewer: Boolean(session?.permissions.fakeAdmin),
+      isAdminViewer: Boolean(session?.permissions.fakeAdmin || hasGrant(session, 'manage_channels')),
     });
 
     const ownerIds = [...new Set(channels.flatMap((c) => c.ownerIds))];
     const profiles = ownerIds.length ? await cachet.list(ownerIds).catch(() => ({})) : {};
     const now = nowEpochSeconds();
-    const recapCounts = typeof store.countHuddleRecaps === 'function' ? store.countHuddleRecaps() : {};
 
     const cards = channels.map((channel) => {
       const pausedUntil = channel.pausedUntil;
       return {
         channelId: channel.channelId,
-        name: channel.name || channel.channelId,
+        name: channel.name || 'Unknown channel',
         enabled: channel.enabled,
         auto_replies: channel.autoReplies,
         restrict_triggers: channel.restrictTriggers,
         condensed_review: channel.condensed,
+        visibility: channel.visibility || 'unknown',
         paused: pausedUntil > now,
         pausedUntilLabel:
           pausedUntil > now ? new Date(pausedUntil * 1000).toISOString().slice(0, 16).replace('T', ' ') : 'never',
-        recapCount: recapCounts[channel.channelId] || 0,
+        bot_banned: Boolean(channel.banned ?? channel.botBanned),
         owners: channel.ownerIds.map((id) => ({
           id,
           name: profiles[id]?.displayName || profiles[id]?.realName || '',
@@ -593,7 +813,7 @@ export function createDashboardServer({
    */
   async function describeAdmin() {
     const inBot = await botChannels.list();
-    const names = await botChannels.names(inBot);
+    const names = await resolveChannelNames(inBot);
     const configured = new Set(store.listHuddleChannels().map((c) => c.channel_id));
     const huddles = store.listHuddles();
     const noChannel = huddles.filter((h) => !h.channel_id);
@@ -634,16 +854,32 @@ export function createDashboardServer({
         'channels the bot is in': String(inBot.length),
         'with settings here': String([...configured].filter((id) => inBot.includes(id)).length),
         'tracked but unconfigured': String([...configured].filter((id) => !inBot.includes(id)).length),
-        names: inBot.map((id) => `#${names[id] || id}`).join(', ') || 'none',
+        names: inBot.map((id) => `#${names[id] || 'unknown channel'}`).join(', ') || 'none',
       },
+      recentActivity: store.listTriggerLog(25, inBot).map((row) => ({
+        id: row.id,
+        at: row.created_at || '',
+        userId: row.user_id || '',
+        action: row.action || '',
+        detail: row.detail || '',
+        channelId: row.channel_id || '',
+        channelName: row.channel_id ? names[row.channel_id] || '' : '',
+      })),
+      orchard: await buildOrchardStats({
+        startedAt,
+        requestCount,
+        databaseStats: remoteDatabaseStats,
+      }),
     };
   }
 
   /**
-   * Everyone with a relationship to the dashboard. Fake admins are shown as
-   * owners on purpose: from the inside this panel is supposed to look real.
+   * Everyone with a relationship to Asteria: anyone who has scored points, signed
+   * in, manages a channel or is on the owner/fake admin list. Cachet is the
+   * source of names, pronouns and avatars. Fake admins are still shown as owners
+   * to non-owners on purpose: from the inside this panel looks real.
    */
-  function describeUsers({ viewerIsOwner = false } = {}) {
+  async function describeUsers({ viewerIsOwner = false } = {}) {
     const settings = store.getSettings();
     const ownerId = settings.personal_channel_owner_id;
     const fakeIds = store.getFakeAdminIds();
@@ -651,30 +887,163 @@ export function createDashboardServer({
       store.listHuddleChannels().flatMap((row) => parseOwnerIds(row.owner_ids).filter((id) => id !== ownerId)),
     );
     const seen = new Map(store.listDashboardUsers().map((row) => [row.slack_user_id, row]));
-    const ids = new Set([ownerId, ...fakeIds, ...managers, ...seen.keys()].filter(Boolean));
-    const users = [...ids].map((id) => {
+    const rawPoints = new Map(store.listHuddleLeaderboardRaw().map((row) => [row.user_id, Number(row.points) || 0]));
+    const ids = new Set([
+      ownerId,
+      ...fakeIds,
+      ...managers,
+      ...seen.keys(),
+      ...[...rawPoints.keys()].filter((id) => rawPoints.get(id) > 0),
+    ]);
+    const cleanIds = [...ids].filter(Boolean);
+    const profiles = cachet && cleanIds.length ? await cachet.list(cleanIds).catch(() => ({})) : {};
+    const entryById = new Map(
+      store
+        .listHuddleLeaderboardAll()
+        .map((row, index) => [row.user_id, { rank: index + 1, points: Number(row.points) || 0 }]),
+    );
+    const users = cleanIds.map((id) => {
       const row = seen.get(id) || {};
+      const profile = profiles[id] || {};
       const role = id === ownerId || fakeIds.includes(id) ? 'owner' : managers.has(id) ? 'manager' : 'user';
+      const raw = rawPoints.get(id) || 0;
       return {
         id,
-        name: row.display_name || '',
+        name: profile.displayName || row.display_name || profile.realName || id,
+        realName: profile.realName || '',
+        pronouns: profile.pronouns || '',
+        avatarUrl: profile.imageUrl || (cachet ? cachet.avatarUrl(id) : ''),
         role,
+        points: raw,
+        rank: entryById.get(id)?.rank || 0,
         optedIn: row.leaderboard_opt_in == null ? true : Number(row.leaderboard_opt_in) === 1,
+        theme: normalizeTheme(row.theme),
+        joinPromptDone: Number(row.join_prompt_done || 0) === 1,
         lastLoginAt: row.last_login_at || '',
+        banned: Number(row.banned || 0) === 1,
+        isBot: Number(row.is_bot || 0) === 1,
+        username: row.username || '',
+        profilePublic: Number(row.profile_public || 0) === 1,
+        permissions: (() => {
+          try {
+            const parsed = JSON.parse(row.permissions || '[]');
+            return Array.isArray(parsed) ? parsed : [];
+          } catch {
+            return [];
+          }
+        })(),
+        hasHackclub: Boolean(row.hackclub_id),
+        slackUsername: row.slack_username || '',
         // Only the real owner is told who is a fake admin. A fake admin sees the
         // cosmetic owner label and a toggle that looks live, which is the joke.
         fakeAdmin: viewerIsOwner ? fakeIds.includes(id) : role === 'owner',
       };
     });
     const order = { owner: 0, manager: 1, user: 2 };
-    users.sort((a, b) => order[a.role] - order[b.role] || a.id.localeCompare(b.id));
+    users.sort(
+      (a, b) => b.points - a.points || order[a.role] - order[b.role] || String(a.name).localeCompare(String(b.name)),
+    );
     return {
       users,
       counts: {
         owner: users.filter((u) => u.role === 'owner').length,
         manager: users.filter((u) => u.role === 'manager').length,
         user: users.filter((u) => u.role === 'user').length,
+        total: users.length,
+        banned: users.filter((u) => u.banned).length,
+        bots: users.filter((u) => u.isBot).length,
+        scored: users.filter((u) => u.points > 0).length,
       },
+      permissionChoices: DASHBOARD_PERMISSIONS,
+    };
+  }
+
+  async function describeUserDetail(userId, { viewerIsOwner = false } = {}) {
+    const id = String(userId || '')
+      .trim()
+      .toUpperCase();
+    if (!isSlackUserId(id)) {
+      return null;
+    }
+    const settings = store.getSettings();
+    const ownerId = settings.personal_channel_owner_id;
+    const fakeIds = store.getFakeAdminIds();
+    const managers = new Set(
+      store
+        .listHuddleChannels()
+        .flatMap((row) => parseOwnerIds(row.owner_ids).filter((managerId) => managerId !== ownerId)),
+    );
+    const row = store.getDashboardUser(id) || {};
+    const profile = cachet ? await cachet.fetchProfile(id).catch(() => null) : null;
+    const entry = store.getHuddleLeaderboardEntry(id);
+    const huddles = store.listUserHuddles(id, { limit: 50 });
+    const channelNames = await resolveChannelNames(huddles.map((huddle) => huddle.channelId).filter(Boolean));
+    for (const huddle of huddles) {
+      huddle.channelName = huddle.channelName || channelNames[huddle.channelId] || 'Unknown channel';
+    }
+    const manualPoints = typeof store.listManualPoints === 'function' ? store.listManualPoints(id, { limit: 25 }) : [];
+    const byChannel = new Map();
+    let totalSeconds = 0;
+    for (const huddle of huddles) {
+      totalSeconds += huddle.seconds || 0;
+      const key = huddle.channelId || 'unknown';
+      const bucket = byChannel.get(key) || {
+        channelId: huddle.channelId || '',
+        channelName: huddle.channelName || 'Unknown channel',
+        huddles: 0,
+        points: 0,
+        seconds: 0,
+      };
+      bucket.huddles += 1;
+      bucket.points += huddle.points || 0;
+      bucket.seconds += huddle.seconds || 0;
+      byChannel.set(key, bucket);
+    }
+    const permissions = (() => {
+      try {
+        const parsed = JSON.parse(row.permissions || '[]');
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    })();
+    const role = id === ownerId || fakeIds.includes(id) ? 'owner' : managers.has(id) ? 'manager' : 'user';
+    return {
+      id,
+      name: profile?.displayName || row.display_name || profile?.realName || id,
+      realName: profile?.realName || '',
+      pronouns: profile?.pronouns || '',
+      avatarUrl: profile?.imageUrl || (cachet ? cachet.avatarUrl(id) : ''),
+      role,
+      fakeAdmin: viewerIsOwner ? fakeIds.includes(id) : role === 'owner',
+      points: entry.points,
+      rank: entry.rank,
+      ranked: entry.ranked,
+      banned: Number(row.banned || 0) === 1,
+      isBot: Number(row.is_bot || 0) === 1,
+      optedIn: row.leaderboard_opt_in == null ? true : Number(row.leaderboard_opt_in) === 1,
+      theme: normalizeTheme(row.theme),
+      username: row.username || '',
+      profilePublic: Number(row.profile_public || 0) === 1,
+      permissions,
+      permissionChoices: DASHBOARD_PERMISSIONS,
+      hackclubId: row.hackclub_id || '',
+      email: row.email || '',
+      slackUsername: row.slack_username || '',
+      lastLoginAt: row.last_login_at || '',
+      createdAt: row.created_at || '',
+      totalSeconds,
+      huddleCount: huddles.length,
+      channels: [...byChannel.values()].sort((a, b) => b.points - a.points || b.huddles - a.huddles),
+      recentHuddles: huddles.slice(0, 12),
+      manualPoints,
+      managedChannels: store
+        .listHuddleChannels()
+        .filter((channel) => parseOwnerIds(channel.owner_ids).includes(id))
+        .map((channel) => ({
+          id: channel.channel_id,
+          name: channel.name || 'Unknown channel',
+        })),
     };
   }
 
@@ -750,6 +1119,7 @@ export function createDashboardServer({
   server.headersTimeout = 15_000;
 
   async function handle(req, res) {
+    requestCount += 1;
     let url;
     try {
       url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
@@ -805,49 +1175,84 @@ export function createDashboardServer({
       return;
     }
 
-    // The old host stops being a product and becomes a notice. Health and RSS
-    // keep working so a monitor never starts paging during the move, auth
-    // callbacks are allowed through so a sign in that started on the old domain
-    // finishes, and the API keeps answering so a tab left open does not break.
-    if (
-      method === 'GET' &&
-      isLegacyHost(req.headers.host) &&
-      !route.startsWith('/auth/') &&
-      !route.startsWith('/api/') &&
-      route !== '/avatar'
-    ) {
-      sendHtml(res, 200, renderRebrandPage({ path: url.pathname, search: url.search }));
+    // orbit.navaratne.uk redirects to asteria.navaratne.uk, keeping the path
+    // and query. Auth callbacks stay reachable on the legacy host so a sign in
+    // that started there can finish and land on the new domain.
+    if ((method === 'GET' || method === 'HEAD') && isLegacyHost(req.headers.host) && !route.startsWith('/auth/')) {
+      res.writeHead(301, {
+        location: legacyRedirectTarget({ path: url.pathname, search: url.search }),
+        'cache-control': 'no-store',
+      });
+      res.end();
       return;
     }
 
     if (route === '/login') {
-      if (!auth.oauthConfigured) {
-        // Slack OAuth is not configured, so the only way in is the sign in link
-        // the bot DMs. Say that on the landing page rather than bouncing back to
-        // a page with no explanation.
-        redirect(res, '/?notice=dm-link');
+      if (!auth.hackclubAuthConfigured && !auth.slackAuthConfigured) {
+        // Sign in is not configured yet. Say so on the landing page rather than
+        // bouncing to a page with no explanation.
+        redirect(res, '/?notice=hackclub-auth');
         return;
       }
       const state = auth.randomState();
       const nonce = auth.randomState();
-      const cookieAttrs = `Path=/; HttpOnly; SameSite=Lax; Max-Age=600${isSecure(req) ? '; Secure' : ''}`;
-      // Remember where they were going. Without this, following a huddle link
-      // while signed out dropped you on the dashboard after signing in, which
-      // looks exactly like the link did nothing.
+      const loginCookieAttrs = cookieAttrs(req, 600);
       const next = safeNextRoute(url.searchParams.get('next'));
       res.writeHead(302, {
-        location: auth.slackAuthorizeUrl(req, state, nonce),
-        // Three cookies, so they have to be an array. Joining them into one header
-        // with "; " is parsed inconsistently and silently dropped the nonce, which
-        // turned the nonce check in the callback into a no-op.
+        location: auth.hackclubAuthConfigured
+          ? auth.hackclubAuthorizeUrl(req, state, nonce)
+          : auth.slackAuthorizeUrl(req, state, nonce),
         'set-cookie': [
-          `asteria_oauth_state=${state}; ${cookieAttrs}`,
-          `asteria_oauth_nonce=${nonce}; ${cookieAttrs}`,
-          `${next ? `asteria_oauth_next=${encodeURIComponent(next)}; ${cookieAttrs}` : ''}`,
+          `asteria_oauth_state=${state}; ${loginCookieAttrs}`,
+          `asteria_oauth_nonce=${nonce}; ${loginCookieAttrs}`,
+          `${next ? `asteria_oauth_next=${encodeURIComponent(next)}; ${loginCookieAttrs}` : ''}`,
         ].filter(Boolean),
         'cache-control': 'no-store',
       });
       res.end();
+      return;
+    }
+
+    if (route === '/auth/hackclub/callback') {
+      const state = url.searchParams.get('state') || '';
+      const cookies = parseCookies(req.headers.cookie || '');
+      const expected = cookies.asteria_oauth_state;
+      const expectedNonce = cookies.asteria_oauth_nonce || '';
+      if (!expected || !expectedNonce || state !== expected) {
+        sendHtml(res, 400, renderLanding({ signedIn: Boolean(readSession(req)), notice: LANDING_NOTICES.expired }));
+        return;
+      }
+      try {
+        const profile = await auth.exchangeHackclubCode(req, url.searchParams.get('code') || '', expectedNonce);
+        const permissions = resolvePermissions({ store, slackUserId: profile.slackUserId });
+        const token = auth.completeLogin({
+          slackUserId: profile.slackUserId,
+          displayName: profile.displayName || '',
+          hackclubId: profile.hackclubId || '',
+          email: profile.email || '',
+          slackUsername: profile.slackUsername || '',
+          permissions,
+        });
+        const nextPath = safeNextRoute(decodeURIComponent(cookies.asteria_oauth_next || '')) || '/dashboard';
+        const location = isLegacyHost(req.headers.host) ? `${mainSiteUrl()}${nextPath}` : nextPath;
+        const clearBase = `Path=/${cookieDomain(req) ? `; Domain=${cookieDomain(req)}` : ''}; Max-Age=0`;
+        res.writeHead(302, {
+          location,
+          'set-cookie': [
+            sessionCookie(token, req),
+            `asteria_oauth_state=; ${clearBase}`,
+            `asteria_oauth_nonce=; ${clearBase}`,
+            `asteria_oauth_next=; ${clearBase}`,
+          ],
+          'cache-control': 'no-store',
+        });
+        res.end();
+      } catch (error) {
+        logger.warn?.('[dashboard] Hack Club Auth sign-in failed', error.message);
+        const code =
+          error?.status === 403 ? 'banned' : /Slack/i.test(error.message || '') ? 'hackclub-slack' : 'hackclub';
+        redirect(res, `/?error=${code}`);
+      }
       return;
     }
 
@@ -869,13 +1274,16 @@ export function createDashboardServer({
           displayName: slackUser.profile?.display_name || '',
           permissions,
         });
+        const nextPath = safeNextRoute(safeDecode(cookies.asteria_oauth_next || '')) || '/dashboard';
+        const location = isLegacyHost(req.headers.host) ? `${mainSiteUrl()}${nextPath}` : nextPath;
+        const clearBase = `Path=/${cookieDomain(req) ? `; Domain=${cookieDomain(req)}` : ''}; Max-Age=0`;
         res.writeHead(302, {
-          location: safeNextRoute(safeDecode(cookies.asteria_oauth_next || '')) || '/dashboard',
+          location,
           'set-cookie': [
             sessionCookie(token, req),
-            'asteria_oauth_state=; Path=/; Max-Age=0',
-            'asteria_oauth_nonce=; Path=/; Max-Age=0',
-            'asteria_oauth_next=; Path=/; Max-Age=0',
+            `asteria_oauth_state=; ${clearBase}`,
+            `asteria_oauth_nonce=; ${clearBase}`,
+            `asteria_oauth_next=; ${clearBase}`,
           ],
           'cache-control': 'no-store',
         });
@@ -902,11 +1310,20 @@ export function createDashboardServer({
         return;
       }
       const permissions = resolvePermissions({ store, slackUserId: result.slackUserId });
-      const token = auth.completeLogin({
-        slackUserId: result.slackUserId,
-        displayName: store.getDashboardUser?.(result.slackUserId)?.display_name || '',
-        permissions,
-      });
+      let token;
+      try {
+        token = auth.completeLogin({
+          slackUserId: result.slackUserId,
+          displayName: store.getDashboardUser?.(result.slackUserId)?.display_name || '',
+          permissions,
+        });
+      } catch (error) {
+        if (error?.status === 403) {
+          redirect(res, '/?error=banned');
+          return;
+        }
+        throw error;
+      }
       // Straight into the dashboard with the session already set, which is the
       // whole point of a link: nothing to copy, nothing to type.
       res.writeHead(302, {
@@ -927,7 +1344,7 @@ export function createDashboardServer({
       }
       res.writeHead(302, {
         location: '/',
-        'set-cookie': `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${isSecure(req) ? '; Secure' : ''}`,
+        'set-cookie': `${SESSION_COOKIE}=; ${cookieAttrs(req, 0)}`,
         'cache-control': 'no-store',
       });
       res.end();
@@ -980,6 +1397,26 @@ export function createDashboardServer({
         total: result.costUsd,
         delta: result.delta,
       });
+      return;
+    }
+
+    // The public side: aggregate numbers and a leaderboard for public channels
+    // only, with opted-out people excluded and no private channel or member
+    // detail in the payload. No session is needed.
+    if (route === '/api/public' && method === 'GET') {
+      const page = Math.max(1, Number.parseInt(url.searchParams.get('page') || '1', 10) || 1);
+      const pageSize = Math.max(1, Math.min(50, Number.parseInt(url.searchParams.get('limit') || '10', 10) || 10));
+      const data = await publicData({ page, pageSize });
+      if (getFeatures().publicLeaderboard === false) {
+        sendJson(
+          res,
+          200,
+          { ...data, leaderboard: [], pagination: { page: 1, pageSize, totalPages: 1, totalPeople: 0 } },
+          { 'cache-control': 'public, max-age=20' },
+        );
+        return;
+      }
+      sendJson(res, 200, data, { 'cache-control': 'public, max-age=20' });
       return;
     }
 
@@ -1095,10 +1532,7 @@ export function createDashboardServer({
         channelIds: visibleChannelIds,
         sort,
       });
-      const names =
-        visibleChannelIds.length && typeof botChannels.names === 'function'
-          ? await botChannels.names(visibleChannelIds).catch(() => ({}))
-          : {};
+      const names = await resolveChannelNames(visibleChannelIds);
       const now = Math.floor(Date.now() / 1000);
       const scoped = huddles.filter((huddle) => visibleChannelIds.includes(huddle.channelId));
       // Build the filter from every channel that has huddles, not just the ones
@@ -1106,17 +1540,17 @@ export function createDashboardServer({
       const allChannelIds = store
         .listHuddleChannelIds({ channelIds: visibleChannelIds })
         .filter((id) => visibleChannelIds.includes(id));
-      const allNames =
-        allChannelIds.length && typeof botChannels.names === 'function'
-          ? await botChannels.names(allChannelIds).catch(() => names)
-          : names;
-      const channels = allChannelIds.map((id) => ({ id, name: allNames[id] || names[id] || id }));
+      const allNames = await resolveChannelNames(allChannelIds);
+      const channels = allChannelIds.map((id) => ({
+        id,
+        name: allNames[id] || names[id] || 'Unknown channel',
+      }));
       sendJson(res, 200, {
         total,
         channels,
         huddles: scoped.map((huddle) => ({
           ...huddle,
-          channelName: names[huddle.channelId] || huddle.channelId,
+          channelName: names[huddle.channelId] || allNames[huddle.channelId] || huddle.channelName || 'Unknown channel',
           durationSeconds: huddle.endedAt
             ? Math.max(0, huddle.endedAt - huddle.startedAt)
             : Math.max(0, now - huddle.startedAt),
@@ -1156,7 +1590,40 @@ export function createDashboardServer({
       return;
     }
 
-    if (route === '/api/me/agreement') {
+    if (route === '/api/feedback') {
+      if (getFeatures().feedback === false) {
+        sendJson(res, 404, { error: 'Feedback is turned off.' });
+        return;
+      }
+      if (!auth_) {
+        sendJson(res, 401, { error: 'Sign in first.' });
+        return;
+      }
+      const userId = auth_.session.slack_user_id;
+      if (method === 'GET') {
+        sendJson(res, 200, { feedback: store.listFeedback({ userId }) });
+        return;
+      }
+      if (method === 'POST') {
+        const body = await readJsonBody(req, 16384);
+        const text = String(body?.body || '').trim();
+        if (!text) {
+          sendJson(res, 400, { error: 'Write something first.' });
+          return;
+        }
+        if (text.length > 4000) {
+          sendJson(res, 400, { error: 'Keep it under 4000 characters.' });
+          return;
+        }
+        const row = store.createFeedback({ userId, body: text, page: String(body?.page || '').slice(0, 80) });
+        sendJson(res, 200, { ok: true, feedback: row });
+        return;
+      }
+      sendJson(res, 405, { error: 'Method not allowed' });
+      return;
+    }
+
+    if (route === '/api/me/settings') {
       if (!auth_) {
         sendJson(res, 401, { error: 'Sign in first.' });
         return;
@@ -1164,28 +1631,112 @@ export function createDashboardServer({
       const userId = auth_.session.slack_user_id;
       if (method === 'POST') {
         const body = await readJsonBody(req);
-        if (typeof body.agreed !== 'boolean') {
-          sendJson(res, 400, { error: 'agreed must be true or false' });
-          return;
+        if (body?.theme !== undefined) {
+          const theme = String(body.theme || '')
+            .trim()
+            .toLowerCase();
+          if (!ORBIT_THEMES.some((entry) => entry.id === theme)) {
+            sendJson(res, 400, { error: 'That is not one of the themes.' });
+            return;
+          }
+          store.setDashboardTheme(userId, theme);
         }
-        store.setUserAgreement(userId, { version: RECAP_AGREEMENT_VERSION, agreed: body.agreed });
-      } else if (method !== 'GET') {
+        if (body?.username !== undefined) {
+          const username = String(body.username || '')
+            .trim()
+            .toLowerCase()
+            .replace(/^@/, '');
+          if (username && !/^[a-z0-9][a-z0-9_.-]{1,29}$/.test(username)) {
+            sendJson(res, 400, { error: 'Usernames are 2-30 characters: a-z, 0-9, dot, dash or underscore.' });
+            return;
+          }
+          if (username) {
+            const existing = store.getDashboardUserByUsername(username);
+            if (existing && existing.slack_user_id !== userId) {
+              sendJson(res, 409, { error: 'That username is already taken.' });
+              return;
+            }
+          }
+          store.setDashboardUsername(userId, username);
+        }
+        if (body?.profilePublic !== undefined) {
+          store.setDashboardProfilePublic(userId, Boolean(body.profilePublic));
+        }
+        if (body?.leaderboardOptIn !== undefined) {
+          store.setDashboardLeaderboardOptIn(userId, Boolean(body.leaderboardOptIn));
+          invalidateStats();
+        }
+        const updated = store.getDashboardUser(userId) || {};
+        sendJson(res, 200, {
+          ok: true,
+          theme: normalizeTheme(updated.theme),
+          username: updated.username || '',
+          profilePublic: Number(updated.profile_public || 0) === 1,
+          leaderboardOptIn: Number(updated.leaderboard_opt_in ?? 1) === 1,
+        });
+        return;
+      }
+      if (method !== 'GET') {
         sendJson(res, 405, { error: 'Method not allowed' });
         return;
       }
-      const row = store.getUserAgreement(userId);
-      const decided = Boolean(row) && String(row.version || '') === RECAP_AGREEMENT_VERSION;
+      const row = store.getDashboardUser(userId) || {};
+      const channel = await joinChannelInfo();
+      const profile = cachet ? await cachet.fetchProfile(userId).catch(() => null) : null;
+      const username = row.username || '';
+      const displayName = profile?.displayName || row.display_name || profile?.realName || '';
       sendJson(res, 200, {
-        version: RECAP_AGREEMENT_VERSION,
-        // `required` is what the page keys off: until this version is answered
-        // the question is still open, and an answer to an older wording does
-        // not count.
-        required: !decided,
-        agreed: decided ? Number(row.agreed) === 1 : null,
-        decidedAt: decided ? String(row.updated_at || '') : null,
-        title: RECAP_AGREEMENT.title,
-        body: RECAP_AGREEMENT.body,
-        note: RECAP_AGREEMENT.note,
+        theme: normalizeTheme(row.theme),
+        displayName,
+        realName: profile?.realName || '',
+        pronouns: profile?.pronouns || '',
+        avatarUrl: profile?.imageUrl || (cachet ? cachet.avatarUrl(userId) : ''),
+        role: auth_.permissions.role,
+        grants: auth_.permissions.grants || [],
+        username,
+        slugSuggestion: String(row.slack_username || displayName || row.username || '')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '')
+          .slice(0, 30),
+        profilePublic: Number(row.profile_public || 0) === 1,
+        profilePath: username ? `/@${username}` : '',
+        leaderboardOptIn: store.isLeaderboardOptedIn(userId),
+        joinChannel: channel ? { ...channel, promptDone: Number(row.join_prompt_done || 0) === 1 } : null,
+      });
+      return;
+    }
+
+    // First sign-in Join prompt and the Settings page both use this. Clicking
+    // Join invites the signed-in person to the Asteria channel; dismissing only
+    // records that the prompt was answered so it does not come back.
+    if (route === '/api/me/join-channel' && method === 'POST') {
+      if (getFeatures().joinPrompt === false) {
+        sendJson(res, 404, { error: 'The channel join prompt is turned off.' });
+        return;
+      }
+      if (!auth_) {
+        sendJson(res, 401, { error: 'Sign in first.' });
+        return;
+      }
+      const userId = auth_.session.slack_user_id;
+      const body = await readJsonBody(req);
+      if (body?.dismiss) {
+        store.setDashboardJoinPromptDone(userId, true);
+        sendJson(res, 200, { ok: true, dismissed: true });
+        return;
+      }
+      const result = await inviteToJoinChannel(userId);
+      if (!result.ok) {
+        sendJson(res, result.status || 502, { error: result.error, channel: result.channel });
+        return;
+      }
+      store.setDashboardJoinPromptDone(userId, true);
+      sendJson(res, 200, {
+        ok: true,
+        joined: true,
+        already: Boolean(result.already),
+        channel: result.channel,
       });
       return;
     }
@@ -1213,26 +1764,58 @@ export function createDashboardServer({
       return;
     }
 
-    // The Wrapped display face. Bundled rather than fetched from a font CDN so
-    // the page has no third-party request in it and works with the strict CSP.
-    if (route === '/assets/archivo.woff2' && method === 'GET') {
-      if (!wrappedFontCache) {
+    // Bundled fonts and images, served locally so every page works with the
+    // strict CSP and makes no third party request.
+    if (STATIC_ASSETS.has(route) && method === 'GET') {
+      const asset = STATIC_ASSETS.get(route);
+      let bytes = staticAssetCache.get(route);
+      if (!bytes) {
         try {
-          wrappedFontCache = fs.readFileSync(WRAPPED_FONT_PATH);
+          bytes = fs.readFileSync(path.join(repoRoot, asset.file));
+          staticAssetCache.set(route, bytes);
         } catch (error) {
-          logger.warn?.(`[wrapped] font missing: ${error.message}`);
+          logger.warn?.(`[assets] ${asset.file} missing: ${error.message}`);
           sendJson(res, 404, { error: 'No such asset' });
           return;
         }
       }
+      const range = req.headers.range;
+      const match = range ? /^bytes=(\d*)-(\d*)$/.exec(range) : null;
+      if (match) {
+        let start = match[1] === '' ? null : Number(match[1]);
+        let end = match[2] === '' ? null : Number(match[2]);
+        if (start === null) {
+          start = Math.max(0, bytes.length - (end || 0));
+          end = bytes.length - 1;
+        } else {
+          end = end === null ? bytes.length - 1 : Math.min(end, bytes.length - 1);
+        }
+        if (start >= 0 && start <= end && start < bytes.length) {
+          res.writeHead(206, {
+            'content-type': asset.type,
+            'content-length': end - start + 1,
+            'content-range': `bytes ${start}-${end}/${bytes.length}`,
+            'accept-ranges': 'bytes',
+            'cache-control': 'public, max-age=31536000, immutable',
+            'x-content-type-options': 'nosniff',
+            'access-control-allow-origin': '*',
+          });
+          res.end(bytes.subarray(start, end + 1));
+          return;
+        }
+        res.writeHead(416, { 'content-range': `bytes */${bytes.length}` });
+        res.end();
+        return;
+      }
       res.writeHead(200, {
-        'content-type': 'font/woff2',
-        'content-length': wrappedFontCache.length,
+        'content-type': asset.type,
+        'content-length': bytes.length,
+        'accept-ranges': 'bytes',
         'cache-control': 'public, max-age=31536000, immutable',
         'x-content-type-options': 'nosniff',
         'access-control-allow-origin': '*',
       });
-      res.end(wrappedFontCache);
+      res.end(bytes);
       return;
     }
 
@@ -1248,9 +1831,24 @@ export function createDashboardServer({
         try {
           wrappedAudioCache = fs.readFileSync(WRAPPED_AUDIO_PATH);
         } catch (error) {
-          logger.warn?.(`[wrapped] audio missing: ${error.message}`);
-          sendJson(res, 404, { error: 'No such asset' });
-          return;
+          // On Orchard the licensed track is uploaded into Postgres instead of
+          // being committed to git. Fall back to that copy when the local file
+          // is absent.
+          if (remoteDatabaseConfigured()) {
+            try {
+              const asset = await loadRemoteAsset('wrapped.mp3');
+              if (asset?.data?.length) {
+                wrappedAudioCache = asset.data;
+              }
+            } catch (remoteError) {
+              logger.warn?.(`[wrapped] remote audio lookup failed: ${remoteError?.message || remoteError}`);
+            }
+          }
+          if (!wrappedAudioCache) {
+            logger.warn?.(`[wrapped] audio missing: ${error.message}`);
+            sendJson(res, 404, { error: 'No such asset' });
+            return;
+          }
         }
       }
       const size = wrappedAudioCache.length;
@@ -1357,138 +1955,102 @@ export function createDashboardServer({
       // Pick the message off the query string so a failed sign in says so
       // instead of dropping the person back on a page that looks untouched.
       const code = url.searchParams.get('notice') || url.searchParams.get('error') || '';
+
       sendHtml(
         res,
         200,
-        renderLanding({
-          signedIn: Boolean(auth_),
-          notice: Object.hasOwn(LANDING_NOTICES, code) ? LANDING_NOTICES[code] : '',
-        }),
+        renderLanding({ signedIn: Boolean(auth_), notice: LANDING_NOTICES[code] || '', features: getFeatures() }),
       );
       return;
     }
 
-    if (route === '/api/recaps' && method === 'GET') {
-      const channelId = String(url.searchParams.get('channelId') || '');
-      const canView =
-        isAdminViewer(auth_) || (auth_ && permissions.mayConfigureChannel(auth_.session.slack_user_id, channelId));
-      if (!canView) {
-        sendJson(res, 403, { error: 'Not your channel' });
-        return;
-      }
-      sendJson(res, 200, { recaps: store.listHuddleRecaps(channelId) });
-      return;
-    }
-
-    if (route === '/api/recaps' && method === 'POST') {
-      if (!auth_) {
-        sendJson(res, 401, { error: 'Sign in first' });
-        return;
-      }
-      const body = await readJsonBody(req, 16384);
-      const channelId = channelIdFrom(body);
-      const text = String(body?.body || '').trim();
-      const accepted = Boolean(body?.accepted);
-      if (!store.hasHuddleMemberInChannel(auth_.session.slack_user_id, channelId)) {
-        sendJson(res, 403, { error: 'Join a huddle in this channel first' });
-        return;
-      }
-      if (!accepted) {
-        sendJson(res, 400, { error: 'Tick the policy box first' });
-        return;
-      }
-      const recapKey = `${auth_.session.slack_user_id}:${channelId}`;
-      const nowMs = Date.now();
-      const recent = (recapPosts.get(recapKey) || []).filter((at) => nowMs - at < RECAP_WINDOW_MS);
-      if (recent.length >= RECAP_LIMIT) {
-        sendJson(res, 429, { error: 'That is a lot of recaps. Try again later.' });
-        return;
-      }
-      recent.push(nowMs);
-      recapPosts.set(recapKey, recent);
-      if (!text) {
-        sendJson(res, 400, { error: 'Write something first' });
-        return;
-      }
-      if (text.length > 2000) {
-        sendJson(res, 400, { error: 'Keep it under 2000 characters' });
-        return;
-      }
-      const rawLinks = Array.isArray(body?.links) ? body.links.slice(0, 5) : [];
-      const links = [];
-      for (const raw of rawLinks) {
-        const parsed = parseRecapLink(raw, channelId);
-        if (!parsed) {
-          sendJson(res, 400, { error: 'Links must be Slack permalinks from this channel' });
-          return;
-        }
-        links.push(parsed);
-      }
-      store.addHuddleRecap({
-        channelId,
-        userId: auth_.session.slack_user_id,
-        body: text,
-        links,
-        policyAcceptedAt: new Date().toISOString(),
-      });
-      store.recordTriggerLog({
-        userId: auth_.session.slack_user_id,
-        action: 'recap_submitted',
-        detail: channelId,
-        channelId,
-      });
-      sendJson(res, 200, { ok: true });
-      return;
-    }
-
-    // A channel's recap collection page: /<channel-name>/recaps.
-    const recapPageMatch = /^\/([a-z0-9][a-z0-9-]{0,59})\/recaps$/.exec(route);
-    if (recapPageMatch && method === 'GET') {
-      // Sign in comes first. Answering "no such channel" to an anonymous
-      // visitor made this a way to test which channel names exist.
-      if (!auth_) {
-        redirect(res, `/login?next=${encodeURIComponent(route)}`);
-        return;
-      }
-      // A private channel answers exactly as a channel that does not exist,
-      // to anybody who is not in it. Otherwise this page confirmed the name of
-      // any private channel somebody cared to guess.
-      const found = await resolveChannelBySlug(recapPageMatch[1]);
-      const channel = found && (await mayViewChannel(auth_, found.id)) ? found : null;
-      if (!channel) {
+    if (route === '/leaderboard' && method === 'GET') {
+      if (getFeatures().publicLeaderboard === false) {
         sendHtml(
           res,
           404,
-          `<!doctype html><meta charset="utf-8"><title>No such channel</title><body style="font-family:system-ui;background:#1e1e2e;color:#cdd6f4;padding:40px">No channel called ${encodeURIComponent(recapPageMatch[1])}.</body>`,
+          renderErrorPage({ title: 'Leaderboard off', heading: 'The leaderboard is turned off', status: 404 }),
         );
         return;
       }
-      if (!auth_) {
-        redirect(res, `/login?next=${encodeURIComponent(route)}`);
+      sendHtml(res, 200, renderPublicLeaderboard({ signedIn: Boolean(auth_), features: getFeatures() }));
+      return;
+    }
+
+    // Public profile pages, only when the person opted in to publishing.
+    const profileMatch = /^\/@([a-zA-Z0-9][a-zA-Z0-9_.-]{1,29})$/.exec(route);
+    if (profileMatch && method === 'GET') {
+      if (getFeatures().publicProfiles === false) {
+        sendHtml(res, 404, renderErrorPage({ title: 'No such profile', heading: 'No such profile', status: 404 }));
         return;
       }
-      const userId = auth_.session.slack_user_id;
-      const allowed = store.hasHuddleMemberInChannel(userId, channel.id);
-      const submissions = store.listHuddleRecaps(channel.id, { userId });
+      const row = store.getDashboardUserByUsername(profileMatch[1]);
+      if (!row || Number(row.profile_public) !== 1 || Number(row.banned) === 1 || Number(row.is_bot) === 1) {
+        sendHtml(res, 404, renderErrorPage({ title: 'No such profile', heading: 'No such profile', status: 404 }));
+        return;
+      }
+      const profile = cachet ? await cachet.fetchProfile(row.slack_user_id).catch(() => null) : null;
+      const channelIds = await botChannels.list().catch(() => []);
+      const botSet = new Set(Array.isArray(channelIds) ? channelIds : []);
+      const tracked = store.listTrackedHuddleChannels().filter((channel) => botSet.has(channel.channel_id));
+      const scopeIds = tracked.map((channel) => channel.channel_id);
+      const publicSet = new Set(
+        tracked.filter((channel) => Number(channel.is_private) === 0).map((channel) => channel.channel_id),
+      );
+      const entry = store.getHuddleLeaderboardEntry(row.slack_user_id, scopeIds);
+      const huddles = store
+        .listUserHuddles(row.slack_user_id, { limit: 300 })
+        .filter((huddle) => publicSet.has(huddle.channelId));
+      const publicChannelNames = await resolveChannelNames([...publicSet]);
+      const byChannel = new Map();
+      let totalSeconds = 0;
+      for (const huddle of huddles) {
+        totalSeconds += huddle.seconds || 0;
+        const bucket = byChannel.get(huddle.channelId) || {
+          name: huddle.channelName || publicChannelNames[huddle.channelId] || 'Unknown channel',
+          huddles: 0,
+          seconds: 0,
+          points: 0,
+        };
+        bucket.huddles += 1;
+        bucket.seconds += huddle.seconds || 0;
+        bucket.points += huddle.points || 0;
+        byChannel.set(huddle.channelId, bucket);
+      }
       sendHtml(
         res,
         200,
-        renderRecapPage({
-          channel,
-          viewer: auth_.permissions,
-          submissions,
-          error: allowed ? '' : `You can submit once you have joined a huddle in #${channel.name} at least once.`,
+        renderPublicProfile({
+          signedIn: Boolean(auth_),
+          profile: {
+            name: profile?.displayName || row.display_name || profile?.realName || row.username,
+            realName: profile?.realName || '',
+            pronouns: profile?.pronouns || '',
+            avatarUrl: profile?.imageUrl || (cachet ? cachet.avatarUrl(row.slack_user_id) : ''),
+            username: row.username,
+          },
+          stats: {
+            points: entry.points,
+            rank: entry.rank,
+            huddles: huddles.length,
+            seconds: totalSeconds,
+          },
+          channels: [...byChannel.values()].sort((a, b) => b.points - a.points || b.huddles - a.huddles),
         }),
       );
       return;
     }
 
-    // Orbit Wrapped: your own year, never anybody else's.
+    // Asteria Wrapped: your own year, never anybody else's.
     //
     // It is a story rather than a tab, so it lives outside PAGES, but the same
-    // rule applies as to every other number in Orbit: you have to be signed in,
+    // rule applies as to every other number in Asteria: you have to be signed in,
     // and the only data you can ask for is your own.
     if (route === '/wrapped' && method === 'GET') {
+      if (getFeatures().wrapped === false) {
+        sendHtml(res, 404, renderErrorPage({ title: 'Wrapped off', heading: 'Wrapped is turned off', status: 404 }));
+        return;
+      }
       if (!auth_) {
         redirect(res, `/login?next=${encodeURIComponent(route)}`);
         return;
@@ -1497,16 +2059,19 @@ export function createDashboardServer({
       const wrappedZone = store.getSettings().timezone || 'UTC';
       const year = wrappedYear(DateTime.now(), wrappedZone);
       const data = store.getWrappedData(userId, wrappedYearBounds(year, wrappedZone));
+      const wrappedBotChannels = new Set(await botChannels.list().catch(() => []));
+      data.huddles = data.huddles.filter(
+        (huddle) => !huddle.channel_id || wrappedBotChannels.size === 0 || wrappedBotChannels.has(huddle.channel_id),
+      );
 
-      // A channel Orbit never stored a name for would otherwise appear in the
-      // story as raw id, which is the one detail that reads as unfinished.
-      const unnamed = [...new Set(data.huddles.filter((huddle) => huddle.channel_name === huddle.channel_id))];
-      if (unnamed.length && typeof botChannels.names === 'function') {
-        const names = await botChannels.names(unnamed.map((huddle) => huddle.channel_id)).catch(() => ({}));
-        for (const huddle of data.huddles) {
-          if (names[huddle.channel_id]) {
-            huddle.channel_name = names[huddle.channel_id];
-          }
+      // A channel Asteria never stored a name for would otherwise appear in the
+      // story as a raw id, which is the one detail that reads as unfinished.
+      const wrappedNames = await resolveChannelNames([
+        ...new Set(data.huddles.map((huddle) => huddle.channel_id).filter(Boolean)),
+      ]);
+      for (const huddle of data.huddles) {
+        if (huddle.channel_id) {
+          huddle.channel_name = wrappedNames[huddle.channel_id] || huddle.channel_name || 'Unknown channel';
         }
       }
 
@@ -1516,7 +2081,6 @@ export function createDashboardServer({
         members: data.members,
         attendance: data.attendance,
         awards: data.awards,
-        recaps: data.recaps,
         timezone: wrappedZone,
         year,
         rank: data.optedIn ? data.rank : null,
@@ -1556,7 +2120,7 @@ export function createDashboardServer({
 
       const viewerProfile = cachet ? await cachet.fetchProfile(userId).catch(() => null) : null;
       const viewerName =
-        viewerProfile?.displayName || viewerProfile?.realName || auth_.session.display_name || 'Orbit member';
+        viewerProfile?.displayName || viewerProfile?.realName || auth_.session.display_name || 'Asteria member';
 
       sendHtml(
         res,
@@ -1564,6 +2128,193 @@ export function createDashboardServer({
         renderWrappedPage({
           report,
           viewer: { name: viewerName, avatarUrl: viewerProfile?.imageUrl || '' },
+        }),
+      );
+      return;
+    }
+
+    // Admin huddle browser and per-huddle timeline. Viewers with the admin
+    // (owner or fake admin) role can read them; they are read-only pages, with
+    // no write route here, so a fake admin can look but not touch.
+    const adminHuddleMatch = /^\/admin\/huddles(?:\/([^/]+))?$/.exec(route);
+    if (adminHuddleMatch && method === 'GET') {
+      if (!auth_) {
+        redirect(res, `/login?next=${encodeURIComponent(route)}`);
+        return;
+      }
+      if (!isAdminViewer(auth_)) {
+        sendHtml(
+          res,
+          403,
+          renderErrorPage({
+            title: 'Admin only',
+            heading: 'Not for this account',
+            body: '<p>Huddle timelines are only visible to Asteria admins.</p>',
+            status: 403,
+          }),
+        );
+        return;
+      }
+      const timezone = store.getSettings().timezone || 'UTC';
+      const requestedCallId = adminHuddleMatch[1] ? decodeURIComponent(adminHuddleMatch[1]) : '';
+      if (requestedCallId) {
+        const huddle = store.getHuddle(requestedCallId);
+        if (!huddle) {
+          sendHtml(res, 404, renderErrorPage({ title: 'No such huddle', heading: 'No such huddle', status: 404 }));
+          return;
+        }
+        const attendanceRows = store.listHuddleAttendance(requestedCallId);
+        const triggerLog = store.listHuddleTriggerLog(requestedCallId);
+        const members = store.listHuddleMembers(requestedCallId);
+        const membersByUser = new Map(members.map((member) => [member.user_id, member]));
+        const awards = store.listHuddleAwards(requestedCallId);
+        const summary = store.computeHuddleAttendance(requestedCallId, {
+          startedAt: huddle.started_at,
+          endedAt: huddle.ended_at,
+        });
+        const summaryByUser = new Map((summary.participants || []).map((entry) => [entry.userId, entry]));
+        const intervalsByUser = new Map();
+        for (const row of attendanceRows) {
+          intervalsByUser.set(row.user_id, (intervalsByUser.get(row.user_id) || 0) + 1);
+        }
+        const awardsByUser = new Map(awards.map((award) => [award.userId, award]));
+        const dashboardRows = store.listDashboardUsers();
+        const dashboardById = new Map(dashboardRows.map((row) => [row.slack_user_id, row]));
+        const userIds = new Set([
+          ...members.map((member) => member.user_id),
+          ...attendanceRows.map((row) => row.user_id),
+          ...awards.map((award) => award.userId),
+          ...summaryByUser.keys(),
+          ...triggerLog.map((row) => row.user_id).filter(Boolean),
+          huddle.created_by || '',
+        ]);
+        const profiles = cachet && userIds.size ? await cachet.list([...userIds]).catch(() => ({})) : {};
+        const profileName = (userId) => {
+          const profile = profiles[userId] || {};
+          const row = dashboardById.get(userId) || {};
+          return profile.displayName || profile.realName || row.display_name || 'Asteria member';
+        };
+        const profileUsername = (userId) => {
+          const row = dashboardById.get(userId) || {};
+          if (row.username) return `@${row.username}`;
+          if (row.slack_username) return `@${row.slack_username}`;
+          return '';
+        };
+        const profileAvatar = (userId) => {
+          const profile = profiles[userId] || {};
+          return profile.imageUrl || (userId && cachet ? cachet.avatarUrl(userId) : '');
+        };
+        const people = [...userIds]
+          .filter(Boolean)
+          .map((userId) => {
+            const entry = summaryByUser.get(userId);
+            const award = awardsByUser.get(userId);
+            return {
+              userId,
+              name: profileName(userId),
+              username: profileUsername(userId),
+              avatarUrl: profileAvatar(userId),
+              intervals: intervalsByUser.get(userId) || 0,
+              seconds: Number(entry?.seconds) || 0,
+              partial: Boolean(entry?.partial),
+              points: Number(award?.points) || 0,
+              isIn: Boolean(Number(membersByUser.get(userId)?.is_in)),
+              reasons: awardItems(award?.reasons || []).map(
+                (item) => `${item.label}${item.points ? ` +${item.points}` : ''}`,
+              ),
+            };
+          })
+          .sort((a, b) => b.points - a.points || b.seconds - a.seconds || String(a.name).localeCompare(String(b.name)));
+        const channelRow = store.getHuddleChannel(huddle.channel_id || '');
+        const detailChannelNames = await resolveChannelNames([huddle.channel_id].filter(Boolean));
+        const channelName = huddle.channel_name || detailChannelNames[huddle.channel_id] || channelRow?.name || '';
+        const timeline = buildHuddleTimeline({
+          huddle,
+          attendance: attendanceRows,
+          triggerLog,
+          timezone,
+        });
+        const peopleByUser = new Map(people.map((person) => [person.userId, person]));
+        for (const event of timeline) {
+          if (!event.who) continue;
+          const person = peopleByUser.get(event.who);
+          event.whoName = profileName(event.who);
+          event.whoUsername = profileUsername(event.who);
+          event.whoAvatar = profileAvatar(event.who);
+          event.whoPoints = Number(person?.points) || 0;
+        }
+        sendHtml(
+          res,
+          200,
+          renderAdminHuddleDetail({
+            huddle,
+            channelName,
+            timeline,
+            people,
+            attendance: attendanceRows,
+            target: store.getHuddleTarget?.(requestedCallId) || null,
+            timezone,
+          }),
+        );
+        return;
+      }
+
+      // Index: filter and page in memory. There are at most a few hundred
+      // huddles, and resolving per-row counts from the store is cheap.
+      const filters = {
+        channel: String(url.searchParams.get('channel') || ''),
+        status: String(url.searchParams.get('status') || ''),
+        q: String(url.searchParams.get('q') || '').trim(),
+      };
+      const page = Math.max(1, Number.parseInt(url.searchParams.get('page') || '1', 10) || 1);
+      const pageSize = 40;
+      const allHuddleRows = store.listHuddles();
+      const huddleChannelIds = [...new Set(allHuddleRows.map((huddle) => huddle.channel_id).filter(Boolean))];
+      const resolvedNames = await resolveChannelNames(huddleChannelIds);
+      const channelNames = new Map(store.listHuddleChannels().map((row) => [row.channel_id, row.name || '']));
+      for (const [id, name] of Object.entries(resolvedNames)) {
+        if (name) channelNames.set(id, name);
+      }
+      const allHuddles = allHuddleRows.map((huddle) => {
+        const members = store.listHuddleMembers(huddle.call_id);
+        const points = store
+          .listHuddleAwards(huddle.call_id)
+          .reduce((total, award) => total + (Number(award.points) || 0), 0);
+        return {
+          ...huddle,
+          channel_name:
+            resolvedNames[huddle.channel_id] ||
+            channelNames.get(huddle.channel_id) ||
+            huddle.channel_name ||
+            'Unknown channel',
+          members: members.length,
+          points,
+        };
+      });
+      const channelOptions = [...new Set(allHuddles.map((huddle) => huddle.channel_id).filter(Boolean))].map((id) => ({
+        id,
+        name: channelNames.get(id) || resolvedNames[id] || 'Unknown channel',
+      }));
+      const filtered = allHuddles.filter((huddle) => {
+        if (filters.channel && huddle.channel_id !== filters.channel) return false;
+        if (filters.status && huddle.status !== filters.status) return false;
+        if (filters.q && !String(huddle.call_id).toLowerCase().includes(filters.q.toLowerCase())) return false;
+        return true;
+      });
+      const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+      const safePage = Math.min(page, totalPages);
+      const pageRows = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+      sendHtml(
+        res,
+        200,
+        renderAdminHuddlesIndex({
+          huddles: pageRows,
+          channels: channelOptions,
+          filters,
+          page: safePage,
+          totalPages,
+          total: filtered.length,
+          timezone,
         }),
       );
       return;
@@ -1577,15 +2328,34 @@ export function createDashboardServer({
         redirect(res, `/login?next=${encodeURIComponent(route)}`);
         return;
       }
-      const needsOwner =
-        route === '/admin' ||
-        route === '/j-log' ||
-        route === '/users' ||
-        route === '/messages' ||
-        route === '/opencode';
-      const needsManager = route === '/huddles' || route === '/channels' || route === '/recaps';
-      const allowedOwnerPage = auth_.permissions.isOwner || auth_.permissions.fakeAdmin;
-      if ((needsOwner && !allowedOwnerPage) || (needsManager && !auth_.permissions.isManager)) {
+      const userId = auth_.session.slack_user_id;
+      const userRow = store.getDashboardUser(userId) || {};
+      const theme = normalizeTheme(userRow.theme);
+      const displayName = userRow.display_name || '';
+      const features = getFeatures();
+      if (route === '/feedback' && features.feedback === false) {
+        sendHtml(res, 404, renderErrorPage({ title: 'Feedback off', heading: 'Feedback is turned off', status: 404 }));
+        return;
+      }
+      const adminSurface =
+        auth_.permissions.isOwner ||
+        auth_.permissions.fakeAdmin ||
+        (Array.isArray(auth_.permissions.grants) && auth_.permissions.grants.length > 0);
+      const fullAdmin = auth_.permissions.isOwner || auth_.permissions.fakeAdmin || hasGrant(auth_, 'view_admin');
+      const ownerOnlyPage = route === '/j-log' || route === '/messages';
+      const needsManager = route === '/huddles' || route === '/channels';
+      const managerPage =
+        auth_.permissions.isOwner ||
+        auth_.permissions.fakeAdmin ||
+        hasGrant(auth_, 'manage_channels') ||
+        auth_.permissions.isManager;
+      const pageAllowed =
+        (!ownerOnlyPage || auth_.permissions.isOwner || auth_.permissions.fakeAdmin) &&
+        (route !== '/admin' || adminSurface) &&
+        (route !== '/users' || fullAdmin || hasGrant(auth_, 'manage_users')) &&
+        (route !== '/opencode' || fullAdmin) &&
+        (!needsManager || managerPage);
+      if (!pageAllowed) {
         sendHtml(
           res,
           403,
@@ -1594,13 +2364,20 @@ export function createDashboardServer({
             signedIn: true,
             role: auth_.permissions.role,
             displayRole: auth_.permissions.fakeAdmin ? 'owner' : auth_.permissions.role,
+            displayName,
+            theme,
+            features,
             isAdminViewer: isAdminViewer(auth_),
+            grants: auth_.permissions.grants || [],
             baseUrl: '',
             view: 'forbidden',
           }),
         );
         return;
       }
+      const joinPrompt =
+        features.joinPrompt !== false && Number(userRow.join_prompt_done || 0) === 0 ? await joinChannelInfo() : null;
+      const userProfile = cachet ? await cachet.fetchProfile(userId).catch(() => null) : null;
       sendHtml(
         res,
         200,
@@ -1609,7 +2386,13 @@ export function createDashboardServer({
           signedIn: true,
           role: auth_.permissions.role,
           displayRole: auth_.permissions.fakeAdmin ? 'owner' : auth_.permissions.role,
+          displayName,
+          userProfile,
+          theme,
+          features,
+          joinPrompt,
           isAdminViewer: isAdminViewer(auth_),
+          grants: auth_.permissions.grants || [],
           baseUrl: '',
           view: PAGES[route],
         }),
@@ -1691,8 +2474,22 @@ export function createDashboardServer({
       // this page actually edits may be written, so a stray key cannot reach
       // personal_channel_owner_id and hand the caller the whole bot.
       const patch = {};
-      for (const key of J_LOG_SETTING_KEYS) {
-        if (Object.hasOwn(body, key)) {
+      for (const key of [
+        'daily_question_enabled',
+        'daily_question_include_in_daily_update',
+        'daily_question_prompt',
+        'daily_question_send_time',
+        'daily_question_reply_text',
+        'daily_update_thread_enabled',
+        'daily_update_reminder_enabled',
+        'daily_update_reminder_time',
+        'timezone',
+        'bot_display_name',
+        'welcomer_enabled',
+        'welcome_message_content',
+        'rules_canvas_url',
+      ]) {
+        if (key in (body || {})) {
           patch[key] = body[key];
         }
       }
@@ -1725,7 +2522,7 @@ export function createDashboardServer({
       // other flag to its default, which is how a manager turned one switch on
       // and lost their own channel. Create the row only when it is missing.
       store.ensureHuddleChannel(channelId);
-      const allowed = ['enabled', 'auto_replies', 'restrict_triggers', 'condensed_review'];
+      const allowed = ['enabled', 'auto_replies', 'restrict_triggers', 'condensed_review', 'bot_banned'];
       for (const field of allowed) {
         if (field in (body || {})) {
           store.setHuddleChannelFlag(channelId, field, body[field] ? 1 : 0);
@@ -1775,6 +2572,29 @@ export function createDashboardServer({
         return;
       }
       sendJson(res, 200, await describeAdmin());
+      return;
+    }
+
+    // Owner-only maintenance actions. A fake admin sees the buttons and gets SIKE.
+    if (route === '/api/admin/maintenance' && method === 'POST') {
+      if (auth_?.permissions.fakeAdmin) return sike(res);
+      if (!requireOwner(res, auth_)) return;
+      const body = await readJsonBody(req);
+      const action = String(body?.action || '');
+      const at = new Date().toISOString();
+      if (action === 'snapshot') {
+        await store.flushSnapshot();
+        sendJson(res, 200, { ok: true, action, remote: remoteDatabaseConfigured(), at });
+        return;
+      }
+      if (action === 'clear-caches') {
+        infoCache.clear();
+        memberCache.clear();
+        invalidateStats();
+        sendJson(res, 200, { ok: true, action, at });
+        return;
+      }
+      sendJson(res, 400, { error: 'Unknown maintenance action' });
       return;
     }
 
@@ -1829,7 +2649,400 @@ export function createDashboardServer({
         sendJson(res, 403, { error: 'Owner only' });
         return;
       }
-      sendJson(res, 200, describeUsers({ viewerIsOwner: Boolean(auth_?.permissions.isOwner) }));
+      sendJson(res, 200, await describeUsers({ viewerIsOwner: Boolean(auth_?.permissions.isOwner) }));
+      return;
+    }
+
+    if (route === '/api/admin/ai') {
+      if (!isAdminViewer(auth_)) {
+        sendJson(res, 403, { error: 'Owner only' });
+        return;
+      }
+      const modelChoices = [
+        {
+          id: 'qwen/qwen4-35b-a3b',
+          label: 'Qwen4 35B A3B (lightweight MoE, default)',
+          description: 'Fast and light: 35B total with only 3B active.',
+        },
+        { id: 'mistralai/mistral-5-flash', label: 'Mistral 5 Flash', description: 'Lightweight mid-range model.' },
+        { id: 'mistralai/mistral-5-nano', label: 'Mistral 5 Nano', description: 'Very small and fast.' },
+        { id: 'moonshotai/kimi-k3.2-flash', label: 'Kimi K3.2 Flash', description: 'Fast mid-range model.' },
+      ];
+      if (method === 'GET') {
+        sendJson(res, 200, {
+          settings: store.getAiSettings?.() || {
+            enabled: false,
+            model: 'qwen/qwen4-35b-a3b',
+            accessMode: 'all',
+            allowedUserIds: [],
+          },
+          models: modelChoices,
+        });
+        return;
+      }
+      if (method === 'POST') {
+        if (auth_?.permissions.fakeAdmin) return sike(res);
+        if (!requireOwner(res, auth_)) return;
+        const body = await readJsonBody(req, 16384);
+        const current = store.getAiSettings();
+        const next = {
+          enabled: body?.enabled !== undefined ? Boolean(body.enabled) : current.enabled,
+          model:
+            body?.model !== undefined
+              ? String(body.model || '')
+                  .trim()
+                  .slice(0, 120)
+              : current.model,
+          accessMode: body?.accessMode !== undefined ? String(body.accessMode || 'all') : current.accessMode,
+          allowedUserIds: body?.allowedUserIds !== undefined ? body.allowedUserIds : current.allowedUserIds,
+        };
+        if (!next.model) next.model = 'qwen/qwen4-35b-a3b';
+        if (!['all', 'selected', 'none'].includes(next.accessMode)) {
+          sendJson(res, 400, { error: 'Access mode must be all, selected or none.' });
+          return;
+        }
+        const saved = store.setAiSettings(next);
+        sendJson(res, 200, { ok: true, settings: saved });
+        return;
+      }
+      sendJson(res, 405, { error: 'Method not allowed' });
+      return;
+    }
+
+    if (route === '/api/admin/features') {
+      if (!isAdminViewer(auth_)) {
+        sendJson(res, 403, { error: 'Owner only' });
+        return;
+      }
+      if (method === 'GET') {
+        sendJson(res, 200, {
+          features: getFeatures(),
+          choices: [
+            { id: 'wrapped', label: 'Wrapped', description: 'The yearly Wrapped story page and dashboard callout.' },
+            { id: 'feedback', label: 'Feedback', description: 'The /feedback page and feedback API.' },
+            {
+              id: 'publicProfiles',
+              label: 'Public profiles',
+              description: 'Public /@username pages and profile links.',
+            },
+            {
+              id: 'joinPrompt',
+              label: 'Join channel prompt',
+              description: 'The first sign-in prompt asking people to join the Asteria Slack channel.',
+            },
+            {
+              id: 'publicLeaderboard',
+              label: 'Public leaderboard',
+              description: 'The public /leaderboard page and public board payload.',
+            },
+          ],
+        });
+        return;
+      }
+      if (method === 'POST') {
+        if (auth_?.permissions.fakeAdmin) return sike(res);
+        if (!requireOwner(res, auth_)) return;
+        const body = await readJsonBody(req);
+        const patch = body?.features && typeof body.features === 'object' ? body.features : body;
+        const next = store.setFeatureFlags(patch || {});
+        invalidateStats();
+        sendJson(res, 200, { ok: true, features: next });
+        return;
+      }
+      sendJson(res, 405, { error: 'Method not allowed' });
+      return;
+    }
+
+    if (route === '/api/admin/points' && method === 'GET') {
+      if (!isAdminViewer(auth_)) {
+        sendJson(res, 403, { error: 'Owner only' });
+        return;
+      }
+      const rows = typeof store.listManualPoints === 'function' ? store.listManualPoints('', { limit: 100 }) : [];
+      const ids = [...new Set(rows.map((row) => row.user_id).filter(Boolean))];
+      const profiles = cachet && ids.length ? await cachet.list(ids).catch(() => ({})) : {};
+      sendJson(res, 200, {
+        points: rows.map((row) => ({
+          ...row,
+          userName: profiles[row.user_id]?.displayName || profiles[row.user_id]?.realName || row.user_id,
+          avatarUrl: profiles[row.user_id]?.imageUrl || (row.user_id && cachet ? cachet.avatarUrl(row.user_id) : ''),
+        })),
+      });
+      return;
+    }
+
+    // Manual points: admins can award or correct points with a reason.
+    if (route === '/api/admin/points' && method === 'POST') {
+      if (auth_?.permissions.fakeAdmin) return sike(res);
+      if (!requireCapability(res, auth_, 'manage_users')) return;
+      const body = await readJsonBody(req, 8192);
+      const userId = String(body?.userId || '')
+        .trim()
+        .toUpperCase();
+      const points = Math.trunc(Number(body?.points));
+      const reason = String(body?.reason || '').trim();
+      if (!isSlackUserId(userId)) {
+        sendJson(res, 400, { error: 'That does not look like a Slack user id' });
+        return;
+      }
+      if (!Number.isFinite(points) || points === 0 || Math.abs(points) > 100000) {
+        sendJson(res, 400, { error: 'Points must be a whole number between 1 and 100000.' });
+        return;
+      }
+      if (!reason) {
+        sendJson(res, 400, { error: 'Add a reason for the points.' });
+        return;
+      }
+      if (reason.length > 200) {
+        sendJson(res, 400, { error: 'Keep the reason under 200 characters.' });
+        return;
+      }
+      const huddleId = String(body?.huddleId || '').trim();
+      const huddle = huddleId ? store.getHuddle(huddleId) : null;
+      const channelId = huddle?.channel_id || String(body?.channelId || '');
+      const saved = store.addManualPoints({
+        userId,
+        points,
+        reason,
+        huddleId: huddle ? huddleId : '',
+        channelId,
+        awardedBy: auth_.session.slack_user_id,
+      });
+      store.recordTriggerLog({
+        userId,
+        action: 'points_added',
+        detail: `${huddle ? `${huddleId}:` : ''}${points > 0 ? '+' : ''}${points} pts · ${reason}`,
+        channelId,
+      });
+      invalidateStats();
+      sendJson(res, 200, {
+        ok: true,
+        points: saved,
+        entry: store.getHuddleLeaderboardEntry(userId),
+      });
+      return;
+    }
+
+    const adminUserMatch = /^\/api\/admin\/users\/([^/]+)$/.exec(route);
+    if (adminUserMatch) {
+      if (!isAdminViewer(auth_)) {
+        sendJson(res, 403, { error: 'Owner only' });
+        return;
+      }
+      const targetId = decodeURIComponent(adminUserMatch[1]).trim().toUpperCase();
+      if (method === 'GET') {
+        const detail = await describeUserDetail(targetId, {
+          viewerIsOwner: Boolean(auth_?.permissions.isOwner),
+        });
+        if (!detail) {
+          sendJson(res, 404, { error: 'No such user' });
+          return;
+        }
+        sendJson(res, 200, detail);
+        return;
+      }
+      if (method === 'POST') {
+        if (auth_?.permissions.fakeAdmin) return sike(res);
+        if (!requireCapability(res, auth_, 'manage_users')) return;
+        if (!isSlackUserId(targetId)) {
+          sendJson(res, 400, { error: 'That does not look like a Slack user id' });
+          return;
+        }
+        const body = await readJsonBody(req, 16384);
+        const ownerId = store.getSettings().personal_channel_owner_id;
+        if (ownerId === targetId && (body?.banned || body?.isBot)) {
+          sendJson(res, 400, { error: 'The owner cannot be banned or marked as a bot.' });
+          return;
+        }
+        if ('banned' in (body || {}) || 'isBot' in (body || {})) {
+          store.setDashboardAccountFlags(targetId, {
+            ...('banned' in (body || {}) ? { banned: Boolean(body.banned) } : {}),
+            ...('isBot' in (body || {}) ? { isBot: Boolean(body.isBot) } : {}),
+          });
+        }
+        if (Array.isArray(body?.permissions)) {
+          const clean = body.permissions.filter((permission) => DASHBOARD_PERMISSION_IDS.includes(permission));
+          store.setDashboardPermissions(targetId, clean);
+        }
+        if ('username' in (body || {})) {
+          const username = String(body.username || '')
+            .trim()
+            .toLowerCase()
+            .replace(/^@/, '');
+          if (username && !/^[a-z0-9][a-z0-9_.-]{1,29}$/.test(username)) {
+            sendJson(res, 400, { error: 'Usernames are 2-30 characters: a-z, 0-9, dot, dash or underscore.' });
+            return;
+          }
+          if (username) {
+            const existing = store.getDashboardUserByUsername(username);
+            if (existing && existing.slack_user_id !== targetId) {
+              sendJson(res, 409, { error: 'That username is already taken.' });
+              return;
+            }
+          }
+          store.setDashboardUsername(targetId, username);
+        }
+        if ('profilePublic' in (body || {})) {
+          store.setDashboardProfilePublic(targetId, Boolean(body.profilePublic));
+        }
+        const detail = await describeUserDetail(targetId, {
+          viewerIsOwner: Boolean(auth_?.permissions.isOwner),
+        });
+        sendJson(res, 200, { ok: true, user: detail });
+        return;
+      }
+      sendJson(res, 405, { error: 'Method not allowed' });
+      return;
+    }
+
+    // Target pool control for the super admin. Huddles draw one random target
+    // when they start from whichever targets are enabled here.
+    if (route === '/api/admin/targets') {
+      if (!isAdminViewer(auth_)) {
+        sendJson(res, 403, { error: 'Owner only' });
+        return;
+      }
+      if (method === 'GET') {
+        const disabled = new Set(store.getDisabledTargetIds());
+        sendJson(res, 200, {
+          targets: TARGETS.map((target) => ({
+            id: target.id,
+            label: target.label,
+            blurb: target.blurb,
+            metric: target.metric,
+            direction: target.direction,
+            enabled: !disabled.has(target.id),
+          })),
+        });
+        return;
+      }
+      if (method === 'POST') {
+        if (auth_?.permissions.fakeAdmin) return sike(res);
+        if (!requireCapability(res, auth_, 'manage_targets')) return;
+        const body = await readJsonBody(req);
+        let disabled;
+        if (Array.isArray(body?.disabledTargetIds)) {
+          const valid = new Set(TARGETS.map((target) => target.id));
+          disabled = body.disabledTargetIds.filter((id) => valid.has(id));
+        } else if (body?.targetId) {
+          const valid = new Set(TARGETS.map((target) => target.id));
+          if (!valid.has(body.targetId)) {
+            sendJson(res, 400, { error: 'Unknown target' });
+            return;
+          }
+          const current = new Set(store.getDisabledTargetIds());
+          if (body.enabled === false) current.add(body.targetId);
+          else current.delete(body.targetId);
+          disabled = [...current];
+        } else {
+          sendJson(res, 400, { error: 'Send disabledTargetIds or targetId and enabled.' });
+          return;
+        }
+        store.setDisabledTargetIds(disabled);
+        sendJson(res, 200, {
+          ok: true,
+          disabledTargetIds: disabled,
+          enabledTargets: TARGETS.filter((target) => !disabled.includes(target.id)).map((target) => target.id),
+        });
+        return;
+      }
+      sendJson(res, 405, { error: 'Method not allowed' });
+      return;
+    }
+
+    // Configurable bot triggers/responses.
+    if (route === '/api/admin/triggers') {
+      if (!isAdminViewer(auth_)) {
+        sendJson(res, 403, { error: 'Owner only' });
+        return;
+      }
+      if (method === 'GET') {
+        sendJson(res, 200, { triggers: store.listBotTriggers() });
+        return;
+      }
+      if (method === 'POST') {
+        if (auth_?.permissions.fakeAdmin) return sike(res);
+        if (!requireCapability(res, auth_, 'manage_responses')) return;
+        const body = await readJsonBody(req, 16384);
+        const trigger = store.saveBotTrigger({
+          id: body?.id ? Number(body.id) : null,
+          name: String(body?.name || ''),
+          triggerWords: Array.isArray(body?.triggerWords)
+            ? body.triggerWords
+            : String(body?.triggerWords || '').split('\n'),
+          scope: String(body?.scope || 'anywhere'),
+          matchMode: String(body?.matchMode || 'contains'),
+          responseChoices: Array.isArray(body?.responseChoices)
+            ? body.responseChoices
+            : String(body?.responseChoices || '').split('\n'),
+          enabled: body?.enabled !== false,
+        });
+        sendJson(res, 200, { ok: true, trigger });
+        return;
+      }
+      sendJson(res, 405, { error: 'Method not allowed' });
+      return;
+    }
+
+    const triggerMatch = /^\/api\/admin\/triggers\/(\d+)$/.exec(route);
+    if (triggerMatch && method === 'DELETE') {
+      if (auth_?.permissions.fakeAdmin) return sike(res);
+      if (!requireCapability(res, auth_, 'manage_responses')) return;
+      store.deleteBotTrigger(Number(triggerMatch[1]));
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    // Feedback submitted on /feedback. Admins can read; manage_feedback can reply/resolve.
+    if (route === '/api/admin/feedback' && method === 'GET') {
+      if (!isAdminViewer(auth_)) {
+        sendJson(res, 403, { error: 'Owner only' });
+        return;
+      }
+      const rows = store.listFeedback({ limit: 300 });
+      const ids = [...new Set(rows.map((row) => row.user_id).filter(Boolean))];
+      const profiles = cachet && ids.length ? await cachet.list(ids).catch(() => ({})) : {};
+      sendJson(res, 200, {
+        feedback: rows.map((row) => {
+          const profile = profiles[row.user_id] || {};
+          return {
+            ...row,
+            userName: profile.displayName || profile.realName || row.user_id,
+            avatarUrl: profile.imageUrl || (row.user_id && cachet ? cachet.avatarUrl(row.user_id) : ''),
+          };
+        }),
+      });
+      return;
+    }
+
+    const feedbackMatch = /^\/api\/admin\/feedback\/(\d+)$/.exec(route);
+    if (feedbackMatch) {
+      if (!isAdminViewer(auth_)) {
+        sendJson(res, 403, { error: 'Owner only' });
+        return;
+      }
+      if (auth_?.permissions.fakeAdmin) return sike(res);
+      if (!requireCapability(res, auth_, 'manage_feedback')) return;
+      const id = Number(feedbackMatch[1]);
+      if (method === 'POST') {
+        const body = await readJsonBody(req, 8192);
+        const updated = store.updateFeedback(id, {
+          ...(body?.status !== undefined ? { status: String(body.status) } : {}),
+          ...(body?.adminReply !== undefined ? { adminReply: String(body.adminReply || '') } : {}),
+        });
+        if (!updated) {
+          sendJson(res, 404, { error: 'No such feedback' });
+          return;
+        }
+        sendJson(res, 200, { ok: true, feedback: updated });
+        return;
+      }
+      if (method === 'DELETE') {
+        store.deleteFeedback(id);
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+      sendJson(res, 405, { error: 'Method not allowed' });
       return;
     }
 
@@ -1921,6 +3134,9 @@ const J_LOG_SETTING_KEYS = [
   'daily_update_reminder_time',
   'timezone',
   'bot_display_name',
+  'welcomer_enabled',
+  'welcome_message_content',
+  'rules_canvas_url',
 ];
 
 /** decodeURIComponent that answers '' for a malformed escape instead of throwing. */

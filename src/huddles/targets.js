@@ -6,7 +6,7 @@
  * the first one and a marathon works through the list. Whoever finishes the live
  * target when the huddle ends gets the target points.
  *
- * Everything here is measured from metadata Orbit already has: presence
+ * Everything here is measured from metadata Asteria already has: presence
  * intervals, message counts, message lengths, reaction counts and how recently
  * somebody huddled. No message text is read for scoring and none is stored.
  *
@@ -14,9 +14,20 @@
  * shortlist: the page, the summary and the award cannot disagree.
  */
 
+export const TARGET_POINTS = 15;
 export const TARGET_ROTATION_SECONDS = 2 * 60 * 60;
 export const TARGET_SHORTLIST_MIN = 10;
 export const TARGET_SHORTLIST_MAX = 20;
+export const TARGET_LABELS = {
+  'longest-message': 'Longest message',
+  'shortest-message': 'Shortest message',
+  'longest-time': 'Longest time in a huddle',
+  'longest-stretch': 'Longest time in one go',
+  'no-messages': 'No messages sent',
+  'most-reactions': 'Most reactions',
+  'most-reacted-message': 'Most reacted message',
+  'fastest-typer': 'Fastest typer',
+};
 
 /**
  * The pool. `metric` is a key on the per person metrics built below, `direction`
@@ -40,11 +51,26 @@ export const TARGETS = [
     direction: 'max',
   },
   {
+    id: 'longest-time',
+    label: 'Longest time in a huddle',
+    blurb: 'Spend the most total time in the huddle.',
+    metric: 'staySeconds',
+    direction: 'max',
+  },
+  {
     id: 'longest-stretch',
     label: 'Longest stretch',
     blurb: 'One unbroken stretch, no leaving and coming back.',
     metric: 'longestStretch',
     direction: 'max',
+  },
+  {
+    id: 'no-messages',
+    label: 'No messages sent',
+    blurb: 'Be in the huddle and send nothing in the thread.',
+    metric: 'noMessages',
+    direction: 'max',
+    minValue: 1,
   },
   {
     id: 'most-combacks',
@@ -106,6 +132,14 @@ export const TARGETS = [
     label: 'Most reactions',
     blurb: 'Collect the most reactions on your messages.',
     metric: 'reactions',
+    direction: 'max',
+    minValue: 1,
+  },
+  {
+    id: 'most-reacted-message',
+    label: 'Most reacted message',
+    blurb: 'Send the single most reacted message of the huddle.',
+    metric: 'topMessageReactions',
     direction: 'max',
     minValue: 1,
   },
@@ -202,7 +236,7 @@ function seededRandom(seed) {
  * pool itself.
  */
 export function drawTargetShortlist(seedText, pool = TARGETS) {
-  const random = seededRandom(hashString(String(seedText || 'orbit')));
+  const random = seededRandom(hashString(String(seedText || 'asteria')));
   const shuffled = [...pool];
   for (let index = shuffled.length - 1; index > 0; index -= 1) {
     const swap = Math.floor(random() * (index + 1));
@@ -242,7 +276,7 @@ export function liveTarget({
 /**
  * Everything a target can be measured against, per person.
  *
- * Presence comes from the intervals Orbit recorded; messages are aggregates of
+ * Presence comes from the intervals Asteria recorded; messages are aggregates of
  * the thread (counts, lengths, reaction counts, first and last timestamps) and
  * never the text; history comes from the store so "today" and "this week" mean
  * what they say.
@@ -260,6 +294,8 @@ export function buildTargetMetrics({ huddle, members = [], attendance = null, me
         messages: 0,
         characters: 0,
         reactions: 0,
+        topMessageReactions: 0,
+        noMessages: 0,
         longestMessage: 0,
         shortestMessage: 0,
         firstMessageAt: 0,
@@ -324,6 +360,7 @@ export function buildTargetMetrics({ huddle, members = [], attendance = null, me
     entry.messages = Number(stats.messages) || 0;
     entry.characters = Number(stats.characters) || 0;
     entry.reactions = Number(stats.reactions) || 0;
+    entry.topMessageReactions = Number(stats.bestReactionCount) || 0;
     entry.longestMessage = Number(stats.longestMessage) || 0;
     entry.shortestMessage = Number(stats.shortestMessage) || 0;
     entry.firstMessageAt = Number(stats.firstAt) || 0;
@@ -340,6 +377,12 @@ export function buildTargetMetrics({ huddle, members = [], attendance = null, me
     entry.huddles7d = Number(extra.huddles7d) || 0;
     entry.daysSinceLast = Number(extra.daysSinceLast) || 0;
     entry.firstEver = extra.firstEver ? 1 : 0;
+  }
+
+  // Anyone who was in the huddle but sent no thread messages gets the
+  // no-messages credit. Participants with messages stay at zero.
+  for (const entry of metrics.values()) {
+    entry.noMessages = entry.messages === 0 ? 1 : 0;
   }
 
   return metrics;
@@ -383,7 +426,45 @@ export function evaluateTarget(target, metrics) {
  * Returns null when the shortlist has nothing measurable for this huddle, which
  * is better than awarding points for a target nobody could have hit.
  */
-export function resolveTarget({ huddle, metrics, now = Math.floor(Date.now() / 1000), shortlist = null }) {
+export function enabledTargets(disabledTargetIds = []) {
+  const disabled = new Set(Array.isArray(disabledTargetIds) ? disabledTargetIds : []);
+  const pool = TARGETS.filter((target) => !disabled.has(target.id));
+  return pool.length ? pool : [...TARGETS];
+}
+
+/**
+ * Pick the single target a huddle plays. This is called once when the huddle
+ * starts and stored on the huddle, so the page, the announcement and the award
+ * all agree about what was drawn even if the pool changes later.
+ */
+export function pickRandomTarget({ disabledTargetIds = [], random = Math.random } = {}) {
+  const pool = enabledTargets(disabledTargetIds);
+  const index = Math.min(pool.length - 1, Math.floor(Math.max(0, Number(random()) || 0) * pool.length));
+  return pool[index] || pool[0];
+}
+
+export function resolveTarget({
+  huddle,
+  metrics,
+  now = Math.floor(Date.now() / 1000),
+  shortlist = null,
+  storedTargetId = '',
+  disabledTargetIds = [],
+}) {
+  if (storedTargetId) {
+    const stored = TARGETS.find((target) => target.id === storedTargetId);
+    if (stored) {
+      const result = evaluateTarget(stored, metrics);
+      return {
+        target: stored,
+        winners: result.winners,
+        value: result.value,
+        fellBack: false,
+        index: 0,
+        rotationSeconds: TARGET_ROTATION_SECONDS,
+      };
+    }
+  }
   const list = shortlist ?? drawTargetShortlist(huddle?.call_id || '');
   const live = liveTarget({ startedAt: huddle?.started_at, now, shortlist: list });
 

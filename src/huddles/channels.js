@@ -55,11 +55,13 @@ export async function describeHuddleChannels({ store, botChannels, userId = '', 
       const pausedUntil = Number(row.paused_until) || 0;
       return {
         channelId: row.channel_id,
-        name: row.name || names[row.channel_id] || '',
+        name: row.name || names[row.channel_id] || 'Unknown channel',
         enabled: Number(row.enabled) === 1,
         autoReplies: Number(row.auto_replies) === 1,
         restrictTriggers: Number(row.restrict_triggers) === 1,
         condensed: Number(row.condensed_review) === 1,
+        banned: Number(row.bot_banned) === 1,
+        visibility: Number(row.is_private) === 0 ? 'public' : Number(row.is_private) === 1 ? 'private' : 'unknown',
         ownerIds: parseOwnerIds(row.owner_ids),
         pausedUntil,
         paused: pausedUntil > now,
@@ -72,7 +74,7 @@ export async function describeHuddleChannels({ store, botChannels, userId = '', 
     isOwner && inBot
       ? botIds
           .filter((id) => !shownIds.has(id))
-          .map((id) => ({ channelId: id, name: names[id] || '' }))
+          .map((id) => ({ channelId: id, name: names[id] || 'Unknown channel' }))
           .sort((a, b) => (a.name || a.channelId).localeCompare(b.name || b.channelId))
       : [];
 

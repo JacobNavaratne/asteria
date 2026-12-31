@@ -1,4 +1,4 @@
-import { createPermissions, ROLES } from '../permissions.js';
+import { createPermissions, DASHBOARD_PERMISSION_IDS, ROLES } from '../permissions.js';
 
 export { ROLES };
 
@@ -14,7 +14,14 @@ function forStore(store) {
 /** The dashboard's view of the shared permission rules. */
 export function resolvePermissions({ store, slackUserId, settings = null }) {
   if (settings && settings.personal_channel_owner_id === slackUserId) {
-    return { role: ROLES.OWNER, isOwner: true, isManager: true, fakeAdmin: false, managedChannelIds: null };
+    return {
+      role: ROLES.OWNER,
+      isOwner: true,
+      isManager: true,
+      fakeAdmin: false,
+      managedChannelIds: null,
+      grants: [...DASHBOARD_PERMISSION_IDS],
+    };
   }
   return forStore(store).resolve(slackUserId);
 }

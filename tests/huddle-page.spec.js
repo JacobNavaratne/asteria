@@ -107,7 +107,7 @@ describe('huddle pages', () => {
       const res = await get(`/${CALL}`, cookies[who]);
       assert.equal(res.status, 200, `${who} should be allowed`);
       const html = await res.text();
-      assert(html.includes('orbit &middot; huddle') || html.includes('orbit · huddle'), 'renders the page');
+      assert(html.includes('asteria &middot; huddle') || html.includes('asteria · huddle'), 'renders the page');
       assert(html.includes(`name-${IN_THE_HUDDLE}`), 'names the person who was there');
       assert(html.includes('10m in the call'), 'shows why they scored');
       assert(html.includes('<b>+10</b>'), 'and what the minutes were worth');
@@ -120,7 +120,7 @@ describe('huddle pages', () => {
     // 404 rather than 403, so the response does not prove the huddle is real.
     assert.equal(res.status, 404);
     const html = await res.text();
-    assert(!html.includes('orbit · huddle'), 'no huddle data leaks');
+    assert(!html.includes('asteria · huddle'), 'no huddle data leaks');
     assert(!html.includes(`name-${IN_THE_HUDDLE}`), 'not even the attendance');
   });
 

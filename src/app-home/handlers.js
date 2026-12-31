@@ -78,13 +78,6 @@ function getConversationSelectValue(viewState, blockId, actionId) {
   return viewState?.[blockId]?.[actionId]?.selected_conversation ?? '';
 }
 
-async function publishHome(client, userId, view) {
-  await client.views.publish({
-    user_id: userId,
-    view,
-  });
-}
-
 async function openModal(client, triggerId, view) {
   await client.views.open({
     trigger_id: triggerId,
@@ -254,6 +247,25 @@ export function createHomeHandlers({
       .map((id) => ({ id, name: known.get(id)?.name || names[id] || '' }));
   }
 
+  /**
+   * Publish a tab without letting a Slack validation error escape as an
+   * unhandled Bolt error. App Home is the first thing people open, and a
+   * failed publish used to leave the old/empty view with only a stack trace
+   * in the log. Log the real Slack reason, and let the caller carry on.
+   */
+  async function publishHome(client, userId, view) {
+    try {
+      await client.views.publish({ user_id: userId, view });
+      return true;
+    } catch (error) {
+      logger.error(
+        `Could not publish Asteria's App Home for ${userId}: ${error?.data?.error || error?.message || error}`,
+        error?.data?.response_metadata?.messages || '',
+      );
+      return false;
+    }
+  }
+
   // Which tab each person was last on, so opening the App Home again shows
   // that tab with fresh numbers and not the first tab every time.
   const lastTab = new Map();
@@ -328,7 +340,7 @@ export function createHomeHandlers({
     const notificationSubscriptions = sub === 'notifications' ? await currentSubscriptions(client, userId) : [];
     const notificationChannels = sub === 'notifications' ? await listNotificationChannels(client, userId) : [];
 
-    await publishHome(
+    return publishHome(
       client,
       userId,
       buildHomeView({
@@ -380,7 +392,7 @@ export function createHomeHandlers({
       changes.push(`trigger access ${after.restrictTriggers ? 'owners only' : 'anyone'}`);
     }
     if (before.condensed !== after.condensed) {
-      changes.push(`condensed recaps ${after.condensed ? 'on' : 'off'}`);
+      changes.push(`condensed reviews ${after.condensed ? 'on' : 'off'}`);
     }
     if (before.pausedUntil !== after.pausedUntil) {
       changes.push(after.pausedUntil > Math.floor(Date.now() / 1000) ? 'paused' : 'resumed');
@@ -678,7 +690,7 @@ export function createHomeHandlers({
       return;
     }
 
-    const viewState = view.state.values;
+    const viewState = view?.state?.values || {};
     store.updateSettings({
       daily_update_ping_user_group_id: getSelectValue(viewState, 'ping_group_block', 'select_ping_user_group'),
     });
@@ -692,7 +704,7 @@ export function createHomeHandlers({
       return;
     }
 
-    const viewState = view.state.values;
+    const viewState = view?.state?.values || {};
     store.saveDraft({
       main_update_text: getRichTextInputValue(viewState, 'daily_update_main_block', 'daily_update_main_text'),
       song_text: getInputValue(viewState, 'daily_update_song_block', 'daily_update_song_text'),
@@ -714,7 +726,7 @@ export function createHomeHandlers({
       return;
     }
 
-    const viewState = view.state.values;
+    const viewState = view?.state?.values || {};
     store.updateSettings({
       daily_update_thread_message: getRichTextInputValue(viewState, 'thread_message_block', 'thread_message_content'),
     });
@@ -728,7 +740,7 @@ export function createHomeHandlers({
       return;
     }
 
-    const viewState = view.state.values;
+    const viewState = view?.state?.values || {};
     store.updateSettings({
       welcome_message_content: getRichTextInputValue(viewState, 'welcome_message_block', 'welcome_message_content'),
     });
@@ -742,7 +754,7 @@ export function createHomeHandlers({
       return;
     }
 
-    const viewState = view.state.values;
+    const viewState = view?.state?.values || {};
     store.updateSettings({
       personal_channel_id: getConversationSelectValue(viewState, 'personal_channel_block', 'personal_channel_id'),
     });
@@ -796,7 +808,7 @@ export function createHomeHandlers({
       return;
     }
 
-    const viewState = body.view.state.values;
+    const viewState = body?.view?.state?.values || {};
     const settings = store.updateSettings({
       daily_update_thread_enabled: getCheckboxEnabled(
         viewState,
@@ -907,7 +919,7 @@ export function createHomeHandlers({
         body.user.id,
         'channels',
         'daily-update',
-        ':x: Orbit could not send the Daily Update. Your draft was preserved.',
+        ':x: Asteria could not send the Daily Update. Your draft was preserved.',
       );
     }
   }
@@ -926,7 +938,7 @@ export function createHomeHandlers({
       return;
     }
 
-    const viewState = body.view.state.values;
+    const viewState = body?.view?.state?.values || {};
 
     store.updateSettings({
       daily_question_enabled: getCheckboxEnabled(viewState, 'daily_question_enabled_block', 'daily_question_enabled'),
@@ -1049,13 +1061,13 @@ export function createHomeHandlers({
       );
     } catch (error) {
       logger.error('Failed to send a test Daily Question', error);
-      await showInDialog(buildQuestionTestErrorModal({ text: ':x: Orbit could not send the test Daily Question.' }));
+      await showInDialog(buildQuestionTestErrorModal({ text: ':x: Asteria could not send the test Daily Question.' }));
       await publishTab(
         client,
         body.user.id,
         'channels',
         'daily-question',
-        ':x: Orbit could not send the test Daily Question.',
+        ':x: Asteria could not send the test Daily Question.',
       );
     }
   }
@@ -1074,7 +1086,7 @@ export function createHomeHandlers({
       return;
     }
 
-    const viewState = body.view.state.values;
+    const viewState = body?.view?.state?.values || {};
     const rulesCanvasUrl = getInputValue(viewState, 'rules_canvas_block', 'rules_canvas_url').trim();
 
     store.updateSettings({
@@ -1099,7 +1111,7 @@ export function createHomeHandlers({
       return;
     }
 
-    const viewState = body.view.state.values;
+    const viewState = body?.view?.state?.values || {};
     const timezone = getInputValue(viewState, 'timezone_block', 'timezone').trim();
     const reminderTime = normalizeTimeValue(
       getInputValue(viewState, 'daily_update_reminder_time_block', 'daily_update_reminder_time'),
@@ -1145,7 +1157,7 @@ export function createHomeHandlers({
       return;
     }
 
-    const viewState = body.view.state.values;
+    const viewState = body?.view?.state?.values || {};
     const patch = {
       enabled: getCheckboxEnabled(viewState, 'sync_enabled_block', 'sync_enabled'),
       slack_list_id: getInputValue(viewState, 'sync_slack_list_id_block', 'sync_slack_list_id'),
@@ -1256,22 +1268,28 @@ export function createHomeHandlers({
   }
 
   async function handleAppHomeOpened({ event, client }) {
-    if (event.tab !== 'home') {
+    if (event.tab && event.tab !== 'home') {
       return;
     }
-
-    // Back to wherever they were. Coming back to the App Home used to reset
-    // it to the first tab, in the middle of whatever was being set up.
-    const remembered = lastTab.get(event.user);
-    if (remembered) {
-      await publishTab(client, event.user, remembered.category, remembered.sub);
-      return;
+    try {
+      // Back to wherever they were. Coming back to the App Home used to reset
+      // it to the first tab, in the middle of whatever was being set up.
+      const remembered = lastTab.get(event.user);
+      if (remembered) {
+        await publishTab(client, event.user, remembered.category, remembered.sub);
+        return;
+      }
+      if (isOwner(event.user)) {
+        await publishTab(client, event.user, 'channels', 'daily-update');
+        return;
+      }
+      await publishTab(client, event.user, 'huddles', isChannelOwner(event.user) ? 'huddle-channels' : 'leaderboard');
+    } catch (error) {
+      logger.error(
+        `Could not build Asteria's App Home for ${event.user}: ${error?.data?.error || error?.message || error}`,
+        error,
+      );
     }
-    if (isOwner(event.user)) {
-      await publishTab(client, event.user, 'channels', 'daily-update');
-      return;
-    }
-    await publishTab(client, event.user, 'huddles', isChannelOwner(event.user) ? 'huddle-channels' : 'leaderboard');
   }
 
   async function handleOpenHuddleNotificationModal({ ack, body, client, logger }) {
@@ -1289,7 +1307,7 @@ export function createHomeHandlers({
         userId,
         'huddles',
         'notifications',
-        ':warning: No channels are available for notifications yet. Add Orbit to a channel first.',
+        ':warning: No channels are available for notifications yet. Add Asteria to a channel first.',
       );
       return;
     }

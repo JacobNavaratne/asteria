@@ -31,9 +31,9 @@ export function loadEnvironment() {
     personalChannelId: requireValue('PERSONAL_CHANNEL_ID'),
     // Where the dashboard lives, used to build sign in links the bot DMs out.
     publicUrl: (process.env.PUBLIC_URL || process.env.ASTERIA_PUBLIC_URL || '').replace(/\/+$/, ''),
-    // Without a key the Daily Question is skipped. Everything else runs.
+    // Without a key the Daily Question and @Asteria mention replies are off.
     hackClubAiKey: process.env.HACKCLUB_AI_KEY ?? '',
-    hackClubAiModel: process.env.HACKCLUB_AI_MODEL ?? 'qwen/qwen3-32b',
+    hackClubAiModel: process.env.HACKCLUB_AI_MODEL ?? 'qwen/qwen4-35b-a3b',
     hackClubAiBaseUrl: process.env.HACKCLUB_AI_BASE_URL ?? 'https://ai.hackclub.com/proxy/v1',
     databasePath: process.env.ASTERIA_DB_PATH ?? './data/asteria.sqlite',
     logLevel: (process.env.ASTERIA_LOG_LEVEL ?? 'info').toLowerCase(),
