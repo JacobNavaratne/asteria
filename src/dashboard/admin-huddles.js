@@ -104,9 +104,21 @@ const ADMIN_STYLES = `
 .tl-legend .lg-cap.leave{border-radius:2px;background:var(--blue)}
 .tl-legend .lg-diamond{width:7px;height:7px;border-radius:1px;background:var(--accent);transform:rotate(45deg)}
 .tl-legend .lg-diamond.still{background:var(--green)}
+.tl-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .tl-hint{font-size:11px;color:var(--text-faint);white-space:nowrap}
+.tl-navs{display:inline-flex;gap:4px}
+.tl-nav{display:inline-grid;place-items:center;width:30px;height:30px;padding:0;border:1px solid var(--border-default);
+  border-radius:999px;background:var(--surface);color:var(--text-default);font:inherit;font-size:15px;line-height:1;cursor:pointer}
+.tl-nav:hover:not(:disabled){background:var(--bg-hover);border-color:var(--border-strong)}
+.tl-nav:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tl-nav:disabled{opacity:.32;cursor:default}
+.tl-nav.hidden{display:none}
 .tl-scroll{overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;position:relative;
-  scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent;border-radius:0 0 var(--radius-card) var(--radius-card)}
+  scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent;border-radius:0 0 var(--radius-card) var(--radius-card);
+  user-select:none;-webkit-user-select:none}
+.tl-scroll.can-scroll{cursor:grab}
+.tl-scroll.dragging{cursor:grabbing}
+.tl-card img{-webkit-user-drag:none}
 .tl-scroll::-webkit-scrollbar{height:10px}
 .tl-scroll::-webkit-scrollbar-track{background:transparent}
 .tl-scroll::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:999px;border:2px solid var(--panel)}
@@ -160,6 +172,7 @@ const ADMIN_STYLES = `
   .tl-card-head{padding:9px 10px;gap:8px}
   .tl-legend{gap:9px;font-size:10.5px}
   .tl-hint{font-size:10px}
+  .tl-nav{width:36px;height:36px}
   .tl-name{padding:8px 7px;gap:3px}
   .tl-ruler-row .tl-name{padding:8px 7px}
   .tl-person{gap:6px}
@@ -724,7 +737,7 @@ export function renderAdminHuddleDetail({
             .map((reason) => `<span class="reason">${escapeHtml(reason)}</span>`)
             .join('');
           const avatar = person.avatarUrl
-            ? `<img class="ev-av" src="${escapeHtml(person.avatarUrl)}" alt="" onerror="this.style.display='none'">`
+            ? `<img class="ev-av" src="${escapeHtml(person.avatarUrl)}" alt="" draggable="false" onerror="this.style.display='none'">`
             : `<span class="ev-av ev-initial">${escapeHtml((person.name || '?').slice(0, 1).toUpperCase())}</span>`;
           return `<tr>
   <td data-label="Person"><span class="ev-who-cell">${avatar}<span class="ev-who"><b>${escapeHtml(person.name || 'Asteria member')}</b>${person.username ? `<em>${escapeHtml(person.username)}</em>` : ''}</span></span></td>
@@ -765,7 +778,7 @@ export function renderAdminHuddleDetail({
         .map((row) => {
           const person = row.person;
           const avatar = person.avatarUrl
-            ? `<img class="ev-av" src="${escapeHtml(person.avatarUrl)}" alt="" onerror="this.style.display='none'">`
+            ? `<img class="ev-av" src="${escapeHtml(person.avatarUrl)}" alt="" draggable="false" onerror="this.style.display='none'">`
             : `<span class="ev-av ev-initial">${escapeHtml((person.name || '?').slice(0, 1).toUpperCase())}</span>`;
           const intervalsHtml = row.intervals
             .map((interval) => {
@@ -810,7 +823,13 @@ export function renderAdminHuddleDetail({
       <span><i class="lg-diamond"></i>status</span>
       <span><i class="lg-diamond still"></i>still in huddle</span>
     </div>
-    <span class="tl-hint">Scroll sideways</span>
+    <div class="tl-tools">
+      <span class="tl-hint">Scroll sideways</span>
+      <span class="tl-navs">
+        <button type="button" class="tl-nav" data-tl-nav="-1" aria-label="Scroll timeline left">&larr;</button>
+        <button type="button" class="tl-nav" data-tl-nav="1" aria-label="Scroll timeline right">&rarr;</button>
+      </span>
+    </div>
   </div>
   <div class="tl-scroll" tabindex="0" role="region" aria-label="Huddle timeline, scroll sideways for the whole duration">
     <div class="tl-board" style="--tl-track-min:${visual.trackMin}px;--tl-grid:${visual.gridPct.toFixed(3)}%">
@@ -904,6 +923,69 @@ ${visualCard}
   document.querySelectorAll('.tl-scroll').forEach(function(scroller){
     scroller.addEventListener('scroll', hide, { passive: true });
   });
+})();
+(function(){
+  var scroller=document.querySelector('.tl-scroll');
+  if(!scroller) return;
+  var navButtons=Array.prototype.slice.call(document.querySelectorAll('[data-tl-nav]'));
+  function maxScroll(){ return Math.max(0, scroller.scrollWidth - scroller.clientWidth); }
+  function sync(){
+    var max=maxScroll();
+    var scrollable=max > 2;
+    scroller.classList.toggle('can-scroll', scrollable);
+    navButtons.forEach(function(btn){
+      var dir=Number(btn.getAttribute('data-tl-nav')) || 1;
+      btn.classList.toggle('hidden', !scrollable);
+      btn.disabled=!scrollable || (dir < 0 ? scroller.scrollLeft <= 1 : scroller.scrollLeft >= max - 1);
+    });
+  }
+  navButtons.forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var step=Math.max(240, Math.round(scroller.clientWidth * 0.65));
+      var dir=Number(btn.getAttribute('data-tl-nav')) || 1;
+      var target=Math.min(maxScroll(), Math.max(0, scroller.scrollLeft + dir * step));
+      if(scroller.scrollTo) scroller.scrollTo({ left: target, behavior: 'smooth' });
+      else scroller.scrollLeft=target;
+    });
+  });
+  scroller.addEventListener('scroll', sync, { passive: true });
+  window.addEventListener('resize', sync);
+  if(window.requestAnimationFrame) requestAnimationFrame(sync); else sync();
+  scroller.addEventListener('wheel', function(event){
+    if(event.ctrlKey) return;
+    if(Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+    var max=maxScroll();
+    if(max <= 0) return;
+    var delta=event.deltaY;
+    if(event.deltaMode === 1) delta *= 16;
+    else if(event.deltaMode === 2) delta *= scroller.clientWidth;
+    var next=Math.min(max, Math.max(0, scroller.scrollLeft + delta));
+    if(next !== scroller.scrollLeft){
+      event.preventDefault();
+      scroller.scrollLeft=next;
+    }
+  }, { passive: false });
+  var drag=null;
+  scroller.addEventListener('pointerdown', function(event){
+    if(event.pointerType !== 'mouse' || event.button !== 0 || maxScroll() <= 0) return;
+    drag={ id: event.pointerId, startX: event.clientX, startLeft: scroller.scrollLeft };
+    scroller.classList.add('dragging');
+    try { scroller.setPointerCapture(event.pointerId); } catch (error) {}
+  });
+  scroller.addEventListener('pointermove', function(event){
+    if(!drag || event.pointerId !== drag.id) return;
+    scroller.scrollLeft=drag.startLeft - (event.clientX - drag.startX);
+  });
+  function endDrag(event){
+    if(!drag) return;
+    if(event && event.pointerId !== undefined && event.pointerId !== drag.id) return;
+    try { scroller.releasePointerCapture(drag.id); } catch (error) {}
+    drag=null;
+    scroller.classList.remove('dragging');
+  }
+  scroller.addEventListener('pointerup', endDrag);
+  scroller.addEventListener('pointercancel', endDrag);
+  window.addEventListener('pointerup', endDrag);
 })();
 </script>`;
   return shell({ active: 'huddles', title: `Huddle ${callId}`, body });

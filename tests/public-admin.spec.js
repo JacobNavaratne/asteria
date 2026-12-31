@@ -341,6 +341,8 @@ describe('admin huddle timeline pages', () => {
       assert(html.includes('still in huddle'), 'the status wording is explicit');
       assert(html.includes('Scroll sideways'), 'the horizontal scroll is signposted');
       assert(html.includes('role="region"'), 'the scroller is keyboard reachable');
+      assert(html.includes('data-tl-nav="-1"'), 'a previous button scrolls the timeline');
+      assert(html.includes('data-tl-nav="1"'), 'a next button scrolls the timeline');
       assert(html.includes('data-tip="joined'), 'markers have accessible tooltip text');
       assert(!html.includes('\u2014'), 'no em dashes');
       assert(!html.match(/>U[12]</), 'no raw Slack ids in the visual timeline');
