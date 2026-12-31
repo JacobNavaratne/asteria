@@ -1106,6 +1106,81 @@ describe('huddle tracker integration', () => {
     tracker.stop();
   });
 
+  it('tracks a huddle when its room message arrives as a thread_broadcast', async () => {
+    const store = await createTestStore();
+    const client = createBasicClient();
+    const { handlers, tracker } = createTrackerHarness({ store, client, ownerId: 'UOWNER' });
+
+    await handlers.message({
+      message: {
+        subtype: 'thread_broadcast',
+        channel: 'Crandom',
+        user: 'UOWNER',
+        ts: '172000.200000',
+        room: {
+          id: 'Rbroadcast',
+          call_family: 'huddle',
+          created_by: 'UOWNER',
+          date_start: 172000,
+          date_end: 0,
+          thread_root_ts: '171999.000000',
+          channels: ['Crandom'],
+          participants: ['UOWNER', 'U2'],
+          participant_history: ['UOWNER', 'U2'],
+        },
+      },
+    });
+    await flush();
+
+    const huddle = store.getHuddle('Rbroadcast');
+    assert.ok(huddle, 'the huddle was tracked');
+    assert.equal(huddle.channel_id, 'Crandom');
+    assert.equal(huddle.thread_root_ts, '171999.000000');
+    assert.equal(huddle.status, 'active');
+    assert.deepEqual(
+      store
+        .listHuddleMembers('Rbroadcast')
+        .map((member) => member.user_id)
+        .sort(),
+      ['U2', 'UOWNER'],
+    );
+    tracker.stop();
+  });
+
+  it('backfills a running thread_broadcast huddle when the bot is added to a channel', async () => {
+    const store = await createTestStore();
+    const client = createBasicClient();
+    client.conversations.history = mock.fn(async () => ({
+      messages: [
+        {
+          subtype: 'thread_broadcast',
+          ts: '175000.000000',
+          room: {
+            id: 'Rhippobroadcast',
+            call_family: 'huddle',
+            created_by: 'UFRED',
+            date_start: 174900,
+            date_end: 0,
+            thread_root_ts: '174999.000000',
+            channels: ['Chippo'],
+            participant_history: ['UFRED'],
+          },
+        },
+      ],
+    }));
+    const { handlers, tracker } = createTrackerHarness({ store, client, ownerId: 'UOWNER' });
+
+    await handlers['event:member_joined_channel']({ event: { user: 'BOTUSER', channel: 'Chippo' }, client });
+    await flush();
+
+    const huddle = store.getHuddle('Rhippobroadcast');
+    assert.ok(huddle, 'the broadcast huddle was backfilled');
+    assert.equal(huddle.channel_id, 'Chippo');
+    assert.equal(huddle.thread_root_ts, '174999.000000');
+    assert.equal(huddle.status, 'active');
+    tracker.stop();
+  });
+
   it('announces tracking with an opt-out button when a new huddle appears', async () => {
     const store = await createTestStore();
     const client = createBasicClient();

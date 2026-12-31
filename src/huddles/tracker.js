@@ -60,6 +60,23 @@ function slackTsToEpochSeconds(ts) {
   return Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;
 }
 
+function isHuddleRoomMessage(message) {
+  return message?.subtype === 'huddle_thread' || message?.room?.call_family === 'huddle';
+}
+
+function stripBotMention(text, botUserId) {
+  if (!botUserId) {
+    return String(text || '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  const pattern = new RegExp(`<@${botUserId}(?:\\|[^>]+)?>`, 'g');
+  return String(text || '')
+    .replace(pattern, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 const SILENT_NOTICE_COOLDOWN_SECONDS = 60 * 60;
 
 const DEFAULT_CHANNEL_RULES = {
@@ -1189,8 +1206,8 @@ export function createHuddleTracker({
     try {
       const result = await historyClient.conversations.history({ channel: channelId, limit: 50 });
       for (const message of result?.messages ?? []) {
-        if (message?.subtype === 'huddle_thread') {
-          await handleHuddleThreadMessage(message, { backfill: true });
+        if (isHuddleRoomMessage(message)) {
+          await handleHuddleThreadMessage({ ...message, channel: message.channel || channelId }, { backfill: true });
         }
       }
     } catch (error) {
@@ -1218,7 +1235,14 @@ export function createHuddleTracker({
       logger.warn?.('Could not list channels to catch up on running huddles', error);
       return;
     }
-    for (const channelId of (channelIds ?? []).slice(0, BACKFILL_CHANNEL_LIMIT)) {
+    const configured = new Set(
+      (store.listTrackedHuddleChannels?.() || []).map((row) => row.channel_id).filter(Boolean),
+    );
+    const ordered = [
+      ...(channelIds ?? []).filter((id) => configured.has(id)),
+      ...(channelIds ?? []).filter((id) => !configured.has(id)),
+    ];
+    for (const channelId of ordered.slice(0, BACKFILL_CHANNEL_LIMIT)) {
       await backfillChannelHuddles(channelId);
       await new Promise((resolve) => {
         setTimeout(resolve, BACKFILL_CHANNEL_SPACING_MS);
@@ -1426,10 +1450,12 @@ export function createHuddleTracker({
     };
   }
 
-  async function handleAiMention({ message, channelId, replyClient, huddle }) {
+  async function handleAiMention({ message, channelId, replyClient, huddle, text: mentionText }) {
     if (!aiService || !store.getAiSettings) return false;
     const userId = String(message?.user || '');
     if (!userId || message?.bot_id || message?.subtype) return false;
+    const text = String(mentionText ?? '').trim();
+    if (!text || HUDDLE_STATS_TRIGGER.test(text)) return false;
     const settings = store.getAiSettings();
     if (!settings?.enabled) return false;
     const allowed = store.isAiAllowed
@@ -1439,11 +1465,6 @@ export function createHuddleTracker({
     const channel = message.channel ?? channelId;
     const timestamp = message.ts || '';
     const threadTs = message.thread_ts || '';
-    const text =
-      String(message.text || '')
-        .replace(/<@[A-Z0-9]+>/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim() || 'say hi';
     await addMessageReaction(replyClient, channel, timestamp, ['eyes']);
     try {
       const context = await buildAiMentionContext({ userId, channelId, huddle });
@@ -1529,7 +1550,11 @@ export function createHuddleTracker({
       );
       return;
     }
-    const huddle = store.listHuddles().find((h) => h.thread_root_ts === threadTs);
+    const mentionText = stripBotMention(message.text, botUserId);
+    let huddle = store.listHuddles().find((h) => h.thread_root_ts === threadTs);
+    if (!huddle && !threadTs && channelId) {
+      huddle = store.listActiveHuddles().find((h) => h.channel_id === channelId) || null;
+    }
     store.recordTriggerLog({
       userId: message?.user || '',
       action: 'silly_request',
@@ -1563,7 +1588,8 @@ export function createHuddleTracker({
       return response;
     };
 
-    if (huddle && HUDDLE_STATS_TRIGGER.test(String(message?.text || ''))) {
+    const isStatsRequest = Boolean(mentionText) && HUDDLE_STATS_TRIGGER.test(mentionText);
+    if (huddle && isStatsRequest) {
       store.recordTriggerLog({
         userId: message?.user || '',
         action: 'huddle_stats_requested',
@@ -1573,7 +1599,11 @@ export function createHuddleTracker({
       await postReply(buildCondensedHuddleStats(huddle));
       return;
     }
-    if (await handleAiMention({ message, channelId, replyClient, huddle })) {
+    if (
+      !isStatsRequest &&
+      mentionText &&
+      (await handleAiMention({ message, channelId, replyClient, huddle, text: mentionText }))
+    ) {
       return;
     }
     if (huddle?.status === 'active') {
@@ -2309,7 +2339,7 @@ export function createHuddleTracker({
 
   app.message(async (payload) => {
     const message = payload.message ?? payload.event ?? payload;
-    if (message?.subtype === 'huddle_thread') {
+    if (isHuddleRoomMessage(message)) {
       // Awaited so the membership check inside can finish before anything else
       // looks at the huddle.
       try {
@@ -2352,7 +2382,7 @@ export function createHuddleTracker({
 
   app.event('message_changed', async (payload) => {
     const message = payload?.message;
-    if (message?.subtype !== 'huddle_thread' || !message?.room?.id) {
+    if (!isHuddleRoomMessage(message) || !message?.room?.id) {
       return;
     }
     try {

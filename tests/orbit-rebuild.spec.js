@@ -861,7 +861,6 @@ describe('admin points panel and feature toggles', () => {
   });
 });
 
-
 describe('AI mention replies', () => {
   it('exposes AI settings in admin, validates access and blocks fake admins', async () => {
     const harness = await createHarness({
@@ -932,9 +931,15 @@ describe('AI mention replies', () => {
   function makeTrackerHandler(harness, client, aiService) {
     const handlers = {};
     const app = {
-      event: (name, handler) => { handlers[`event:${name}`] = handler; },
-      message: (handler) => { handlers.message = handler; },
-      action: (id, handler) => { handlers[`action:${id}`] = handler; },
+      event: (name, handler) => {
+        handlers[`event:${name}`] = handler;
+      },
+      message: (handler) => {
+        handlers.message = handler;
+      },
+      action: (id, handler) => {
+        handlers[`action:${id}`] = handler;
+      },
       error: mock.fn(),
     };
     const tracker = createHuddleTracker({
@@ -962,7 +967,13 @@ describe('AI mention replies', () => {
     const harness = await createHarness({
       seedStore(store) {
         store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
-        store.upsertHuddleChannel({ channelId: 'Cpub', name: 'lounge', ownerIds: ['UOWNER'], isPrivate: false, autoReplies: true });
+        store.upsertHuddleChannel({
+          channelId: 'Cpub',
+          name: 'lounge',
+          ownerIds: ['UOWNER'],
+          isPrivate: false,
+          autoReplies: true,
+        });
         store.awardHuddlePoints('UUSER0001', 30, 'Cpub');
         store.setAiSettings({ enabled: true, model: 'qwen/qwen4-35b-a3b', accessMode: 'all' });
       },
@@ -1007,13 +1018,23 @@ describe('AI mention replies', () => {
     const harness = await createHarness({
       seedStore(store) {
         store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
-        store.upsertHuddleChannel({ channelId: 'Cpub', name: 'lounge', ownerIds: ['UOWNER'], isPrivate: false, autoReplies: true });
+        store.upsertHuddleChannel({
+          channelId: 'Cpub',
+          name: 'lounge',
+          ownerIds: ['UOWNER'],
+          isPrivate: false,
+          autoReplies: true,
+        });
         store.setAiSettings({ enabled: true, model: 'qwen/qwen4-35b-a3b', accessMode: 'all' });
       },
     });
     try {
       const client = aiClient();
-      const aiService = { generateMentionReply: mock.fn(async () => { throw new Error('model exploded'); }) };
+      const aiService = {
+        generateMentionReply: mock.fn(async () => {
+          throw new Error('model exploded');
+        }),
+      };
       const { handlers, tracker } = makeTrackerHandler(harness, client, aiService);
       try {
         await handlers.message({ message: { channel: 'Cpub', user: 'UUSER0001', text: '<@UBOT> hello', ts: '100.2' } });
@@ -1029,11 +1050,79 @@ describe('AI mention replies', () => {
     }
   });
 
+  it('keeps stats and empty mentions out of the AI path', async () => {
+    const harness = await createHarness({
+      seedStore(store) {
+        store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
+        store.upsertHuddleChannel({
+          channelId: 'Cpub',
+          name: 'lounge',
+          ownerIds: ['UOWNER'],
+          isPrivate: false,
+          autoReplies: true,
+        });
+        store.setAiSettings({ enabled: true, model: 'qwen/qwen4-35b-a3b', accessMode: 'all' });
+        const now = Math.floor(Date.now() / 1000);
+        store.upsertHuddle({
+          callId: 'RaiStats',
+          channelId: 'Cpub',
+          createdBy: 'UUSER0001',
+          startedAt: now - 600,
+          endedAt: null,
+          threadRootTs: '200.1',
+          status: 'active',
+        });
+        store.upsertHuddleMember({
+          callId: 'RaiStats',
+          userId: 'UUSER0001',
+          firstSeenAt: now - 600,
+          lastSeenAt: now,
+          isIn: true,
+        });
+      },
+    });
+    try {
+      const client = aiClient();
+      const aiService = { generateMentionReply: mock.fn(async () => 'should not be called') };
+      const { handlers, tracker } = makeTrackerHandler(harness, client, aiService);
+      try {
+        await handlers.message({
+          message: { channel: 'Cother', user: 'UUSER0001', text: '<@UBOT>', ts: '100.4' },
+        });
+        assert.equal(await waitFor(() => client.chat.postMessage.mock.callCount() > 0), true);
+        assert.equal(aiService.generateMentionReply.mock.callCount(), 0, 'an empty mention never asks AI');
+        assert.equal(client.chat.postEphemeral.mock.callCount(), 0, 'no ephemeral AI reply');
+        assert.equal(client.reactions.add.mock.callCount(), 0, 'no AI reactions');
+        assert.match(client.chat.postMessage.mock.calls[0].arguments[0].text, /clanker|freddie|huddle|7/);
+
+        await handlers.message({
+          message: { channel: 'Cpub', user: 'UUSER0001', thread_ts: '200.1', ts: '100.5', text: '<@UBOT> stats' },
+        });
+        assert.equal(await waitFor(() => client.chat.postMessage.mock.callCount() > 1), true);
+        assert.equal(client.chat.postMessage.mock.callCount(), 2);
+        assert.match(client.chat.postMessage.mock.calls[1].arguments[0].text, /Huddle stats/);
+        assert.equal(aiService.generateMentionReply.mock.callCount(), 0, 'stats never asks AI');
+        assert.equal(client.chat.postEphemeral.mock.callCount(), 0);
+        assert.equal(client.reactions.add.mock.callCount(), 0);
+      } finally {
+        tracker.stop();
+      }
+    } finally {
+      await harness.stop();
+    }
+  });
+
   it('respects the selected-people access list', async () => {
     const harness = await createHarness({
       seedStore(store) {
         store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
-        store.upsertHuddleChannel({ channelId: 'Cpub', name: 'lounge', ownerIds: ['UOWNER'], isPrivate: false, autoReplies: true });
+        store.upsertHuddleChannel({
+          channelId: 'Cpub',
+          name: 'lounge',
+          ownerIds: ['UOWNER'],
+          isPrivate: false,
+          autoReplies: true,
+        });
         store.setAiSettings({ enabled: true, accessMode: 'selected', allowedUserIds: ['UUSER0002'] });
       },
     });
