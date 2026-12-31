@@ -7,7 +7,7 @@ import {
   resolveHuddleThreadMessageStats,
 } from './review.js';
 import { nextUserHuddleAction } from './state.js';
-import { buildTargetMetrics, pickRandomTarget, resolveTarget } from './targets.js';
+import { buildTargetMetrics, pickRandomTarget, resolveTarget, TARGET_POINTS } from './targets.js';
 import { huddlePageUrl } from './urls.js';
 
 const GENERATE_REVIEW_ACTION_ID = 'generate_huddle_review';
@@ -1305,6 +1305,22 @@ export function createHuddleTracker({
 
   // `@bot stats` (or info / summary / recap) inside a huddle thread.
   const HUDDLE_STATS_TRIGGER = /\b(stats?|info|summary|scores?|leaderboard)\b/i;
+  const HUDDLE_GOAL_TRIGGER = /\bgoals?\b/i;
+
+  function buildCondensedHuddleGoal(huddle) {
+    const target = huddle?.call_id ? store.getHuddleTarget?.(huddle.call_id) : null;
+    const link = baseUrl && huddle?.call_id ? `${baseUrl}/${huddle.call_id}` : '';
+    const label = String(target?.label || '').trim();
+    const blurb = String(target?.blurb || '').trim();
+    if (!label) {
+      return { text: '*Huddle goal* · none set\nNo goal has been drawn for this huddle.' };
+    }
+    const lines = [`*Huddle goal* · ${label}`];
+    const details = [blurb, `${TARGET_POINTS} bonus points`].filter(Boolean);
+    if (details.length) lines.push(details.join(' · '));
+    if (link) lines.push(`<${link}|Open the huddle page>`);
+    return { text: lines.join('\n') };
+  }
 
   function buildCondensedHuddleStats(huddle) {
     const live = huddle.status === 'active' && !huddle.ended_at;
@@ -1455,7 +1471,7 @@ export function createHuddleTracker({
     const userId = String(message?.user || '');
     if (!userId || message?.bot_id || message?.subtype) return false;
     const text = String(mentionText ?? '').trim();
-    if (!text || HUDDLE_STATS_TRIGGER.test(text)) return false;
+    if (!text || HUDDLE_STATS_TRIGGER.test(text) || HUDDLE_GOAL_TRIGGER.test(text)) return false;
     const settings = store.getAiSettings();
     if (!settings?.enabled) return false;
     const allowed = store.isAiAllowed
@@ -1589,6 +1605,7 @@ export function createHuddleTracker({
     };
 
     const isStatsRequest = Boolean(mentionText) && HUDDLE_STATS_TRIGGER.test(mentionText);
+    const isGoalRequest = Boolean(mentionText) && HUDDLE_GOAL_TRIGGER.test(mentionText);
     if (huddle && isStatsRequest) {
       store.recordTriggerLog({
         userId: message?.user || '',
@@ -1597,6 +1614,20 @@ export function createHuddleTracker({
         channelId,
       });
       await postReply(buildCondensedHuddleStats(huddle));
+      return;
+    }
+    if (huddle && isGoalRequest) {
+      store.recordTriggerLog({
+        userId: message?.user || '',
+        action: 'huddle_goal_requested',
+        detail: huddle.call_id,
+        channelId,
+      });
+      await postReply(buildCondensedHuddleGoal(huddle));
+      return;
+    }
+    if (isGoalRequest) {
+      await postReply({ text: '*Huddle goal* · no active huddle\nThere is no tracked huddle here right now.' });
       return;
     }
     if (

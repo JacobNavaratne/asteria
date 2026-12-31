@@ -1079,6 +1079,11 @@ describe('AI mention replies', () => {
           lastSeenAt: now,
           isIn: true,
         });
+        store.saveHuddleTarget('RaiStats', {
+          targetId: 'longest-message',
+          label: 'Longest message',
+          blurb: 'Send the longest message of the huddle.',
+        });
       },
     });
     try {
@@ -1104,6 +1109,29 @@ describe('AI mention replies', () => {
         assert.equal(aiService.generateMentionReply.mock.callCount(), 0, 'stats never asks AI');
         assert.equal(client.chat.postEphemeral.mock.callCount(), 0);
         assert.equal(client.reactions.add.mock.callCount(), 0);
+
+        harness.store.setHuddleLastReplyTs('RaiStats', '');
+        await handlers.message({
+          message: { channel: 'Cpub', user: 'UUSER0001', thread_ts: '200.1', ts: '100.6', text: '<@UBOT> goal' },
+        });
+        assert.equal(await waitFor(() => client.chat.postMessage.mock.callCount() > 2), true);
+        assert.equal(client.chat.postMessage.mock.callCount(), 3);
+        const goalText = client.chat.postMessage.mock.calls[2].arguments[0].text;
+        assert.match(goalText, /Huddle goal/);
+        assert.match(goalText, /Longest message/);
+        assert.match(goalText, /Send the longest message of the huddle/);
+        assert.match(goalText, /15 bonus points/);
+        assert.match(goalText, /https:\/\/asteria\.test\/RaiStats/);
+        assert.equal(aiService.generateMentionReply.mock.callCount(), 0, 'goal never asks AI');
+        assert.equal(client.chat.postEphemeral.mock.callCount(), 0);
+        assert.equal(client.reactions.add.mock.callCount(), 0);
+
+        await handlers.message({
+          message: { channel: 'Cother', user: 'UUSER0001', text: '<@UBOT> goal', ts: '100.7' },
+        });
+        assert.equal(await waitFor(() => client.chat.postMessage.mock.callCount() > 3), true);
+        assert.match(client.chat.postMessage.mock.calls[3].arguments[0].text, /no active huddle/);
+        assert.equal(aiService.generateMentionReply.mock.callCount(), 0);
       } finally {
         tracker.stop();
       }
