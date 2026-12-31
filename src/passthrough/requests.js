@@ -1,4 +1,5 @@
 import { DateTime } from 'luxon';
+import { neutralizeMentions } from '../utils/messages.js';
 
 /**
  * Pass-through channels.
@@ -9,9 +10,6 @@ import { DateTime } from 'luxon';
  * thread, then runs an anonymous yes/no vote there. Who voted is stored (so
  * nobody votes twice) and never printed.
  */
-
-export const VOTE_YES = 'yesyes';
-export const VOTE_NO = 'no-no';
 
 export const OPEN_REQUEST_ACTION = 'passthrough_request_open';
 // Slack refuses a whole message as `invalid_blocks` when two elements in one
@@ -28,6 +26,25 @@ const MAX_SECTION = 2900;
 
 /** How long someone waits after a denial before the form opens for them again. */
 export const REAPPLY_DAYS = 10;
+
+/**
+ * Filling the form in again is allowed, but every request is four messages in
+ * the main channel, so one person cannot file them back to back.
+ */
+export const RESUBMIT_MINUTES = 10;
+
+/** When someone with a request just filed may file another, or null if now. */
+export function resubmitAt({ request, now = DateTime.utc() }) {
+  if (!request || request.status !== 'open') {
+    return null;
+  }
+  const filed = DateTime.fromSQL(request.created_at || '', { zone: 'utc' });
+  if (!filed.isValid) {
+    return null;
+  }
+  const until = filed.plus({ minutes: RESUBMIT_MINUTES });
+  return until > now ? until : null;
+}
 
 /**
  * When a denied person may try again, or null if they are free to apply now.
@@ -303,8 +320,11 @@ export function buildAnswersBlocks({ request }) {
     : '';
   const header = `*Entry form from <@${request.user_id}>*${when ? ` · ${when} UTC` : ''}`;
   const lines = (request.answers || []).map((entry) => {
-    const question = cleanText(entry?.question, 300);
-    const answer = cleanText(entry?.answer, MAX_ANSWER_LENGTH);
+    // An answer is whatever a stranger typed, and it is posted by the bot in
+    // the main channel. Without this, "<!channel>" in an answer pinged
+    // everyone there in the bot's name.
+    const question = neutralizeMentions(cleanText(entry?.question, 300));
+    const answer = neutralizeMentions(cleanText(entry?.answer, MAX_ANSWER_LENGTH));
     return answer ? `*${question}*\n${answer}` : `*${question}*\n_not answered_`;
   });
   return [
@@ -475,20 +495,37 @@ export function registerPassthrough({ app, store, client, logger: givenLogger, o
     }
   }
 
-  function applyReaction({ reaction, userId, itemChannel, itemTs }) {
-    if (reaction !== VOTE_YES && reaction !== VOTE_NO) {
-      return false;
+  /** A direct message that is allowed to fail without taking the handler with it. */
+  async function tell(api, userId, text) {
+    try {
+      await api.chat.postMessage({ channel: userId, text });
+    } catch (error) {
+      logger.warn(`Could not DM ${userId}: ${error?.data?.error || error?.message || error}`);
     }
-    const request = store.getPassthroughRequestByVoteTs(itemTs);
-    if (!request || request.status !== 'open' || request.main_channel_id !== itemChannel) {
-      return false;
+  }
+
+  /** A note only one person sees. They may have left the channel; that is fine. */
+  async function whisper(api, channel, userId, text) {
+    if (!channel) {
+      return;
     }
-    if (userId === request.user_id) {
-      // The person asking is not a voter on their own request.
-      return false;
+    try {
+      await api.chat.postEphemeral({ channel, user: userId, text });
+    } catch {
+      // Nothing to do: they cannot be shown a note in a channel they are not in.
     }
-    store.recordPassthroughVote(request.id, userId, reaction === VOTE_YES ? 'yes' : 'no');
-    return true;
+  }
+
+  async function postInThread(request, text) {
+    try {
+      await slack.chat.postMessage({
+        channel: request.main_channel_id,
+        thread_ts: request.thread_ts || request.message_ts,
+        text,
+      });
+    } catch (error) {
+      logger.error(`Could not post in the pass-through thread: ${error?.data?.error || error?.message || error}`);
+    }
   }
 
   app.action({ action_id: OPEN_REQUEST_ACTION, type: 'block_actions' }, async ({ ack, body, client: actionClient }) => {
@@ -536,10 +573,11 @@ export function registerPassthrough({ app, store, client, logger: givenLogger, o
       // The channel was removed or switched off while the form was open. There
       // is no field to point an error at, so close the modal and say why.
       await ack();
-      await viewClient.chat.postMessage({
-        channel: userId,
-        text: `That entry form is no longer open${channelId ? ` for <#${channelId}>` : ''}. Nothing was sent.`,
-      });
+      await tell(
+        viewClient,
+        userId,
+        `That entry form is no longer open${channelId ? ` for <#${channelId}>` : ''}. Nothing was sent.`,
+      );
       return;
     }
     const answers = readAnswers(view.state, channel.questions || []);
@@ -575,15 +613,25 @@ export function registerPassthrough({ app, store, client, logger: givenLogger, o
       return;
     }
 
-    // A denial starts a wait. Anyone else, including someone with a request
-    // already open, can fill the form in as many times as they like.
+    // A denial starts a wait. Anyone else can fill the form in again, even
+    // with a request already open, just not within minutes of the last one.
     const lastDenied = store.getLatestPassthroughRequest({ channelId, userId, status: 'denied' });
     const waitUntil = reapplyAt({ request: lastDenied });
     if (waitUntil) {
-      await viewClient.chat.postMessage({
-        channel: userId,
-        text: `Your last request for <#${channelId}> was denied, so the form opens again on ${waitUntil.toFormat('d LLL yyyy')}. Nothing was sent.`,
-      });
+      await tell(
+        viewClient,
+        userId,
+        `Your last request for <#${channelId}> was denied, so the form opens again on ${waitUntil.toFormat('d LLL yyyy')}. Nothing was sent.`,
+      );
+      return;
+    }
+    const lastOpen = store.getLatestPassthroughRequest({ channelId, userId, status: 'open' });
+    if (resubmitAt({ request: lastOpen })) {
+      await tell(
+        viewClient,
+        userId,
+        `Your request for <#${channelId}> is already in and waiting on the owner, so I did not send it a second time. You can fill the form in again in ${RESUBMIT_MINUTES} minutes if something needs changing.`,
+      );
       return;
     }
 
@@ -591,10 +639,11 @@ export function registerPassthrough({ app, store, client, logger: givenLogger, o
     const mainChannelId = resolveMainChannel({ channel, settings, environment });
     if (!mainChannelId) {
       logger.error('passthrough_request_unroutable: no main channel configured');
-      await viewClient.chat.postMessage({
-        channel: userId,
-        text: 'I could not file that request: no main channel is set, so there is nowhere to announce it. Tell the owner.',
-      });
+      await tell(
+        viewClient,
+        userId,
+        'I could not file that request: no main channel is set, so there is nowhere to announce it. Tell the owner.',
+      );
       return;
     }
 
@@ -649,10 +698,9 @@ export function registerPassthrough({ app, store, client, logger: givenLogger, o
         detail: `${channelId}:${request.id}`,
         channelId,
       });
-      await viewClient.chat.postMessage({
-        channel: userId,
-        text: `Your request for <#${channelId}> is in. The owner can see your answers and the vote in the thread.`,
-      });
+      // Outside the steps above on purpose: a person who has DMs from the bot
+      // closed used to be told the thread was broken when all of it had posted.
+      step = 'done';
     } catch (error) {
       const code = error?.data?.error || error?.message || 'unknown error';
       logger.error(`passthrough_request_failed step=${step} channel=${mainChannelId}: ${code}`);
@@ -679,6 +727,13 @@ export function registerPassthrough({ app, store, client, logger: givenLogger, o
         }
       }
     }
+    if (step === 'done') {
+      await tell(
+        viewClient,
+        userId,
+        `Your request for <#${channelId}> is in. The owner can see your answers and the vote in the thread.`,
+      );
+    }
   });
 
   /**
@@ -693,28 +748,26 @@ export function registerPassthrough({ app, store, client, logger: givenLogger, o
       const vote = rawVote === 'yes' ? 'yes' : 'no';
       const request = store.getPassthroughRequest(Number(rawId));
       if (!request || request.status !== 'open') {
-        await actionClient.chat.postEphemeral({
-          channel: request?.main_channel_id || body.channel?.id,
-          user: body.user.id,
-          text: 'That request is already settled, so the vote is closed.',
-        });
+        await whisper(
+          actionClient,
+          request?.main_channel_id || body.channel?.id,
+          body.user.id,
+          'That request is already settled, so the vote is closed.',
+        );
         return;
       }
       if (body.user.id === request.user_id) {
-        await actionClient.chat.postEphemeral({
-          channel: request.main_channel_id,
-          user: body.user.id,
-          text: 'You cannot vote on your own request.',
-        });
+        await whisper(actionClient, request.main_channel_id, body.user.id, 'You cannot vote on your own request.');
         return;
       }
       store.recordPassthroughVote(request.id, body.user.id, vote);
       await refreshVoteMessage(request.id);
-      await actionClient.chat.postEphemeral({
-        channel: request.main_channel_id,
-        user: body.user.id,
-        text: `Vote counted: ${vote}. Press the other button to change it. Nobody can see how you voted.`,
-      });
+      await whisper(
+        actionClient,
+        request.main_channel_id,
+        body.user.id,
+        `Vote counted: ${vote}. Press the other button to change it. Nobody can see how you voted.`,
+      );
     },
   );
 
@@ -730,11 +783,27 @@ export function registerPassthrough({ app, store, client, logger: givenLogger, o
       const settings = store.getSettings();
       const manager = ownerId || settings.personal_channel_owner_id;
       if (body.user.id !== manager) {
-        await actionClient.chat.postEphemeral({
-          channel: request.main_channel_id,
-          user: body.user.id,
-          text: 'Only the channel manager can approve or deny a request.',
-        });
+        await whisper(
+          actionClient,
+          request.main_channel_id,
+          body.user.id,
+          'Only the channel manager can approve or deny a request.',
+        );
+        return;
+      }
+      if (decision !== 'approve' && decision !== 'deny') {
+        return;
+      }
+      // Settled once. A second press, or Deny on a request that was already
+      // approved, used to go through: it invited again and posted again, or
+      // marked someone denied who was already sitting in the channel.
+      if (!store.claimPassthroughRequest(request.id, decision === 'approve' ? 'approved' : 'denied')) {
+        await whisper(
+          actionClient,
+          request.main_channel_id,
+          body.user.id,
+          `That request is already ${request.status === 'open' ? 'being settled' : request.status}.`,
+        );
         return;
       }
 
@@ -756,26 +825,20 @@ export function registerPassthrough({ app, store, client, logger: givenLogger, o
       };
 
       if (decision === 'deny') {
-        store.setPassthroughRequestStatus(request.id, 'denied');
         await stampDecision('deny');
-        await slack.chat.postMessage({
-          channel: request.main_channel_id,
-          thread_ts: request.thread_ts || request.message_ts,
-          text: `<@${request.user_id}>'s request for <#${request.channel_id}> was denied. They can fill the form in again in ${REAPPLY_DAYS} days.`,
-        });
+        await postInThread(
+          request,
+          `<@${request.user_id}>'s request for <#${request.channel_id}> was denied. They can fill the form in again in ${REAPPLY_DAYS} days.`,
+        );
         return;
       }
 
       try {
         await inviteUser(request.channel_id, request.user_id);
-        store.setPassthroughRequestStatus(request.id, 'approved');
-        await stampDecision('approve');
-        await slack.chat.postMessage({
-          channel: request.main_channel_id,
-          thread_ts: request.thread_ts || request.message_ts,
-          text: `:white_check_mark: <@${request.user_id}> was let into <#${request.channel_id}>.`,
-        });
       } catch (error) {
+        // Nobody was let in, so the request goes back to open and Approve can
+        // be pressed again once whatever stopped the invite is fixed.
+        store.setPassthroughRequestStatus(request.id, 'open');
         logger.error(`Could not invite a passthrough user: ${error?.message || error}`);
         const code = error?.data?.error || error?.message || 'unknown error';
         const hints = {
@@ -786,12 +849,14 @@ export function registerPassthrough({ app, store, client, logger: givenLogger, o
           is_archived: 'That channel is archived.',
         };
         const hint = hints[code] || 'Invite them by hand, or give me the scope to do it.';
-        await slack.chat.postMessage({
-          channel: request.main_channel_id,
-          thread_ts: request.thread_ts || request.message_ts,
-          text: `I could not invite <@${request.user_id}> to <#${request.channel_id}>: \`${code}\`. ${hint}`,
-        });
+        await postInThread(
+          request,
+          `I could not invite <@${request.user_id}> to <#${request.channel_id}>: \`${code}\`. ${hint}`,
+        );
+        return;
       }
+      await stampDecision('approve');
+      await postInThread(request, `:white_check_mark: <@${request.user_id}> was let into <#${request.channel_id}>.`);
     },
   );
 
@@ -827,11 +892,10 @@ export function registerPassthrough({ app, store, client, logger: givenLogger, o
       return;
     }
     // Already let in: no form needed. Everything else gets one, even if they
-    // have asked before. Filling it in again is fine.
-    const approved = store
-      .listPassthroughRequests({ limit: 200, status: 'approved' })
-      .some((request) => request.channel_id === channelId && request.user_id === userId);
-    if (approved) {
+    // have asked before. Filling it in again is fine. Looked up directly: this
+    // used to scan the newest 200 approvals, so the 201st person approved was
+    // handed a form again every time they rejoined.
+    if (store.getLatestPassthroughRequest({ channelId, userId, status: 'approved' })) {
       return;
     }
     try {
@@ -849,46 +913,6 @@ export function registerPassthrough({ app, store, client, logger: givenLogger, o
         `Could not post the entry form for ${userId} in ${channelId}: ${error?.data?.error || error?.message || error}`,
       );
     }
-  });
-
-  app.event('reaction_added', async ({ event }) => {
-    const item = event?.item || {};
-    if (item.type !== 'message' || !event?.user) {
-      return;
-    }
-    // The two seed reactions on a fresh vote message are the bot's own, and the
-    // bot is not a voter.
-    if (event.user === (await botId())) {
-      return;
-    }
-    const changed = applyReaction({
-      reaction: event.reaction,
-      userId: event.user,
-      itemChannel: item.channel,
-      itemTs: item.ts,
-    });
-    if (changed) {
-      const request = store.getPassthroughRequestByVoteTs(item.ts);
-      if (request) {
-        await refreshVoteMessage(request.id);
-      }
-    }
-  });
-
-  app.event('reaction_removed', async ({ event }) => {
-    const item = event?.item || {};
-    if (item.type !== 'message') {
-      return;
-    }
-    if (event.reaction !== VOTE_YES && event.reaction !== VOTE_NO) {
-      return;
-    }
-    const request = store.getPassthroughRequestByVoteTs(item.ts);
-    if (!request || request.status !== 'open') {
-      return;
-    }
-    store.recordPassthroughVote(request.id, event.user, '');
-    await refreshVoteMessage(request.id);
   });
 
   checkPassthroughChannels().catch((error) => {

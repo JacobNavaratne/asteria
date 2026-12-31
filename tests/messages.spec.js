@@ -1,6 +1,11 @@
 import assert from 'node:assert';
 import { describe, it } from 'node:test';
-import { contentToMrkdwn, isRichTextContent, toRichTextInitialValue } from '../src/utils/messages.js';
+import {
+  contentToMrkdwn,
+  isRichTextContent,
+  neutralizeMentions,
+  toRichTextInitialValue,
+} from '../src/utils/messages.js';
 
 describe('Rich text helpers', () => {
   it('passes plain text through unchanged', () => {
@@ -178,5 +183,34 @@ describe('Rich text helpers', () => {
     assert.equal(passedThrough.type, 'rich_text');
     assert.equal(passedThrough.elements.length, 1);
     assert.equal(toRichTextInitialValue(''), undefined);
+  });
+});
+
+describe('neutralizeMentions', () => {
+  it('turns pings into plain words and leaves links alone', () => {
+    const out = neutralizeMentions(
+      'hi <!channel> <!here> <@U123ABC> <!subteam^S0123ABC|@team> see <#C123|general> <https://hackclub.com|Hack Club>',
+    );
+    assert.doesNotMatch(out, /<[!@]/);
+    assert(out.includes('<#C123|general>'), 'a channel link notifies nobody');
+    assert(out.includes('<https://hackclub.com|Hack Club>'));
+  });
+
+  it('cannot be talked into building a mention out of the pieces it leaves behind', () => {
+    // Each of these came out as a live broadcast or group ping: a label kept
+    // by one step closed up with the text after it.
+    const attacks = [
+      '<!x|<!chan>nel>',
+      '<!x|<!sub>team^S0123ABC>',
+      '<!a|<!x>|<!b|<!sub>>team^S0123ABC> go',
+      '<!x|<@U0>VICTIM1>',
+      '<<!x>!channel>',
+    ];
+    for (const attack of attacks) {
+      const once = neutralizeMentions(attack);
+      assert.doesNotMatch(once, /<[!@]/, `one pass: ${attack}`);
+      // The notification line is cleaned when saved and again when posted.
+      assert.doesNotMatch(neutralizeMentions(once), /<[!@]/, `two passes: ${attack}`);
+    }
   });
 });

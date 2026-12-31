@@ -14,7 +14,5 @@ export function createChannelPermissions({ store }) {
     isOwner: permissions.isOwner,
     isChannelOwner: permissions.isChannelOwner,
     mayConfigureChannel: permissions.mayConfigureChannel,
-    configuredChannelOwnerIds: () =>
-      new Set(store.listHuddleChannels().flatMap((row) => parseOwnerIdList(row.owner_ids))),
   };
 }

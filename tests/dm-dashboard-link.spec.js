@@ -40,6 +40,26 @@ describe('dashboard sign in link over DM', () => {
     assert(reply.text.includes('/auth/magic?token=abc'), 'and carries the link');
     assert(reply.text.includes('10 minutes'), 'and says how long it lasts');
     assert.equal(store.recordTriggerLog.mock.calls[0].arguments[0].action, 'dashboard_link_sent');
+    assert.equal(reply.unfurl_links, false, 'a preview fetch must not be what uses the link up');
+    assert.equal(reply.unfurl_media, false);
+  });
+
+  it('says the dashboard is not set up, rather than sending a link to nowhere', async () => {
+    const client = { chat: { postMessage: mock.fn(async () => ({ ts: '1.1' })) } };
+    const app = { message: mock.fn() };
+    const auth = { issueMagicLink: mock.fn(() => '/auth/magic?token=abc') };
+    registerDmDashboardLink({
+      app,
+      client,
+      auth,
+      store: { recordTriggerLog: mock.fn() },
+      logger: { info: mock.fn(), warn: mock.fn(), error: mock.fn() },
+      baseUrl: '',
+    });
+    await app.message.mock.calls[0].arguments[0](directMessage('dashboard'));
+    assert.equal(auth.issueMagicLink.mock.callCount(), 0, 'no link is minted');
+    assert.equal(client.chat.postMessage.mock.callCount(), 1);
+    assert.doesNotMatch(client.chat.postMessage.mock.calls[0].arguments[0].text, /auth\/magic/);
   });
 
   it('accepts the ways people actually ask for it', async () => {

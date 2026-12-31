@@ -351,6 +351,32 @@ describe('huddle thread message stats', () => {
     assert.equal(result.shortest.permalink, 'https://p/1000.000001');
   });
 
+  it('reads past the first page of a long thread', async () => {
+    const pages = {
+      '': {
+        messages: [{ type: 'message', user: 'U1', ts: '1001', text: 'short' }],
+        has_more: true,
+        response_metadata: { next_cursor: 'two' },
+      },
+      two: {
+        messages: [{ type: 'message', user: 'U2', ts: '1200', text: 'the longest message is on page two' }],
+        has_more: false,
+      },
+    };
+    const replies = mock.fn(async ({ cursor }) => pages[cursor || '']);
+    const result = await resolveHuddleThreadMessageStats({
+      client: { conversations: { replies }, chat: { getPermalink: mock.fn(async () => ({ permalink: 'https://p' })) } },
+      channelId: 'C123',
+      threadRootTs: '1000.000000',
+      startedAt: 1000,
+      endedAt: 1300,
+      memberIds: ['U1', 'U2'],
+    });
+
+    assert.equal(replies.mock.callCount(), 2);
+    assert.equal(result.longest.userId, 'U2');
+  });
+
   it('returns null when the thread is unavailable', async () => {
     const result = await resolveHuddleThreadMessageStats({
       client: createBasicClient(),
@@ -496,7 +522,11 @@ describe('huddle tracker integration', () => {
     await flush();
 
     assert.equal(store.getHuddle('R1').status, 'active', 'a leave does not end the huddle');
-    assert.equal(client.chat.postMessage.mock.callCount(), 0, 'no prompt from a plain leave');
+    assert.equal(countButtonPosts(client, 'generate_huddle_review'), 0, 'no review prompt from a plain leave');
+    // The join got here before the thread message did, which is the usual
+    // order. The huddle is still announced: it used to be treated as already
+    // known, so it got no start notice and nobody was offered the opt-out.
+    assert.equal(countButtonPosts(client, 'huddle_opt_out'), 1, 'the opt-out is offered once the channel is known');
 
     await handlers.message({
       message: {
@@ -1241,7 +1271,8 @@ describe('huddle tracker integration', () => {
     });
     await flush();
 
-    assert.equal(store.getHuddle('R5').status, 'ended', 'opted-out huddle still ends silently on the closing message');
+    assert.equal(store.getHuddle('R5').status, 'opted_out', 'an opted-out huddle stays opted out when it ends');
+    assert.equal(store.getHuddle('R5').ended_at, 172400, 'and the end time is still recorded');
     assert.equal(client.chat.postMessage.mock.callCount(), 0, 'still no review prompt for an opted-out huddle');
 
     await handlers['event:user_huddle_changed']({
@@ -1252,9 +1283,13 @@ describe('huddle tracker integration', () => {
         },
       },
     });
-    const members = store.listHuddleMembers('R5');
-    assert.equal(members.length, 1);
-    assert.equal(members[0].is_in, true, 'presence still recorded while opted out, for later re-enabling');
+    // It used to become an ordinary ended huddle at this point, and a late
+    // presence event for it was then written down like any other.
+    assert.equal(
+      store.listHuddleMembers('R5').length,
+      0,
+      'opted out means nobody is recorded, before or after it ends',
+    );
 
     tracker.stop();
   });
@@ -2693,7 +2728,9 @@ it('leaves an unverifiable huddle alone while it is still recent', async () => {
 });
 
 describe('huddle subscription notifications', () => {
-  function startMessage(channel = 'Crandom', callId = 'Rsub1') {
+  // A huddle that has only just started, which is the only kind subscribers
+  // are told about. The thread root is fixed so the tests can look for it.
+  function startMessage(channel = 'Crandom', callId = 'Rsub1', startedAt = Math.floor(Date.now() / 1000) - 5) {
     return {
       message: {
         subtype: 'huddle_thread',
@@ -2703,7 +2740,7 @@ describe('huddle subscription notifications', () => {
           id: callId,
           call_family: 'huddle',
           created_by: 'UOWNER',
-          date_start: 172000,
+          date_start: startedAt,
           date_end: 0,
           thread_root_ts: '172000.000000',
           channels: [channel],
@@ -2792,5 +2829,377 @@ describe('huddle subscription notifications', () => {
       'someone subscribed to another channel is not notified',
     );
     store.close();
+  });
+
+  it('mentions everyone who wants the same line in one message, not one each', async () => {
+    const store = await createTestStore();
+    const client = createBasicClient();
+    const { handlers } = createTrackerHarness({ store, client, ownerId: 'UOWNER' });
+    for (let index = 0; index < 30; index += 1) {
+      store.upsertHuddleSubscription({ userId: `USUB${String(index).padStart(4, '0')}`, channelId: 'Crandom' });
+    }
+
+    await handlers.message(startMessage('Crandom'));
+    await flush();
+
+    const pings = client.chat.postMessage.mock.calls
+      .map((call) => call.arguments[0])
+      .filter((post) => String(post.text || '').includes('A huddle just started'));
+    assert.equal(pings.length, 2, 'thirty subscribers are two messages, not thirty');
+    assert.equal(
+      pings.reduce((total, post) => total + post.text.match(/<@USUB\d{4}>/g).length, 0),
+      30,
+    );
+    store.close();
+  });
+
+  it('will not ping a channel or a group because a custom message said to', async () => {
+    const store = await createTestStore();
+    const client = createBasicClient();
+    const { handlers } = createTrackerHarness({ store, client, ownerId: 'UOWNER' });
+    store.upsertHuddleSubscription({
+      userId: 'UTHREAD',
+      channelId: 'Crandom',
+      mode: 'both',
+      message: 'wake up <!channel> <!subteam^S0123456|@everyone-team> <@UVICTIM> <!here>',
+    });
+    assert.doesNotMatch(
+      store.listHuddleSubscriptionsForUser('UTHREAD')[0].message,
+      /<[!@]/,
+      'defused when it is saved',
+    );
+    // A line saved before that check existed is still in the database as typed.
+    store.upsertHuddleSubscription({ userId: 'UOLD', channelId: 'Crandom', mode: 'thread', message: 'x' });
+    const stored = store.listHuddleSubscriptionsForChannel;
+    store.listHuddleSubscriptionsForChannel = (channelId) =>
+      stored
+        .call(store, channelId)
+        .map((sub) => (sub.userId === 'UOLD' ? { ...sub, message: 'old one <!everyone>' } : sub));
+
+    await handlers.message(startMessage('Crandom'));
+    await flush(50);
+
+    const texts = client.chat.postMessage.mock.calls.map((call) => String(call.arguments[0].text || ''));
+    assert(
+      texts.some((text) => text.includes('wake up')),
+      'the message still goes out',
+    );
+    assert(
+      texts.some((text) => text.includes('old one')),
+      'and so does the older one',
+    );
+    for (const text of texts) {
+      assert.doesNotMatch(text, /<!(channel|here|everyone|subteam)/, 'with no broadcast in it');
+      assert.doesNotMatch(text, /<@UVICTIM>/, 'and no mention of a bystander');
+    }
+    store.close();
+  });
+});
+
+describe('huddle tracker: things that used to go wrong at scale', () => {
+  const room = (overrides = {}) => ({
+    id: 'Rold',
+    call_family: 'huddle',
+    created_by: 'UFRED',
+    date_start: 174000,
+    date_end: 174600,
+    thread_root_ts: '174000.000000',
+    channels: ['Chippo'],
+    participant_history: ['UFRED', 'UTWO'],
+    ...overrides,
+  });
+
+  it('does not post into old huddle threads when it joins a channel', async () => {
+    const store = await createTestStore();
+    const client = createBasicClient();
+    client.conversations.history = mock.fn(async () => ({
+      messages: [
+        { subtype: 'huddle_thread', ts: '174000.000000', room: room() },
+        {
+          subtype: 'huddle_thread',
+          ts: '173000.000000',
+          room: room({ id: 'Rolder', thread_root_ts: '173000.000000' }),
+        },
+      ],
+    }));
+    const { handlers, tracker } = createTrackerHarness({ store, client, ownerId: 'UOWNER' });
+
+    await handlers['event:member_joined_channel']({ event: { user: 'BOTUSER', channel: 'Chippo' }, client });
+    await flush(50);
+
+    assert.equal(client.chat.postMessage.mock.callCount(), 0, 'a huddle that ended before the bot arrived is history');
+    assert.equal(store.getHuddle('Rold'), null, 'and is not recorded or scored');
+    assert.equal(store.listHuddleLeaderboard(10).length, 0);
+    tracker.stop();
+  });
+
+  it('asks Slack again which channels it is in when it joins one', async () => {
+    const store = await createTestStore();
+    const client = createBasicClient();
+    const channels = ['Crandom'];
+    const botChannels = { list: mock.fn(async () => [...channels]), invalidate: mock.fn() };
+    client.conversations.history = mock.fn(async () => ({
+      messages: [{ subtype: 'huddle_thread', ts: '174000.000000', room: room({ id: 'Rlive', date_end: 0 }) }],
+    }));
+    const { handlers, tracker } = createTrackerHarness({ store, client, ownerId: 'UOWNER', botChannels });
+    // Prime the tracker's own short cache with the list from before the join.
+    await handlers.message({
+      message: { subtype: 'huddle_thread', channel: 'Chippo', ts: '1.0', room: room({ id: 'Rpre' }) },
+    });
+    assert.equal(store.getHuddle('Rpre'), null);
+
+    channels.push('Chippo');
+    await handlers['event:member_joined_channel']({ event: { user: 'BOTUSER', channel: 'Chippo' }, client });
+    await flush(50);
+
+    assert.equal(botChannels.invalidate.mock.callCount(), 1);
+    assert.equal(store.getHuddle('Rlive')?.status, 'active', 'the huddle already running there is picked up');
+    tracker.stop();
+  });
+
+  it('ends a huddle when Slack edits the huddle message to say it is over', async () => {
+    const store = await createTestStore();
+    const client = createBasicClient();
+    const { handlers, tracker } = createTrackerHarness({ store, client, ownerId: 'UOWNER' });
+    const live = room({ id: 'Redit', date_end: 0, channels: ['Crandom'] });
+    await handlers.message({
+      message: { subtype: 'huddle_thread', channel: 'Crandom', ts: '174000.000000', room: live },
+    });
+    assert.equal(store.getHuddle('Redit').status, 'active');
+
+    // The edit arrives as a message_changed wrapper around the original message.
+    await handlers.message({
+      message: {
+        subtype: 'message_changed',
+        channel: 'Crandom',
+        ts: '174600.000100',
+        message: { subtype: 'huddle_thread', ts: '174000.000000', room: { ...live, date_end: 174600 } },
+      },
+    });
+    await flush(50);
+
+    assert.equal(store.getHuddle('Redit').status, 'ended');
+    assert.equal(Number(store.getHuddle('Redit').ended_at), 174600);
+    tracker.stop();
+  });
+
+  it("answers a mention outside any thread without borrowing somebody else's huddle", async () => {
+    const store = await createTestStore();
+    const client = createBasicClient();
+    const { handlers, tracker } = createTrackerHarness({ store, client, ownerId: 'UOWNER' });
+    // A running huddle with no thread root, the way a join-first placeholder or
+    // a DM huddle is stored.
+    store.upsertHuddle({ callId: 'Rnothread', channelId: 'Celsewhere', createdBy: 'USTRANGER', startedAt: 174000 });
+    store.setHuddleLastReplyTs('Rnothread', '999.000');
+
+    await handlers.message({
+      message: { channel: 'Crandom', user: 'UASKER', ts: '175000.000000', text: 'hey <@BOTUSER> stats' },
+    });
+    await flush(50);
+
+    assert.equal(client.chat.update.mock.callCount(), 0, "the stranger's reply is not edited");
+    const reply = client.chat.postMessage.mock.calls.at(-1)?.arguments[0];
+    assert.equal(reply.channel, 'Crandom');
+    assert.doesNotMatch(String(reply.text), /Huddle stats/, 'and their huddle is not reported on');
+    tracker.stop();
+  });
+
+  it('stops recording who is in a huddle once it is opted out', async () => {
+    const store = await createTestStore();
+    const client = createBasicClient();
+    const { handlers, tracker } = createTrackerHarness({ store, client, ownerId: 'UOWNER' });
+    const live = room({ id: 'Rquiet', date_end: 0, channels: ['Crandom'], participant_history: ['UFRED'] });
+    await handlers.message({
+      message: {
+        subtype: 'huddle_thread',
+        channel: 'Crandom',
+        ts: '174000.000000',
+        room: { ...live, participants: ['UFRED'] },
+      },
+    });
+    assert.equal(store.listOpenHuddleAttendance('Rquiet').length, 1);
+
+    await handlers['action:huddle_opt_out']({
+      ack: mock.fn(),
+      body: {
+        user: { id: 'UFRED' },
+        actions: [{ value: 'Rquiet' }],
+        message: { ts: '1.2' },
+        channel: { id: 'Crandom' },
+      },
+      client,
+    });
+    await flush(50);
+    assert.equal(store.getHuddle('Rquiet').status, 'opted_out');
+    assert.equal(store.listOpenHuddleAttendance('Rquiet').length, 0, 'what was open is closed');
+
+    const before = store.listHuddleMembers('Rquiet').length;
+    await handlers['event:user_huddle_changed']({
+      event: { user: { id: 'ULATE', profile: { huddle_state: 'in_a_huddle', huddle_state_call_id: 'Rquiet' } } },
+    });
+    await handlers.message({
+      message: {
+        subtype: 'huddle_thread',
+        channel: 'Crandom',
+        ts: '174100.000000',
+        room: {
+          ...live,
+          participants: ['UFRED', 'ULATE', 'UTHIRD'],
+          participant_history: ['UFRED', 'ULATE', 'UTHIRD'],
+        },
+      },
+    });
+    await flush(50);
+
+    assert.equal(store.listHuddleMembers('Rquiet').length, before, 'nobody new is written down');
+    assert.equal(store.listOpenHuddleAttendance('Rquiet').length, 0, 'and no attendance is opened');
+    tracker.stop();
+  });
+
+  it('closes a huddle without scoring it when the bot has been removed from the channel', async () => {
+    const store = await createTestStore();
+    const client = createBasicClient();
+    const channels = ['Crandom', 'Chippo'];
+    const botChannels = { list: mock.fn(async () => [...channels]), invalidate: mock.fn() };
+    const { handlers, tracker } = createTrackerHarness({ store, client, ownerId: 'UOWNER', botChannels });
+    const live = room({ id: 'Rgone', date_end: 0, channels: ['Chippo'], participants: ['UFRED', 'UTWO'] });
+    await handlers.message({
+      message: { subtype: 'huddle_thread', channel: 'Chippo', ts: '174000.000000', room: live },
+    });
+    assert.equal(store.getHuddle('Rgone').status, 'active');
+    const postsBefore = client.chat.postMessage.mock.callCount();
+
+    channels.pop();
+    // The thread can no longer be read either, which is how this used to stay
+    // "active" and be asked about every thirty seconds for ever.
+    client.conversations.replies = mock.fn(async () => {
+      throw new Error('channel_not_found');
+    });
+    // Two hours pass with no sign of anybody.
+    const realNow = Date.now();
+    const clock = mock.method(Date, 'now', () => realNow + 2 * 60 * 60 * 1000);
+    try {
+      await tracker.reconcileEndedHuddles();
+      await flush(50);
+    } finally {
+      clock.mock.restore();
+    }
+
+    assert.equal(store.getHuddle('Rgone').status, 'ended');
+    assert.equal(store.listHuddleLeaderboard(10).length, 0, 'no points for a channel the bot is not in');
+    assert.equal(client.chat.postMessage.mock.callCount(), postsBefore, 'and nothing is posted about it');
+    tracker.stop();
+  });
+});
+
+describe('huddles: what a second review found', () => {
+  const now = () => Math.floor(Date.now() / 1000);
+  const threadMessage = (channel, room) => ({
+    message: {
+      subtype: 'huddle_thread',
+      channel,
+      ts: '172000.000000',
+      room: {
+        call_family: 'huddle',
+        created_by: 'UOWNER',
+        date_end: 0,
+        thread_root_ts: '172000.000000',
+        channels: [channel],
+        participant_history: ['UOWNER'],
+        ...room,
+      },
+    },
+  });
+  const dmRecipients = (client) => client.conversations.open.mock.calls.map((call) => call.arguments[0].users);
+
+  it('does not tell subscribers that a huddle three hours old has just started', async () => {
+    const store = await createTestStore();
+    const client = createBasicClient();
+    const { handlers, tracker } = createTrackerHarness({ store, client, ownerId: 'UOWNER' });
+    store.upsertHuddleSubscription({ userId: 'UDM', channelId: 'Crandom', mode: 'both', message: '' });
+
+    // The first message for this huddle was missed. This is Slack editing it,
+    // hours in, because somebody joined: the first the bot hears of it.
+    await handlers.message(threadMessage('Crandom', { id: 'Rlate', date_start: now() - 3 * 3600 }));
+    await flush(50);
+
+    const posts = client.chat.postMessage.mock.calls.map((call) => call.arguments[0]);
+    assert(
+      posts.some((post) => JSON.stringify(post).includes('huddle_opt_out')),
+      'the people in it are still told it is tracked, and how to stop that',
+    );
+    assert(!posts.some((post) => String(post.text || '').includes('just started')), 'nobody is told it just started');
+    assert(!dmRecipients(client).includes('UDM'), 'and no DM goes out about it');
+    tracker.stop();
+    store.close();
+  });
+
+  it('leaves an opted out huddle opted out when it ends, and records nobody who joined after', async () => {
+    const store = await createTestStore();
+    const client = createBasicClient();
+    const { handlers, tracker } = createTrackerHarness({ store, client, ownerId: 'UOWNER' });
+    const startedAt = now() - 5;
+
+    await handlers.message(threadMessage('Crandom', { id: 'Rout', date_start: startedAt }));
+    await flush(20);
+    assert.equal(store.setHuddleOptedOut('Rout'), true);
+    const postsBefore = client.chat.postMessage.mock.callCount();
+
+    await handlers.message(
+      threadMessage('Crandom', {
+        id: 'Rout',
+        date_start: startedAt,
+        date_end: startedAt + 300,
+        participant_history: ['UOWNER', 'ULATE'],
+      }),
+    );
+    await flush(20);
+
+    const huddle = store.getHuddle('Rout');
+    assert.equal(huddle.status, 'opted_out', 'it does not become an ordinary ended huddle');
+    assert.equal(huddle.ended_at, startedAt + 300, 'though when it ended is kept');
+    assert(
+      !String(huddle.participant_json).includes('ULATE'),
+      'somebody who joined after the opt-out is not written down',
+    );
+    assert(!store.listRecentHuddles(10).some((row) => row.call_id === 'Rout'), 'and it stays out of the recent list');
+    assert.equal(client.chat.postMessage.mock.callCount(), postsBefore, 'with no summary and no review prompt');
+    tracker.stop();
+    store.close();
+  });
+
+  it('only tells people still in a private channel that a huddle started there', async () => {
+    const run = async (members) => {
+      const store = await createTestStore();
+      const client = createBasicClient();
+      client.conversations.members = mock.fn(members);
+      const { handlers, tracker } = createTrackerHarness({
+        store,
+        client,
+        ownerId: 'UOWNER',
+        botChannels: { list: mock.fn(async () => ['Cpriv']), privacy: () => 1 },
+      });
+      store.upsertHuddleChannel({ channelId: 'Cpriv', name: 'private', isPrivate: true, ownerIds: ['UMGR'] });
+      for (const userId of ['UIN', 'UOUT', 'UMGR', 'UOWNER']) {
+        store.upsertHuddleSubscription({ userId, channelId: 'Cpriv', mode: 'dm', message: '' });
+      }
+      await handlers.message(threadMessage('Cpriv', { id: 'Rpriv', date_start: now() - 5 }));
+      await flush(80);
+      tracker.stop();
+      const told = dmRecipients(client).sort();
+      store.close();
+      return told;
+    };
+
+    // UOUT subscribed while a member, or under the older rule, and is not in
+    // the channel now.
+    assert.deepEqual(await run(async () => ({ members: ['UIN', 'UMGR'] })), ['UIN', 'UMGR', 'UOWNER']);
+    // Slack cannot say who is in it: only the people who never needed asking.
+    assert.deepEqual(
+      await run(async () => {
+        throw new Error('ratelimited');
+      }),
+      ['UMGR', 'UOWNER'],
+    );
   });
 });

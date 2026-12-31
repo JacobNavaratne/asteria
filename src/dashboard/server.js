@@ -7,6 +7,7 @@ import { DateTime } from 'luxon';
 import { describeHuddleChannels } from '../huddles/channels.js';
 import { awardItems, POINT_RULES } from '../huddles/points.js';
 import { createPermissions, isSlackUserId, parseOwnerIds } from '../permissions.js';
+import { createChannelMembers } from '../services/channel-members.js';
 import { buildStatusRss, readStatusEvents } from '../status/status-core.js';
 import { getLocalDateKey } from '../utils/time.js';
 import { RECAP_AGREEMENT, RECAP_AGREEMENT_VERSION } from './agreement.js';
@@ -15,12 +16,13 @@ import { createCachetDirectory } from './cachet.js';
 import { createFlaronDirectory } from './flaron.js';
 import { renderHuddlePage } from './huddle-page.js';
 import { resolvePermissions } from './permissions.js';
+import { isChannelPublic } from './privacy.js';
 import { isLegacyHost, renderRebrandPage } from './rebrand.js';
 import { channelSlug, parseRecapLink, renderRecapPage } from './recap.js';
 import { LANDING_NOTICES, renderApp, renderErrorPage, renderLanding } from './site.js';
 import { buildDashboardStats } from './stats.js';
 import { renderWrappedPage } from './wrapped.js';
-import { buildWrappedReport } from './wrapped-data.js';
+import { buildWrappedReport, wrappedYear, wrappedYearBounds } from './wrapped-data.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const SESSION_COOKIE = 'asteria_session';
@@ -57,6 +59,10 @@ export function createDashboardServer({
   // Injectable so tests can drive a huddle page without reaching the network.
   cachet: injectedCachet = null,
   flaron: injectedFlaron = null,
+  // (req, res) => Promise. Answers a Todoist webhook delivery, when sync is wired up.
+  todoistWebhook = null,
+  // Shared with the App Home, so a channel's member list is read once for both.
+  channelMembers: injectedChannelMembers = null,
 }) {
   const eventsFilePath = process.env.ASTERIA_STATUS_FILE || path.join(repoRoot, 'data', 'status-events.json');
   const cachet = injectedCachet || createCachetDirectory({ logger });
@@ -65,8 +71,7 @@ export function createDashboardServer({
   // for those. This has to be the SDK's own method: the equivalent
   // `client.apiCall('conversations.info', …)` answers `unknown_method` on this
   // app, which looks exactly like a channel with no members.
-  const memberCache = new Map();
-  const MEMBER_TTL_MS = 5 * 60 * 1000;
+  const channelMembers = injectedChannelMembers || createChannelMembers({ client, logger });
   // /api/stats is polled every few seconds by every open tab, and it used to ask
   // Slack for the same channel's size and privacy on every single poll. That is
   // what got us rate limited (retry-after 10s, then a 34s response and a 502 at
@@ -197,35 +202,9 @@ export function createDashboardServer({
     // Is this signed in person actually in that private channel? Only Slack can
     // answer, and it is the whole gate on seeing a private channel's stats.
     // Cached per viewer/channel because /api/stats is polled every few seconds.
-    isMember: async (channelId, userId) => {
-      const key = `${channelId}:${userId}`;
-      const cached = memberCache.get(key);
-      if (cached && Date.now() - cached.at < MEMBER_TTL_MS) {
-        return cached.member;
-      }
-      let member = false;
-      let cursor = '';
-      for (let page = 0; page < 10; page += 1) {
-        const response = await client.conversations.members({
-          channel: channelId,
-          limit: 200,
-          ...(cursor ? { cursor } : {}),
-        });
-        if (response?.error) {
-          break;
-        }
-        if ((response?.members || []).includes(userId)) {
-          member = true;
-          break;
-        }
-        cursor = response?.response_metadata?.next_cursor || '';
-        if (!cursor) {
-          break;
-        }
-      }
-      memberCache.set(key, { at: Date.now(), member });
-      return member;
-    },
+    // The member list is read once per channel and shared by everyone who
+    // asks, and nobody is let in on a failed read.
+    isMember: (channelId, userId) => channelMembers.has(channelId, userId),
   };
   const auth = createDashboardAuth({
     client,
@@ -507,6 +486,51 @@ export function createDashboardServer({
    * channel plus every channel the bot is in but has no settings row for, so a
    * new channel can be adopted instead of silently never appearing.
    */
+  /**
+   * Is this channel public, private or unknown (-1) right now?
+   *
+   * Slack's current answer comes first, from the bot's own channel list. The
+   * stored value is only a fallback: a channel that was public when its row
+   * was written can have been made private since.
+   */
+  async function channelPrivacyNow(channelId) {
+    const row = store.getHuddleChannel(channelId);
+    const live = typeof botChannels.privacy === 'function' ? botChannels.privacy(channelId) : null;
+    let known = live === 0 || live === 1 ? live : row ? Number(row.is_private) : -1;
+    if (known !== 0 && known !== 1) {
+      const answer = await slack.channelPrivacy(channelId).catch(() => null);
+      known = answer === 0 || answer === 1 ? answer : -1;
+    }
+    if (row && known !== -1 && Number(row.is_private) !== known) {
+      store.setHuddleChannelPrivacy(channelId, known);
+    }
+    return known;
+  }
+
+  /**
+   * May this signed in person see into this channel? Public: yes. Anything
+   * else: only the owner, its managers, and the people Slack says are in it.
+   */
+  async function mayViewChannel(session, channelId) {
+    if (session.permissions.isOwner) {
+      return true;
+    }
+    const managed = session.permissions.managedChannelIds;
+    if (Array.isArray(managed) && managed.includes(channelId)) {
+      return true;
+    }
+    if (isChannelPublic(await channelPrivacyNow(channelId))) {
+      return true;
+    }
+    return slack.isMember(channelId, session.session.slack_user_id).catch(() => false);
+  }
+
+  /** A channel id out of a request body, or '' when it is not one. */
+  function channelIdFrom(body) {
+    const value = body?.channelId;
+    return typeof value === 'string' && /^[A-Za-z0-9]{1,32}$/.test(value) ? value : '';
+  }
+
   async function resolveChannelBySlug(slug) {
     const ids = await botChannels.list();
     const names = await botChannels.names(ids);
@@ -654,7 +678,21 @@ export function createDashboardServer({
     };
   }
 
-  async function readJsonBody(req, limitBytes = 4096) {
+  /**
+   * A body has to say it is JSON. A page on another origin can post text/plain
+   * with a cookie attached and no questions asked, but it cannot send
+   * application/json without the browser asking this server first, and this
+   * server never says yes. `anyType` is for the one caller that is a script
+   * with a token and not a browser with a cookie.
+   */
+  async function readJsonBody(req, limitBytes = 4096, { anyType = false } = {}) {
+    if (!anyType && !/^application\/json\b/i.test(String(req.headers['content-type'] || ''))) {
+      const length = Number(req.headers['content-length']);
+      if (length !== 0) {
+        req.resume();
+        throw badRequest('Send the body as application/json');
+      }
+    }
     const chunks = [];
     let size = 0;
     for await (const chunk of req) {
@@ -667,14 +705,24 @@ export function createDashboardServer({
     if (chunks.length === 0) {
       return {};
     }
+    let parsed;
     try {
-      return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     } catch {
       throw badRequest('Body must be JSON');
     }
+    // Every route reads fields off the body. `null`, a number or a list would
+    // throw on the first one and come back as a 500.
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw badRequest('Body must be a JSON object');
+    }
+    return parsed;
   }
 
   const server = http.createServer((req, res) => {
+    if (isSecure(req)) {
+      res.setHeader('strict-transport-security', 'max-age=15552000');
+    }
     handle(req, res).catch((error) => {
       // A malformed request is the caller's problem, not ours. It used to fall
       // through to the generic handler and answer 500 "Something broke on our
@@ -696,10 +744,46 @@ export function createDashboardServer({
     });
   });
 
+  // A request that trickles in is cut off well before Node's five minute
+  // default, so a handful of slow connections cannot hold sockets open.
+  server.requestTimeout = 30_000;
+  server.headersTimeout = 15_000;
+
   async function handle(req, res) {
-    const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    let url;
+    try {
+      url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    } catch {
+      // A Host header that is not a host. Not worth a stack trace in the log.
+      sendJson(res, 400, { error: 'Bad request' });
+      return;
+    }
     const route = url.pathname.replace(/\/+$/, '') || '/';
     const method = req.method || 'GET';
+
+    // Todoist delivers here. It carries its own signature and no cookie, so it
+    // is answered before anything that looks at a session.
+    if (route === '/webhooks/todoist' && method === 'POST') {
+      if (!todoistWebhook) {
+        sendJson(res, 404, { error: 'Not found' });
+        return;
+      }
+      await todoistWebhook(req, res);
+      return;
+    }
+
+    // A browser says when a request was started by another site. Nothing on
+    // another site has any business changing things here, and the cookie being
+    // SameSite=Lax is not a reason to leave that to one line of defence.
+    // Scripts and webhooks do not send the header and are unaffected.
+    //
+    // "same-site" is refused too. That is any other subdomain of the same
+    // registrable domain, and on a shared host those belong to other people.
+    const fetchSite = String(req.headers['sec-fetch-site'] || '');
+    if (method !== 'GET' && method !== 'HEAD' && fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none') {
+      sendJson(res, 403, { error: 'Cross-site requests are not accepted' });
+      return;
+    }
 
     if (route === '/health' || route === '/healthz') {
       const events = readStatusEvents(eventsFilePath);
@@ -772,12 +856,13 @@ export function createDashboardServer({
       const cookies = parseCookies(req.headers.cookie || '');
       const expected = cookies.asteria_oauth_state;
       const expectedNonce = cookies.asteria_oauth_nonce || '';
-      if (!expected || state !== expected) {
+      if (!expected || !expectedNonce || state !== expected) {
         sendHtml(res, 400, renderLanding({ signedIn: Boolean(readSession(req)), notice: LANDING_NOTICES.expired }));
         return;
       }
       try {
-        const slackUser = await auth.exchangeSlackCode(req, url.searchParams.get('code') || '', expectedNonce);
+        const teamId = typeof botChannels.team === 'function' ? await botChannels.team().catch(() => '') : '';
+        const slackUser = await auth.exchangeSlackCode(req, url.searchParams.get('code') || '', expectedNonce, teamId);
         const permissions = resolvePermissions({ store, slackUserId: slackUser.id });
         const token = auth.completeLogin({
           slackUserId: slackUser.id,
@@ -785,7 +870,7 @@ export function createDashboardServer({
           permissions,
         });
         res.writeHead(302, {
-          location: safeNextRoute(decodeURIComponent(cookies.asteria_oauth_next || '')) || '/dashboard',
+          location: safeNextRoute(safeDecode(cookies.asteria_oauth_next || '')) || '/dashboard',
           'set-cookie': [
             sessionCookie(token, req),
             'asteria_oauth_state=; Path=/; Max-Age=0',
@@ -803,6 +888,13 @@ export function createDashboardServer({
     }
 
     if (route === '/auth/magic') {
+      // The link works exactly once, so only a person opening it may use it up.
+      // Slack fetches links to build previews, and a HEAD probe is not a visit.
+      if (method !== 'GET' || /Slackbot|Slack-ImgProxy/i.test(String(req.headers['user-agent'] || ''))) {
+        res.writeHead(204, { 'cache-control': 'no-store' });
+        res.end();
+        return;
+      }
       const result = auth.consumeMagicLink(url.searchParams.get('token') || '');
       if (!result.ok) {
         res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
@@ -830,6 +922,8 @@ export function createDashboardServer({
       const cookies = parseCookies(req.headers.cookie || '');
       if (cookies[SESSION_COOKIE]) {
         store.deleteDashboardSession(cookies[SESSION_COOKIE]);
+        // Whatever was built for this viewer goes with the session.
+        invalidateStats();
       }
       res.writeHead(302, {
         location: '/',
@@ -837,42 +931,6 @@ export function createDashboardServer({
         'cache-control': 'no-store',
       });
       res.end();
-      return;
-    }
-
-    if (route === '/api/auth/code' && method === 'POST') {
-      const { slackUserId } = await readJsonBody(req);
-      try {
-        await auth.startDmVerification(slackUserId);
-      } catch (error) {
-        // A mistyped member id, or a DM Slack will not let the bot start, is
-        // the visitor's to fix and the sentence says how, so it must not read
-        // like a server fault.
-        if (!error.status) {
-          throw error;
-        }
-        sendJson(res, error.status, { error: error.message });
-        return;
-      }
-      sendJson(res, 200, { ok: true });
-      return;
-    }
-
-    if (route === '/api/auth/verify' && method === 'POST') {
-      const { slackUserId, code } = await readJsonBody(req);
-      const result = auth.verifyDmCode(slackUserId, code);
-      if (!result.ok) {
-        sendJson(res, 400, { error: result.error });
-        return;
-      }
-      const permissions = resolvePermissions({ store, slackUserId });
-      const profile = await cachet.fetchProfile(slackUserId).catch(() => null);
-      const token = auth.completeLogin({
-        slackUserId,
-        displayName: profile?.displayName || '',
-        permissions,
-      });
-      sendJson(res, 200, { ok: true, role: permissions.role }, { 'set-cookie': sessionCookie(token, req) });
       return;
     }
 
@@ -885,15 +943,19 @@ export function createDashboardServer({
       const expected = String(process.env.OPENCODE_USAGE_TOKEN || '');
       const header = String(req.headers.authorization || '');
       const supplied = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+      // Compared as bytes. Two strings of the same length are not always the
+      // same number of bytes, and timingSafeEqual throws when they differ.
+      const expectedBytes = Buffer.from(expected);
+      const suppliedBytes = Buffer.from(supplied);
       const matches =
-        expected.length > 0 &&
-        supplied.length === expected.length &&
-        timingSafeEqual(Buffer.from(expected), Buffer.from(supplied));
+        expectedBytes.length > 0 &&
+        suppliedBytes.length === expectedBytes.length &&
+        timingSafeEqual(expectedBytes, suppliedBytes);
       if (!matches) {
         sendJson(res, 401, { error: 'Bad OpenCode usage token' });
         return;
       }
-      const body = await readJsonBody(req, 32768);
+      const body = await readJsonBody(req, 32768, { anyType: true });
       const requestedDay = String(body?.day || '');
       const settings = store.getSettings();
       const day = /^\d{4}-\d{2}-\d{2}$/.test(requestedDay)
@@ -1013,21 +1075,17 @@ export function createDashboardServer({
       const managed = new Set(
         Array.isArray(auth_.permissions.managedChannelIds) ? auth_.permissions.managedChannelIds : [],
       );
-      const visibleChannelIds = [];
-      for (const id of channelIds) {
-        const row = store.getHuddleChannel(id);
-        const isPrivate = row ? Number(row.is_private) !== 0 : false;
-        if (!isPrivate || isOwner || managed.has(id)) {
-          visibleChannelIds.push(id);
-        } else if (
-          typeof slack.isMember === 'function' &&
-          (await slack.isMember(id, auth_.session.slack_user_id).catch(() => false))
-        ) {
-          visibleChannelIds.push(id);
-        }
-      }
-      const limit = Math.max(1, Math.min(100, Number(url.searchParams.get('limit')) || 40));
-      const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0);
+      // A channel is public only when Slack has said so. One the bot was added
+      // to but nobody has configured has no row at all, and "no row" used to be
+      // read as public: every signed in person could list a private channel's
+      // huddles, titles and headcounts. Unknown is asked once, then remembered.
+      const visibility = await Promise.all(
+        channelIds.map((id) => (isOwner || managed.has(id) ? true : mayViewChannel(auth_, id))),
+      );
+      const visibleChannelIds = channelIds.filter((_, index) => visibility[index]);
+      const limit = Math.max(1, Math.min(100, Math.floor(Number(url.searchParams.get('limit'))) || 40));
+      const rawOffset = Number(url.searchParams.get('offset'));
+      const offset = Number.isFinite(rawOffset) ? Math.max(0, Math.floor(rawOffset)) : 0;
       const sort = String(url.searchParams.get('sort') || 'recent');
       const channelId = String(url.searchParams.get('channel') || '');
       const { huddles, total } = store.listHuddleSummaries({
@@ -1239,8 +1297,8 @@ export function createDashboardServer({
     // anyone who is not already allowed to see it.
     const huddleLiveMatch = /^\/api\/huddle\/([^/]+)\/live$/.exec(route);
     if (huddleLiveMatch && method === 'GET') {
-      const callId = decodeURIComponent(huddleLiveMatch[1]);
-      if (!canViewHuddle(callId, auth_)) {
+      const callId = safeDecode(huddleLiveMatch[1]);
+      if (!callId || !canViewHuddle(callId, auth_)) {
         sendJson(res, huddleNotFoundStatus(auth_), { error: 'No such huddle' });
         return;
       }
@@ -1299,7 +1357,14 @@ export function createDashboardServer({
       // Pick the message off the query string so a failed sign in says so
       // instead of dropping the person back on a page that looks untouched.
       const code = url.searchParams.get('notice') || url.searchParams.get('error') || '';
-      sendHtml(res, 200, renderLanding({ signedIn: Boolean(auth_), notice: LANDING_NOTICES[code] || '' }));
+      sendHtml(
+        res,
+        200,
+        renderLanding({
+          signedIn: Boolean(auth_),
+          notice: Object.hasOwn(LANDING_NOTICES, code) ? LANDING_NOTICES[code] : '',
+        }),
+      );
       return;
     }
 
@@ -1321,7 +1386,7 @@ export function createDashboardServer({
         return;
       }
       const body = await readJsonBody(req, 16384);
-      const channelId = String(body?.channelId || '');
+      const channelId = channelIdFrom(body);
       const text = String(body?.body || '').trim();
       const accepted = Boolean(body?.accepted);
       if (!store.hasHuddleMemberInChannel(auth_.session.slack_user_id, channelId)) {
@@ -1379,7 +1444,17 @@ export function createDashboardServer({
     // A channel's recap collection page: /<channel-name>/recaps.
     const recapPageMatch = /^\/([a-z0-9][a-z0-9-]{0,59})\/recaps$/.exec(route);
     if (recapPageMatch && method === 'GET') {
-      const channel = await resolveChannelBySlug(recapPageMatch[1]);
+      // Sign in comes first. Answering "no such channel" to an anonymous
+      // visitor made this a way to test which channel names exist.
+      if (!auth_) {
+        redirect(res, `/login?next=${encodeURIComponent(route)}`);
+        return;
+      }
+      // A private channel answers exactly as a channel that does not exist,
+      // to anybody who is not in it. Otherwise this page confirmed the name of
+      // any private channel somebody cared to guess.
+      const found = await resolveChannelBySlug(recapPageMatch[1]);
+      const channel = found && (await mayViewChannel(auth_, found.id)) ? found : null;
       if (!channel) {
         sendHtml(
           res,
@@ -1419,7 +1494,9 @@ export function createDashboardServer({
         return;
       }
       const userId = auth_.session.slack_user_id;
-      const data = store.getWrappedData(userId);
+      const wrappedZone = store.getSettings().timezone || 'UTC';
+      const year = wrappedYear(DateTime.now(), wrappedZone);
+      const data = store.getWrappedData(userId, wrappedYearBounds(year, wrappedZone));
 
       // A channel Orbit never stored a name for would otherwise appear in the
       // story as raw id, which is the one detail that reads as unfinished.
@@ -1440,8 +1517,8 @@ export function createDashboardServer({
         attendance: data.attendance,
         awards: data.awards,
         recaps: data.recaps,
-        timezone: store.getSettings().timezone || 'UTC',
-        year: new Date().getUTCFullYear(),
+        timezone: wrappedZone,
+        year,
         rank: data.optedIn ? data.rank : null,
       });
 
@@ -1576,8 +1653,12 @@ export function createDashboardServer({
         }
         return sike(res);
       }
+      // Only what the page shows. The settings row also holds the Home Assistant
+      // token, the Todoist token and the webhook secret, and this route is
+      // readable by people who are not the owner.
+      const settings = store.getSettings();
       sendJson(res, 200, {
-        settings: store.getSettings(),
+        settings: Object.fromEntries(J_LOG_SETTING_KEYS.map((key) => [key, settings[key] ?? null])),
         draft: store.getDraft() || null,
         recentQuestions: store.getRecentDailyQuestionTexts(5) || [],
       });
@@ -1610,24 +1691,16 @@ export function createDashboardServer({
       // this page actually edits may be written, so a stray key cannot reach
       // personal_channel_owner_id and hand the caller the whole bot.
       const patch = {};
-      for (const key of [
-        'daily_question_enabled',
-        'daily_question_include_in_daily_update',
-        'daily_question_prompt',
-        'daily_question_send_time',
-        'daily_question_reply_text',
-        'daily_update_thread_enabled',
-        'daily_update_reminder_enabled',
-        'daily_update_reminder_time',
-        'timezone',
-        'bot_display_name',
-      ]) {
-        if (key in (body || {})) {
+      for (const key of J_LOG_SETTING_KEYS) {
+        if (Object.hasOwn(body, key)) {
           patch[key] = body[key];
         }
       }
       const merged = store.updateSettings(patch);
-      sendJson(res, 200, { ok: true, settings: merged });
+      sendJson(res, 200, {
+        ok: true,
+        settings: Object.fromEntries(J_LOG_SETTING_KEYS.map((key) => [key, merged[key] ?? null])),
+      });
       return;
     }
 
@@ -1641,7 +1714,7 @@ export function createDashboardServer({
       if (auth_?.permissions.fakeAdmin) return sike(res);
       if (!requireManager(res, auth_)) return;
       const body = await readJsonBody(req);
-      const channelId = String(body?.channelId || '');
+      const channelId = channelIdFrom(body);
       if (!channelId || !canManageChannel(auth_, channelId)) {
         sendJson(res, 403, { error: 'Not your channel' });
         return;
@@ -1670,7 +1743,7 @@ export function createDashboardServer({
       if (auth_?.permissions.fakeAdmin) return sike(res);
       if (!requireManager(res, auth_)) return;
       const body = await readJsonBody(req);
-      const channelId = String(body?.channelId || '');
+      const channelId = channelIdFrom(body);
       if (!channelId || !canManageChannel(auth_, channelId)) {
         sendJson(res, 403, { error: 'Not your channel' });
         return;
@@ -1795,15 +1868,33 @@ export function createDashboardServer({
     auth,
     publicUrl: (req) => auth.publicUrl(req),
     listen(port, host = '0.0.0.0') {
-      return new Promise((resolve) => {
+      // A taken port is an 'error' event, and with nobody listening for it that
+      // is an uncaught exception: the process died without ever reaching the
+      // startup error handler. Now it rejects, so the caller can say why.
+      return new Promise((resolve, reject) => {
+        const onError = (error) => reject(error);
+        server.once('error', onError);
         server.listen(port, host, () => {
+          server.off('error', onError);
+          // After startup a socket error is logged, never thrown.
+          server.on('error', (error) => logger.error?.('[dashboard] server error', error));
           logger.info?.(`[dashboard] listening on ${host}:${port}`);
           resolve(server);
         });
       });
     },
     close() {
-      return new Promise((resolve) => server.close(() => resolve()));
+      // server.close() waits for every open connection, and one stalled client
+      // is enough to hold shutdown until systemd gives up and kills the process.
+      return new Promise((resolve) => {
+        if (!server.listening) {
+          resolve();
+          return;
+        }
+        server.close(() => resolve());
+        server.closeIdleConnections?.();
+        setTimeout(() => server.closeAllConnections?.(), 3000).unref?.();
+      });
     },
   };
 }
@@ -1815,6 +1906,30 @@ export function createDashboardServer({
 function wantsHtml(req) {
   const accept = String(req.headers?.accept || '');
   return accept.includes('text/html');
+}
+
+// The settings the Daily Update page reads and writes. Nothing else in the
+// settings row leaves the server through that page.
+const J_LOG_SETTING_KEYS = [
+  'daily_question_enabled',
+  'daily_question_include_in_daily_update',
+  'daily_question_prompt',
+  'daily_question_send_time',
+  'daily_question_reply_text',
+  'daily_update_thread_enabled',
+  'daily_update_reminder_enabled',
+  'daily_update_reminder_time',
+  'timezone',
+  'bot_display_name',
+];
+
+/** decodeURIComponent that answers '' for a malformed escape instead of throwing. */
+function safeDecode(value) {
+  try {
+    return decodeURIComponent(String(value));
+  } catch {
+    return '';
+  }
 }
 
 function badRequest(message) {
@@ -1849,5 +1964,10 @@ function isSecure(req) {
   const proto = String(req.headers['x-forwarded-proto'] || '')
     .split(',')[0]
     .trim();
-  return proto === 'https' || Boolean(req.socket.encrypted);
+  if (proto === 'https' || req.socket.encrypted) {
+    return true;
+  }
+  // A proxy that does not forward the scheme would otherwise have the session
+  // cookie go out without Secure on a site that is only ever served over https.
+  return /^https:\/\//i.test(process.env.PUBLIC_URL || process.env.ASTERIA_PUBLIC_URL || '');
 }

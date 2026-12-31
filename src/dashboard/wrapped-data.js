@@ -15,6 +15,26 @@
 import { DateTime } from 'luxon';
 import { awardItems } from '../huddles/points.js';
 
+/**
+ * Which year Wrapped is about. Through January it is the year that just
+ * ended, so the story does not turn into an empty one for the new year at
+ * midnight on the 31st, the week people are most likely to open it.
+ */
+export function wrappedYear(now = DateTime.now(), timezone = 'UTC') {
+  const local = now.setZone(timezone || 'UTC');
+  const here = local.isValid ? local : now.toUTC();
+  return here.month === 1 ? here.year - 1 : here.year;
+}
+
+/** The first and last second of a Wrapped year, as [from, to) in unix seconds. */
+export function wrappedYearBounds(year, timezone = 'UTC') {
+  const zone = DateTime.local().setZone(timezone || 'UTC').isValid ? timezone || 'UTC' : 'UTC';
+  return {
+    from: Math.floor(DateTime.fromObject({ year, month: 1, day: 1 }, { zone }).toSeconds()),
+    to: Math.floor(DateTime.fromObject({ year: year + 1, month: 1, day: 1 }, { zone }).toSeconds()),
+  };
+}
+
 /** Old huddles were given a flat 12 hour duration when the end was never seen. */
 const PLACEHOLDER_DURATION_SECONDS = 43200;
 
@@ -101,36 +121,6 @@ export function provenSpansFor({ huddle, attendanceRows = [], member = null, use
     }
   }
   return [];
-}
-
-/** "27h 40m", "8m", "45s". Deliberately never prints a bare 0. */
-export function formatWrappedLength(seconds) {
-  const total = Math.max(0, Math.round(Number(seconds) || 0));
-  if (total <= 0) {
-    return '0m';
-  }
-  if (total < 60) {
-    return `${total}s`;
-  }
-  let hours = Math.floor(total / 3600);
-  let minutes = Math.round((total % 3600) / 60);
-  if (minutes === 60) {
-    hours += 1;
-    minutes = 0;
-  }
-  if (hours === 0) {
-    return `${Math.max(1, minutes)}m`;
-  }
-  if (minutes === 0) {
-    return `${hours}h`;
-  }
-  return `${hours}h ${minutes}m`;
-}
-
-/** "22:00", in the report's zone. */
-export function formatHour(hour) {
-  const value = Math.max(0, Math.min(23, Number(hour) || 0));
-  return `${String(value).padStart(2, '0')}:00`;
 }
 
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -228,16 +218,27 @@ const POINT_GROUPS = {
  */
 export function buildWrappedReport({
   userId,
-  huddles = [],
+  huddles: everyHuddle = [],
   members = [],
   attendance = [],
-  awards = [],
-  recaps = [],
+  awards: everyAward = [],
+  recaps: everyRecap = [],
   timezone = 'UTC',
   year = new Date().getUTCFullYear(),
   rank = null,
 } = {}) {
   const zone = timezone || 'UTC';
+  // The page is titled with a year, so it is that year and nothing else. It
+  // used to be every huddle ever recorded under this year's name.
+  const bounds = wrappedYearBounds(Number(year) || new Date().getUTCFullYear(), zone);
+  const inYear = (seconds) => Number(seconds) >= bounds.from && Number(seconds) < bounds.to;
+  const huddles = everyHuddle.filter((huddle) => inYear(huddle.started_at));
+  const yearCalls = new Set(huddles.map((huddle) => huddle.call_id));
+  const awards = everyAward.filter((row) => yearCalls.has(row.huddle_id ?? row.call_id));
+  const recaps = everyRecap.filter((row) => {
+    const created = DateTime.fromSQL(String(row.created_at || ''), { zone: 'utc' });
+    return created.isValid && inYear(created.toSeconds());
+  });
   const membersByCall = new Map();
   for (const row of members) {
     const list = membersByCall.get(row.call_id) || [];
@@ -391,9 +392,13 @@ export function buildWrappedReport({
 
   // The year strip is built from the same day map as the weekday chart, so the
   // two can never disagree about how a second was placed.
+  // A huddle that starts late on 31 December runs into the next year. It
+  // belongs to this story, so the part after midnight stays with December
+  // and does not turn up as January of the year being told.
+  const storyYear = Number(year) || new Date().getUTCFullYear();
   const months = new Array(12).fill(0);
   for (const [date, seconds] of days.entries()) {
-    const month = Number(date.slice(5, 7)) - 1;
+    const month = Number(date.slice(0, 4)) > storyYear ? 11 : Number(date.slice(5, 7)) - 1;
     if (month >= 0 && month < 12) {
       months[month] += seconds;
     }

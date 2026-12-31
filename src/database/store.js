@@ -6,7 +6,8 @@ import { summariseAttendance } from '../huddles/attendance.js';
 import { parseParticipantHistory } from '../huddles/points.js';
 import { isSlackUserId } from '../permissions.js';
 import { DEFAULT_QUESTION_PROMPT } from '../services/ai.js';
-import { normalizeTimeValue } from '../utils/time.js';
+import { neutralizeMentions } from '../utils/messages.js';
+import { isValidTimeZone, normalizeTimeValue } from '../utils/time.js';
 
 const DEFAULT_SETTINGS = {
   personal_channel_owner_id: '',
@@ -80,15 +81,24 @@ function parseBoolean(value) {
   return value === 1 || value === '1' || value === true;
 }
 
-function sanitizeSettingsPatch(patch) {
+function sanitizeSettingsPatch(patch, stored = {}) {
   const sanitizedPatch = { ...patch };
 
-  if (sanitizedPatch.timezone) {
-    sanitizedPatch.timezone = sanitizedPatch.timezone.trim();
+  if ('timezone' in sanitizedPatch) {
+    const timezone = typeof sanitizedPatch.timezone === 'string' ? sanitizedPatch.timezone.trim() : '';
+    // A zone Intl does not know gives the scheduler no local date at all, and
+    // with no date nothing is ever due. Keep whatever was stored instead. The
+    // column is NOT NULL, so the key cannot simply be dropped.
+    if (timezone && isValidTimeZone(timezone)) {
+      sanitizedPatch.timezone = timezone;
+    } else {
+      const kept = typeof stored.timezone === 'string' ? stored.timezone : '';
+      sanitizedPatch.timezone = kept && isValidTimeZone(kept) ? kept : 'UTC';
+    }
   }
 
   if ('bot_display_name' in sanitizedPatch) {
-    sanitizedPatch.bot_display_name = sanitizedPatch.bot_display_name.trim() || "Jacob's Orbit";
+    sanitizedPatch.bot_display_name = String(sanitizedPatch.bot_display_name ?? '').trim() || "Jacob's Orbit";
   }
 
   if (sanitizedPatch.daily_question_send_time) {
@@ -100,7 +110,12 @@ function sanitizeSettingsPatch(patch) {
   }
 
   if ('daily_question_prompt' in sanitizedPatch) {
-    const trimmedPrompt = String(sanitizedPatch.daily_question_prompt ?? '').trim();
+    // 3000 is the most a Slack text input will take back as its starting
+    // value. A longer prompt saved from the dashboard made the Daily Question
+    // tab impossible to open.
+    const trimmedPrompt = String(sanitizedPatch.daily_question_prompt ?? '')
+      .trim()
+      .slice(0, 3000);
     sanitizedPatch.daily_question_prompt = trimmedPrompt || DEFAULT_QUESTION_PROMPT;
   }
 
@@ -117,7 +132,7 @@ function sanitizeSettingsPatch(patch) {
   }
 
   if (sanitizedPatch.daily_question_reply_text) {
-    sanitizedPatch.daily_question_reply_text = sanitizedPatch.daily_question_reply_text.trim();
+    sanitizedPatch.daily_question_reply_text = String(sanitizedPatch.daily_question_reply_text).trim();
   }
 
   return sanitizedPatch;
@@ -279,7 +294,12 @@ export async function createStore(databasePath, options = {}) {
   });
 
   const databaseBytes = fs.existsSync(databasePath) ? fs.readFileSync(databasePath) : null;
-  const database = databaseBytes ? new SQL.Database(databaseBytes) : new SQL.Database();
+  if (databaseBytes && databaseBytes.length === 0) {
+    // An empty file is not a new database, it is one that lost its contents.
+    // sql.js would open it as a blank database without a word, so say so.
+    console.warn(`[store] ${databasePath} exists but is empty. Starting from a blank database.`);
+  }
+  const database = databaseBytes?.length ? new SQL.Database(databaseBytes) : new SQL.Database();
 
   database.exec(`
     CREATE TABLE IF NOT EXISTS app_settings (
@@ -488,9 +508,6 @@ export async function createStore(databasePath, options = {}) {
       PRIMARY KEY (call_id, user_id, joined_at)
     );
 
-    CREATE INDEX IF NOT EXISTS idx_huddle_attendance_call
-      ON huddle_attendance (call_id);
-
     -- Frozen copy of the leaderboard as it stood before attendance was
     -- recomputed from real intervals, so the old totals can still be audited.
     CREATE TABLE IF NOT EXISTS huddle_leaderboard_v1 (
@@ -562,6 +579,10 @@ export async function createStore(databasePath, options = {}) {
       -- When on, the bot posts only the one line summary and leaves the detail
       -- on the huddle's own page.
       condensed_review INTEGER NOT NULL DEFAULT 0,
+      -- 1 once the manager list has been set by anyone, a person or the one
+      -- automatic seed. After that the seed never runs again, so removing the
+      -- last manager stays removed.
+      owners_seeded INTEGER NOT NULL DEFAULT 0,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
@@ -611,7 +632,6 @@ export async function createStore(databasePath, options = {}) {
 
     CREATE INDEX IF NOT EXISTS idx_huddles_channel_started ON huddles(channel_id, started_at);
     CREATE INDEX IF NOT EXISTS idx_huddles_started ON huddles(started_at);
-    CREATE INDEX IF NOT EXISTS idx_huddle_members_call ON huddle_members(call_id);
     CREATE INDEX IF NOT EXISTS idx_huddle_awards_user ON huddle_awards(user_id);
     CREATE INDEX IF NOT EXISTS idx_huddle_awards_channel ON huddle_awards(channel_id);
 
@@ -676,7 +696,6 @@ export async function createStore(databasePath, options = {}) {
 
     CREATE INDEX IF NOT EXISTS idx_passthrough_requests_thread ON passthrough_requests(thread_ts);
     CREATE INDEX IF NOT EXISTS idx_passthrough_requests_channel ON passthrough_requests(channel_id);
-    CREATE INDEX IF NOT EXISTS idx_passthrough_votes_request ON passthrough_votes(request_id);
   `);
 
   const existingSettingColumns = bindAndFetchAll(database, 'PRAGMA table_info(app_settings)').map(
@@ -740,6 +759,24 @@ export async function createStore(databasePath, options = {}) {
   if (!huddleChannelColumns.includes('condensed_review')) {
     bindAndRun(database, 'ALTER TABLE huddle_channels ADD COLUMN condensed_review INTEGER NOT NULL DEFAULT 0');
   }
+  if (!huddleChannelColumns.includes('owners_seeded')) {
+    bindAndRun(database, 'ALTER TABLE huddle_channels ADD COLUMN owners_seeded INTEGER NOT NULL DEFAULT 0');
+    // A channel that already has managers has been set up; leave it be.
+    bindAndRun(database, "UPDATE huddle_channels SET owners_seeded = 1 WHERE owner_ids NOT IN ('', '[]')");
+  }
+
+  // Indexes for the queries the timers run every 30 and 60 seconds, which were
+  // all full scans of huddles. Created down here, after the column migrations,
+  // so an old database has every column they name. The three dropped ones each
+  // repeated the leading column of their table's primary key.
+  database.exec(`
+    CREATE INDEX IF NOT EXISTS idx_huddles_status_started ON huddles(status, started_at);
+    CREATE INDEX IF NOT EXISTS idx_huddles_thread_root ON huddles(thread_root_ts);
+    CREATE INDEX IF NOT EXISTS idx_huddle_members_user ON huddle_members(user_id);
+    DROP INDEX IF EXISTS idx_huddle_members_call;
+    DROP INDEX IF EXISTS idx_huddle_attendance_call;
+    DROP INDEX IF EXISTS idx_passthrough_votes_request;
+  `);
 
   bindAndRun(
     database,
@@ -832,8 +869,132 @@ export async function createStore(databasePath, options = {}) {
   );
   const syncSettingsSeedAppliedThisBoot = getRowsChanged(database) > 0;
 
+  // sql.js keeps the whole database in memory, so saving means serialising all
+  // of it. That used to happen, synchronously, on every single write: one huddle
+  // ending was dozens of full exports back to back, and each blocked the event
+  // loop for as long as the file took to write. Writes now mark the database
+  // dirty and one export covers everything that changed inside the window.
+  //
+  // persistDelayMs = 0 (the default, used by tests and one-off scripts) keeps
+  // the old behaviour of writing before the call returns.
+  const persistDelayMs = Math.max(0, Number(options.persistDelayMs) || 0);
+  const syncToDisk = options.fsync ?? persistDelayMs > 0;
+  // Written through to the real file when the path is a link to it. Renaming
+  // a new file over the path would replace the link and leave its target stale.
+  let targetPath = databasePath;
+  try {
+    targetPath = fs.realpathSync(databasePath);
+  } catch {
+    // Not there yet: the first save creates it.
+  }
+  const tempPath = `${targetPath}.tmp`;
+  const CANNOT_REPLACE = new Set(['EPERM', 'EACCES', 'EBUSY', 'EROFS']);
+  // How soon a save that failed is tried again.
+  const FLUSH_RETRY_MS = 15_000;
+  let dirty = false;
+  let flushTimer = null;
+  let closed = false;
+
+  /**
+   * Write the database out now, if anything changed. The file is written
+   * beside the real one and renamed over it, so a crash mid-write leaves the
+   * previous copy intact instead of a truncated one that will not open.
+   */
+  const flush = () => {
+    if (flushTimer) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
+    if (!dirty || closed) {
+      return false;
+    }
+    const bytes = database.export();
+    // The new file takes the old one's permissions. It holds tokens, and a
+    // database somebody had restricted came back readable by everyone.
+    let mode = null;
+    try {
+      mode = fs.statSync(targetPath).mode & 0o777;
+    } catch {
+      // First save.
+    }
+    let fd;
+    try {
+      fd = fs.openSync(tempPath, 'w');
+    } catch (error) {
+      // The file can be written but its folder cannot take a second one.
+      if (!CANNOT_REPLACE.has(error?.code)) {
+        throw error;
+      }
+      fs.writeFileSync(targetPath, bytes);
+      dirty = false;
+      return true;
+    }
+    try {
+      fs.writeFileSync(fd, bytes);
+      if (mode !== null) {
+        try {
+          fs.fchmodSync(fd, mode);
+        } catch {
+          // Not every filesystem has permissions to set.
+        }
+      }
+      if (syncToDisk) {
+        fs.fsyncSync(fd);
+      }
+    } finally {
+      fs.closeSync(fd);
+    }
+    try {
+      fs.renameSync(tempPath, targetPath);
+    } catch (error) {
+      // Windows refuses to replace a file another program has open (a sync
+      // client, a virus scanner). Losing atomicity once beats losing the write.
+      if (!CANNOT_REPLACE.has(error?.code)) {
+        throw error;
+      }
+      fs.writeFileSync(targetPath, bytes);
+      fs.rmSync(tempPath, { force: true });
+    }
+    dirty = false;
+    return true;
+  };
+
+  const flushLater = (delayMs) => {
+    if (flushTimer || closed) {
+      return;
+    }
+    flushTimer = setTimeout(() => {
+      flushTimer = null;
+      try {
+        flush();
+      } catch (error) {
+        // Still dirty. Tried again on its own, and not only when the next
+        // write happens to come along: on a quiet night that could be hours
+        // with the changes held in memory and nowhere else.
+        console.error('[store] Could not save the database', error);
+        flushLater(Math.max(persistDelayMs, FLUSH_RETRY_MS));
+      }
+    }, delayMs);
+    flushTimer.unref?.();
+  };
+
   const persist = () => {
-    fs.writeFileSync(databasePath, Buffer.from(database.export()));
+    dirty = true;
+    if (!persistDelayMs) {
+      flush();
+      return;
+    }
+    flushLater(persistDelayMs);
+  };
+
+  /**
+   * For the few rows that decide whether the bot posts something: a job claim,
+   * a sent Daily Update. Losing one of those to a hard kill means posting twice,
+   * so they do not wait for the window.
+   */
+  const persistNow = () => {
+    dirty = true;
+    flush();
   };
 
   const getSettingsRow = () => bindAndFetchOne(database, 'SELECT * FROM app_settings WHERE id = 1');
@@ -918,7 +1079,7 @@ export async function createStore(databasePath, options = {}) {
     `,
       params,
     );
-    persist();
+    persistNow();
   };
 
   const insertDailyQuestionRow = (params) => {
@@ -949,7 +1110,7 @@ export async function createStore(databasePath, options = {}) {
     `,
       params,
     );
-    persist();
+    persistNow();
   };
 
   const claimJobRow = (params) => {
@@ -977,7 +1138,7 @@ export async function createStore(databasePath, options = {}) {
       `,
         params,
       );
-      persist();
+      persistNow();
       return true;
     }
 
@@ -990,7 +1151,7 @@ export async function createStore(databasePath, options = {}) {
       params,
     );
     const changes = getRowsChanged(database);
-    persist();
+    persistNow();
     return changes > 0;
   };
 
@@ -1007,7 +1168,7 @@ export async function createStore(databasePath, options = {}) {
     `,
       params,
     );
-    persist();
+    persistNow();
   };
 
   const insertWelcomeEvent = (params) => {
@@ -1020,7 +1181,7 @@ export async function createStore(databasePath, options = {}) {
       params,
     );
     const changes = getRowsChanged(database);
-    persist();
+    persistNow();
     return changes > 0;
   };
 
@@ -1086,11 +1247,14 @@ export async function createStore(databasePath, options = {}) {
 
     updateSettings(patch) {
       const currentSettings = this.getSettings();
-      const mergedSettings = sanitizeSettingsPatch({
-        ...currentSettings,
-        ...patch,
-        updated_at: new Date().toISOString(),
-      });
+      const mergedSettings = sanitizeSettingsPatch(
+        {
+          ...currentSettings,
+          ...patch,
+          updated_at: new Date().toISOString(),
+        },
+        currentSettings,
+      );
       updateSettingsRow(mergedSettings);
       return this.getSettings();
     },
@@ -1148,9 +1312,9 @@ export async function createStore(databasePath, options = {}) {
       }
       const allowedModes = new Set(['thread', 'dm', 'both']);
       const cleanMode = allowedModes.has(String(mode)) ? String(mode) : 'thread';
-      const cleanMessage = String(message ?? '')
-        .trim()
-        .slice(0, 200);
+      // The bot posts this line for the member, so it must not be able to ping
+      // anybody they could not ping themselves.
+      const cleanMessage = neutralizeMentions(String(message ?? '').trim()).slice(0, 200);
       bindAndRun(
         database,
         `
@@ -1613,20 +1777,24 @@ export async function createStore(databasePath, options = {}) {
       return this.getSyncItemBySlackItemId(slackItemId);
     },
 
-    updateSyncItemCompletion(todoistTaskId, isCompleted, nameHash = '') {
+    /**
+     * Leaving `nameHash` out keeps the one already stored. It used to be
+     * blanked, which made the next poll think the item had been edited.
+     */
+    updateSyncItemCompletion(todoistTaskId, isCompleted, nameHash = null) {
       bindAndRun(
         database,
         `
         UPDATE sync_items SET
           is_completed = $is_completed,
-          name_hash = $name_hash,
+          name_hash = COALESCE($name_hash, name_hash),
           last_synced_at = $last_synced_at
         WHERE todoist_task_id = $todoist_task_id
       `,
         {
-          $todoist_task_id: todoistTaskId,
+          $todoist_task_id: String(todoistTaskId),
           $is_completed: toBooleanInteger(isCompleted),
-          $name_hash: nameHash,
+          $name_hash: nameHash === null || nameHash === undefined ? null : String(nameHash),
           $last_synced_at: new Date().toISOString(),
         },
       );
@@ -1702,6 +1870,69 @@ export async function createStore(databasePath, options = {}) {
       return bindAndFetchAll(database, 'SELECT * FROM huddles ORDER BY started_at DESC');
     },
 
+    /** The newest huddles that have a channel and were not opted out. */
+    listRecentHuddles(limit = 10) {
+      return bindAndFetchAll(
+        database,
+        `
+        SELECT * FROM huddles
+        WHERE channel_id <> '' AND status <> 'opted_out'
+        ORDER BY started_at DESC
+        LIMIT $limit
+      `,
+        { $limit: Math.max(1, Math.min(200, Math.floor(Number(limit)) || 10)) },
+      );
+    },
+
+    /**
+     * Just the columns the dashboard totals need, for every huddle in a channel.
+     * listHuddles() is SELECT *, which drags every other column along.
+     */
+    listHuddleStatRows() {
+      return bindAndFetchAll(
+        database,
+        `
+        SELECT call_id, channel_id, status, started_at, ended_at, participant_json FROM huddles
+        WHERE channel_id <> ''
+        ORDER BY started_at DESC
+      `,
+      );
+    },
+
+    /**
+     * Everyone ever seen in a huddle, per channel, one row per (channel, person).
+     * One query in place of one per huddle.
+     */
+    listHuddleChannelMembers() {
+      return bindAndFetchAll(
+        database,
+        `
+        SELECT DISTINCT h.channel_id AS channel_id, m.user_id AS user_id
+        FROM huddle_members m
+        JOIN huddles h ON h.call_id = m.call_id
+        WHERE h.channel_id <> '' AND m.user_id <> ''
+      `,
+      );
+    },
+
+    /**
+     * The huddle whose thread hangs off this message, or null.
+     *
+     * An empty ts never matches: every placeholder has an empty thread root,
+     * so "the huddle with no thread" would be an arbitrary stranger's.
+     */
+    getHuddleByThreadRoot(threadRootTs) {
+      const ts = String(threadRootTs || '');
+      if (!ts) {
+        return null;
+      }
+      return bindAndFetchOne(
+        database,
+        'SELECT * FROM huddles WHERE thread_root_ts = $ts ORDER BY started_at DESC LIMIT 1',
+        { $ts: ts },
+      );
+    },
+
     /**
      * One row per huddle with the counts a list needs, sorted deliberately.
      *
@@ -1709,23 +1940,30 @@ export async function createStore(databasePath, options = {}) {
      * members and points from the client, and so the ordering is defined once.
      */
     listHuddleSummaries({ limit = 50, offset = 0, channelId = '', channelIds = null, sort = 'recent' } = {}) {
-      const order =
-        {
-          recent: 'h.started_at DESC',
-          longest: `(COALESCE(h.ended_at, CAST(strftime('%s', 'now') AS INTEGER)) - h.started_at) DESC`,
-          points: 'points DESC, h.started_at DESC',
-        }[sort] || 'h.started_at DESC';
-      const scopedIds = Array.isArray(channelIds) && channelIds.length ? channelIds : null;
-      const filter = scopedIds
-        ? `AND channel_id IN (${scopedIds.map((_, index) => `$c${index}`).join(',')})`
-        : channelId
-          ? 'AND channel_id = $channel_id'
-          : '';
-      const filterParams = scopedIds
-        ? Object.fromEntries(scopedIds.map((id, index) => [`$c${index}`, String(id)]))
-        : channelId
-          ? { $channel_id: String(channelId) }
-          : {};
+      // Looked up with hasOwn: "constructor" and friends are keys on any plain
+      // object, and one of those as the sort put a function into the SQL.
+      const orders = {
+        recent: 'h.started_at DESC',
+        longest: `(COALESCE(h.ended_at, CAST(strftime('%s', 'now') AS INTEGER)) - h.started_at) DESC`,
+        points: 'points DESC, h.started_at DESC',
+      };
+      const order = Object.hasOwn(orders, sort) ? orders[sort] : orders.recent;
+      // channelIds is the set the viewer is allowed to see, channelId is the
+      // one they asked for. Both apply. channelIds used to replace channelId,
+      // so picking a channel on the Huddles page filtered nothing, and an empty
+      // scope fell through to "everything" instead of "nothing".
+      if (Array.isArray(channelIds) && channelIds.length === 0) {
+        return { total: 0, huddles: [] };
+      }
+      const scopedIds = Array.isArray(channelIds) ? channelIds : null;
+      const filter = [
+        scopedIds ? `AND channel_id IN (${scopedIds.map((_, index) => `$c${index}`).join(',')})` : '',
+        channelId ? 'AND channel_id = $channel_id' : '',
+      ].join(' ');
+      const filterParams = {
+        ...(scopedIds ? Object.fromEntries(scopedIds.map((id, index) => [`$c${index}`, String(id)])) : {}),
+        ...(channelId ? { $channel_id: String(channelId) } : {}),
+      };
       const rows = bindAndFetchAll(
         database,
         `
@@ -1738,8 +1976,8 @@ export async function createStore(databasePath, options = {}) {
         LIMIT $limit OFFSET $offset
       `,
         {
-          $limit: Math.max(1, Math.min(200, Number(limit) || 50)),
-          $offset: Math.max(0, Number(offset) || 0),
+          $limit: Math.max(1, Math.min(200, Math.floor(Number(limit)) || 50)),
+          $offset: Number.isFinite(Number(offset)) ? Math.max(0, Math.floor(Number(offset))) : 0,
           ...filterParams,
         },
       );
@@ -1792,12 +2030,48 @@ export async function createStore(databasePath, options = {}) {
         // this one did not, so a purged placeholder could leave awards behind
         // pointing at a huddle that no longer exists.
         bindAndRun(database, 'DELETE FROM huddle_awards WHERE huddle_id = $call_id', { $call_id: row.call_id });
+        // Who was in a huddle the bot was never part of is not ours to keep.
+        bindAndRun(database, 'DELETE FROM huddle_user_state WHERE call_id = $call_id', { $call_id: row.call_id });
         bindAndRun(database, 'DELETE FROM huddles WHERE call_id = $call_id', { $call_id: row.call_id });
       }
       if (rows.length > 0) {
         persist();
       }
       return rows.length;
+    },
+
+    /**
+     * Housekeeping for the tables that only ever grew.
+     *
+     * The trigger log gets a row for every join and leave, and only the newest
+     * hundred are ever shown. The presence table kept a row for everyone ever
+     * seen in any huddle in the workspace. Sessions past their lifetime are
+     * refused at the door but were never removed.
+     */
+    pruneStaleRows({ triggerLogDays = 90, sessionDays = 30 } = {}) {
+      const before = (days) =>
+        new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().replace('T', ' ').slice(0, 19);
+      // Joins and leaves are kept. They are the only record attendance can be
+      // rebuilt from, and the rebuild rewrites every huddle: with those rows
+      // gone it would rebuild the older ones to nothing and take their points.
+      bindAndRun(
+        database,
+        "DELETE FROM trigger_log WHERE created_at < $cutoff AND action NOT IN ('huddle_join', 'huddle_leave')",
+        { $cutoff: before(triggerLogDays) },
+      );
+      let removed = getRowsChanged(database);
+      bindAndRun(database, 'DELETE FROM huddle_user_state WHERE is_in = 0 AND updated_at < $cutoff', {
+        $cutoff: before(1),
+      });
+      removed += getRowsChanged(database);
+      bindAndRun(database, 'DELETE FROM dashboard_sessions WHERE created_at < $cutoff OR last_seen_at < $cutoff', {
+        $cutoff: before(sessionDays),
+      });
+      removed += getRowsChanged(database);
+      if (removed > 0) {
+        persist();
+      }
+      return removed;
     },
 
     /**
@@ -2017,7 +2291,14 @@ export async function createStore(databasePath, options = {}) {
         },
       );
       const changes = getRowsChanged(database);
-      persist();
+      // The end of a huddle decides whether the summary and the review prompt
+      // are posted. Left in the write window, a hard kill meant the restart
+      // found it still running and posted both again.
+      if (changes > 0 && endedAt != null) {
+        persistNow();
+      } else {
+        persist();
+      }
       return changes > 0;
     },
 
@@ -2026,7 +2307,7 @@ export async function createStore(databasePath, options = {}) {
         database,
         `
         UPDATE huddles SET status = 'opted_out', last_seen_at = CURRENT_TIMESTAMP
-        WHERE call_id = $call_id
+        WHERE call_id = $call_id AND status IN ('active', 'unverified')
       `,
         {
           $call_id: callId,
@@ -2316,15 +2597,9 @@ export async function createStore(databasePath, options = {}) {
       );
     },
 
-    /** Who Slack currently believes is inside a given huddle. */
-    listUsersInHuddle(callId) {
-      return bindAndFetchAll(database, 'SELECT user_id FROM huddle_user_state WHERE call_id = $call_id AND is_in = 1', {
-        $call_id: String(callId || ''),
-      });
-    },
-
     /**
-     * The same list, with the moment each state was last written.
+     * Who Slack currently believes is inside a given huddle, with the moment
+     * each state was last written.
      *
      * A huddle held as an unverified placeholder records joins but no
      * attendance, because the channel is not known yet. When the channel is
@@ -2616,17 +2891,29 @@ export async function createStore(databasePath, options = {}) {
     },
 
     /**
-     * The request a vote message belongs to. Reactions only carry the message
-     * they were added to, so this is what turns a reaction into a request.
+     * Settle an open request, once. Returns false when it was already settled,
+     * so two presses of Approve, or an Approve and a Deny a moment apart,
+     * cannot both go through.
      */
-    getPassthroughRequestByVoteTs(voteTs) {
-      if (!voteTs) {
-        return null;
+    claimPassthroughRequest(id, status) {
+      const next = String(status || '');
+      if (next !== 'approved' && next !== 'denied') {
+        return false;
       }
-      const row = bindAndFetchOne(database, 'SELECT * FROM passthrough_requests WHERE vote_ts = $vote_ts LIMIT 1', {
-        $vote_ts: String(voteTs),
+      const row = bindAndFetchOne(database, 'SELECT status FROM passthrough_requests WHERE id = $id', {
+        $id: Number(id),
       });
-      return row ? { ...row, answers: parsePassthroughAnswers(row.answers) } : null;
+      if (!row || row.status !== 'open') {
+        return false;
+      }
+      bindAndRun(
+        database,
+        "UPDATE passthrough_requests SET status = $status, decided_at = CURRENT_TIMESTAMP WHERE id = $id AND status = 'open'",
+        { $id: Number(id), $status: next },
+      );
+      // A decision is acted on in Slack straight away, so it is on disk first.
+      persistNow();
+      return true;
     },
 
     listPassthroughRequests({ limit = 25, status = '' } = {}) {
@@ -2716,15 +3003,6 @@ export async function createStore(databasePath, options = {}) {
         }
       }
       return counts;
-    },
-
-    /** Who voted, for the owner's own audit. Never rendered in a channel. */
-    listPassthroughVotes(requestId) {
-      return bindAndFetchAll(
-        database,
-        'SELECT user_id, vote, created_at FROM passthrough_votes WHERE request_id = $id ORDER BY created_at ASC',
-        { $id: Number(requestId) },
-      );
     },
 
     /**
@@ -2841,8 +3119,14 @@ export async function createStore(databasePath, options = {}) {
         'auto_replies = excluded.auto_replies',
         'restrict_triggers = excluded.restrict_triggers',
         'owner_ids = excluded.owner_ids',
+        'owners_seeded = MAX(huddle_channels.owners_seeded, excluded.owners_seeded)',
         'paused_until = excluded.paused_until',
       ];
+      // Managers named here, or managers being taken away here, both mean a
+      // person has decided who runs the channel. A save that never had any
+      // (a tracking toggle, say) leaves the one automatic seed still to come.
+      const nextOwners = Array.isArray(ownerIds) ? ownerIds : [];
+      const hadOwners = parseOwnerIds(this.getHuddleChannel(channelId)?.owner_ids).length > 0;
       if (condensedReview !== undefined) {
         sets.push('condensed_review = excluded.condensed_review');
       }
@@ -2853,11 +3137,11 @@ export async function createStore(databasePath, options = {}) {
         database,
         `
         INSERT INTO huddle_channels (
-          channel_id, name, enabled, auto_replies, restrict_triggers, owner_ids, paused_until,
+          channel_id, name, enabled, auto_replies, restrict_triggers, owner_ids, owners_seeded, paused_until,
           condensed_review, is_private, updated_at
         )
         VALUES (
-          $channel_id, $name, $enabled, $auto_replies, $restrict_triggers, $owner_ids, $paused_until,
+          $channel_id, $name, $enabled, $auto_replies, $restrict_triggers, $owner_ids, $owners_seeded, $paused_until,
           $condensed_review, $is_private, CURRENT_TIMESTAMP
         )
         ON CONFLICT(channel_id) DO UPDATE SET
@@ -2870,7 +3154,8 @@ export async function createStore(databasePath, options = {}) {
           $enabled: enabled ? 1 : 0,
           $auto_replies: autoReplies ? 1 : 0,
           $restrict_triggers: restrictTriggers ? 1 : 0,
-          $owner_ids: JSON.stringify(Array.isArray(ownerIds) ? ownerIds : []),
+          $owner_ids: JSON.stringify(nextOwners),
+          $owners_seeded: nextOwners.length > 0 || hadOwners ? 1 : 0,
           $paused_until: Math.max(0, Math.floor(pausedUntil || 0)),
           $condensed_review: condensedReview ? 1 : 0,
           // -1 is "unknown" and is preserved on insert; see the schema comment.
@@ -3010,8 +3295,28 @@ export async function createStore(databasePath, options = {}) {
      * huddle has no channel and no review, and including it would put a call
      * nobody could open into somebody's year.
      */
-    getWrappedData(userId) {
+    /**
+     * `from` and `to` bound the huddles by when they started, in unix
+     * seconds, so one year can be asked for and not everything ever recorded.
+     */
+    getWrappedData(userId, { from = 0, to = Number.MAX_SAFE_INTEGER } = {}) {
       const id = String(userId || '');
+      const scope = { $user_id: id, $from: Math.floor(Number(from) || 0), $to: Math.floor(Number(to) || 0) };
+      // One definition of "this person's huddles", used by all three queries.
+      // The members and attendance rows used to be fetched with one bound
+      // parameter per huddle, which stops working past the parameter limit
+      // for exactly the people with the most to show.
+      const mine = `
+        h.status = 'ended'
+        AND h.channel_id <> ''
+        AND h.started_at >= $from
+        AND h.started_at < $to
+        AND (
+          h.created_by = $user_id
+          OR EXISTS (SELECT 1 FROM huddle_members m WHERE m.call_id = h.call_id AND m.user_id = $user_id)
+          OR EXISTS (SELECT 1 FROM huddle_attendance a WHERE a.call_id = h.call_id AND a.user_id = $user_id)
+        )
+      `;
       const huddles = bindAndFetchAll(
         database,
         `
@@ -3020,29 +3325,22 @@ export async function createStore(databasePath, options = {}) {
             ELSE COALESCE(NULLIF(c.name, ''), h.channel_id) END AS channel_name
         FROM huddles h
         LEFT JOIN huddle_channels c ON c.channel_id = h.channel_id
-        WHERE h.status = 'ended'
-          AND h.channel_id <> ''
-          AND (
-            h.created_by = $user_id
-            OR EXISTS (SELECT 1 FROM huddle_members m WHERE m.call_id = h.call_id AND m.user_id = $user_id)
-            OR EXISTS (SELECT 1 FROM huddle_attendance a WHERE a.call_id = h.call_id AND a.user_id = $user_id)
-          )
+        WHERE ${mine}
         ORDER BY h.started_at ASC
       `,
-        { $user_id: id },
+        scope,
       );
 
-      const callIds = huddles.map((row) => row.call_id);
-      const params = Object.fromEntries(callIds.map((callId, index) => [`$c${index}`, callId]));
-      const placeholders = callIds.map((_, index) => `$c${index}`).join(',');
-      const empty = callIds.length === 0;
-
-      const members = empty
-        ? []
-        : bindAndFetchAll(database, `SELECT * FROM huddle_members WHERE call_id IN (${placeholders})`, params);
-      const attendance = empty
-        ? []
-        : bindAndFetchAll(database, `SELECT * FROM huddle_attendance WHERE call_id IN (${placeholders})`, params);
+      const members = bindAndFetchAll(
+        database,
+        `SELECT * FROM huddle_members WHERE call_id IN (SELECT h.call_id FROM huddles h WHERE ${mine})`,
+        scope,
+      );
+      const attendance = bindAndFetchAll(
+        database,
+        `SELECT * FROM huddle_attendance WHERE call_id IN (SELECT h.call_id FROM huddles h WHERE ${mine})`,
+        scope,
+      );
       const awards = bindAndFetchAll(database, 'SELECT * FROM huddle_awards WHERE user_id = $user_id', {
         $user_id: id,
       });
@@ -3066,21 +3364,31 @@ export async function createStore(databasePath, options = {}) {
         'SELECT leaderboard_opt_in FROM dashboard_users WHERE slack_user_id = $user_id',
         { $user_id: id },
       );
+      // Ranked on the same stretch of time as the points beside it. The
+      // all-time board was used here, which put this year's points next to a
+      // place earned in another year.
       const rankRow = bindAndFetchOne(
         database,
         `
+        WITH period_points AS (
+          SELECT a.user_id AS user_id, SUM(a.points) AS points
+          FROM huddle_awards a
+          JOIN huddles h ON h.call_id = a.huddle_id
+          WHERE h.started_at >= $from AND h.started_at < $to
+          GROUP BY a.user_id
+        )
         SELECT
-          (SELECT COUNT(1) FROM huddle_leaderboard
-            WHERE points > COALESCE((SELECT points FROM huddle_leaderboard WHERE user_id = $user_id), 0)
+          (SELECT COUNT(1) FROM period_points
+            WHERE points > COALESCE((SELECT points FROM period_points WHERE user_id = $user_id), 0)
               AND user_id NOT IN (SELECT slack_user_id FROM dashboard_users WHERE leaderboard_opt_in = 0)
           ) + 1 AS rank,
-          (SELECT COUNT(1) FROM huddle_leaderboard
+          (SELECT COUNT(1) FROM period_points
             WHERE points > 0
               AND user_id NOT IN (SELECT slack_user_id FROM dashboard_users WHERE leaderboard_opt_in = 0)
           ) AS ranked,
-          COALESCE((SELECT points FROM huddle_leaderboard WHERE user_id = $user_id), 0) AS points
+          COALESCE((SELECT points FROM period_points WHERE user_id = $user_id), 0) AS points
       `,
-        { $user_id: id },
+        scope,
       );
 
       return {
@@ -3322,18 +3630,22 @@ export async function createStore(databasePath, options = {}) {
       }
       const existing = this.getHuddleChannel(channelId);
       const owners = parseOwnerIds(existing?.owner_ids);
-      if (owners.length > 0) {
+      // Seeded once, ever. Without the flag, a channel whose last manager was
+      // removed on purpose got the creator written straight back in the next
+      // time anybody loaded the dashboard.
+      if (owners.length > 0 || Number(existing?.owners_seeded) === 1) {
         return false;
       }
       bindAndRun(
         database,
         `
-        INSERT INTO huddle_channels (channel_id, owner_ids, updated_at)
-        VALUES ($channel_id, $owner_ids, CURRENT_TIMESTAMP)
+        INSERT INTO huddle_channels (channel_id, owner_ids, owners_seeded, updated_at)
+        VALUES ($channel_id, $owner_ids, 1, CURRENT_TIMESTAMP)
         ON CONFLICT(channel_id) DO UPDATE SET
           owner_ids = excluded.owner_ids,
+          owners_seeded = 1,
           updated_at = CURRENT_TIMESTAMP
-        WHERE huddle_channels.owner_ids = '[]'
+        WHERE huddle_channels.owner_ids = '[]' AND huddle_channels.owners_seeded = 0
       `,
         {
           $channel_id: channelId,
@@ -3353,8 +3665,9 @@ export async function createStore(databasePath, options = {}) {
       bindAndRun(
         database,
         `
-        INSERT INTO huddle_channels (channel_id, owner_ids) VALUES ($channel_id, $owner_ids)
-        ON CONFLICT(channel_id) DO UPDATE SET owner_ids = excluded.owner_ids, updated_at = CURRENT_TIMESTAMP
+        INSERT INTO huddle_channels (channel_id, owner_ids, owners_seeded) VALUES ($channel_id, $owner_ids, 1)
+        ON CONFLICT(channel_id) DO UPDATE SET
+          owner_ids = excluded.owner_ids, owners_seeded = 1, updated_at = CURRENT_TIMESTAMP
       `,
         { $channel_id: channelId, $owner_ids: JSON.stringify(ids) },
       );
@@ -3391,6 +3704,22 @@ export async function createStore(databasePath, options = {}) {
     },
 
     setUserHuddleState({ userId, callId, isIn }) {
+      // Slack re-sends "in a huddle" on every mute, camera and screen share,
+      // for everyone in the workspace. An unchanged state is not a write: it
+      // used to cost a save, and it moved updated_at forward, which is the only
+      // record of when the person actually joined.
+      const current = bindAndFetchOne(
+        database,
+        'SELECT call_id, is_in FROM huddle_user_state WHERE user_id = $user_id',
+        { $user_id: userId },
+      );
+      if (
+        current &&
+        String(current.call_id ?? '') === String(callId ?? '') &&
+        Number(current.is_in) === toBooleanInteger(isIn)
+      ) {
+        return;
+      }
       bindAndRun(
         database,
         `
@@ -3779,14 +4108,16 @@ export async function createStore(databasePath, options = {}) {
     },
 
     deleteDashboardSession(token) {
+      if (!token) {
+        return false;
+      }
       bindAndRun(database, 'DELETE FROM dashboard_sessions WHERE token = $token', { $token: token });
+      // Anyone can post a made-up cookie to /logout. That must not cost a save.
+      if (getRowsChanged(database) === 0) {
+        return false;
+      }
       persist();
-    },
-
-    pruneDashboardSessions(maxAgeSeconds = 60 * 60 * 24 * 30) {
-      const cutoff = new Date(Date.now() - maxAgeSeconds * 1000).toISOString().replace('T', ' ').slice(0, 19);
-      bindAndRun(database, 'DELETE FROM dashboard_sessions WHERE last_seen_at < $cutoff', { $cutoff: cutoff });
-      persist();
+      return true;
     },
 
     upsertDashboardUser({ slackUserId, displayName = '' }) {
@@ -3868,8 +4199,18 @@ export async function createStore(databasePath, options = {}) {
       return !row || Number(row.leaderboard_opt_in) !== 0;
     },
 
+    /** Write any pending changes to disk now. Safe to call at any time, including after close. */
+    flush() {
+      return flush();
+    },
+
     close() {
-      persist();
+      if (closed) {
+        return;
+      }
+      dirty = true;
+      flush();
+      closed = true;
       database.close();
     },
   };

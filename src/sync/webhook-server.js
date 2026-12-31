@@ -6,6 +6,10 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
 
+// A Todoist event is a few kilobytes. Anything past this is not one, and the
+// body is buffered before the signature can be checked, so it has to be capped.
+const MAX_BODY_BYTES = 1024 * 1024;
+
 /**
  * Constant-time HMAC comparison for the Todoist signature header.
  * @param {string} rawBody
@@ -29,10 +33,48 @@ function verifySignature(rawBody, secret, expectedSignature) {
 export { verifySignature };
 
 /**
+ * @param {import('node:http').IncomingMessage} req
+ * @returns {Promise<string>}
+ */
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        reject(Object.assign(new Error('Request body too large'), { status: 413 }));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      resolve(Buffer.concat(chunks).toString('utf8'));
+    });
+    req.on('error', reject);
+    // A client that hangs up mid-body fires 'aborted' / 'close' without 'end'.
+    req.on('close', () => {
+      if (!req.complete) {
+        reject(new Error('Request closed before the body arrived'));
+      }
+    });
+  });
+}
+
+/**
  * @param {SyncServiceDeps & { sync: { handleTodoistEvent: (event: object, settings: SyncSettings) => Promise<void> }, getSettings: () => SyncSettings, port?: number }} deps
  */
 export function createWebhookServer({ sync, getSettings, logger, port = 8792 }) {
   let server = null;
+
+  function send(res, status, contentType, body) {
+    if (res.headersSent || res.writableEnded) {
+      return;
+    }
+    res.writeHead(status, { 'Content-Type': contentType });
+    res.end(body);
+  }
 
   /**
    * @param {import('node:http').IncomingMessage} req
@@ -40,8 +82,7 @@ export function createWebhookServer({ sync, getSettings, logger, port = 8792 }) 
    */
   async function handleRequest(req, res) {
     if (req.method === 'GET' && (req.url === '/health' || req.url === '/')) {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: true }));
+      send(res, 200, 'application/json', JSON.stringify({ ok: true }));
       return;
     }
 
@@ -50,11 +91,13 @@ export function createWebhookServer({ sync, getSettings, logger, port = 8792 }) 
       return;
     }
 
-    res.writeHead(404, { 'Content-Type': 'text/plain' });
-    res.end('Not found');
+    send(res, 404, 'text/plain', 'Not found');
   }
 
   /**
+   * Answers one Todoist delivery. Exposed so the dashboard can serve the same
+   * route on the public port, which is the URL the Sync tab tells people to
+   * give Todoist.
    * @param {import('node:http').IncomingMessage} req
    * @param {import('node:http').ServerResponse} res
    */
@@ -62,17 +105,23 @@ export function createWebhookServer({ sync, getSettings, logger, port = 8792 }) 
     const settings = getSettings();
     const secret = settings.webhook_secret;
     if (!secret) {
-      res.writeHead(401, { 'Content-Type': 'text/plain' });
-      res.end('Webhook secret not configured');
+      send(res, 401, 'text/plain', 'Webhook secret not configured');
       return;
     }
 
-    const rawBody = await readBody(req);
+    let rawBody;
+    try {
+      rawBody = await readBody(req);
+    } catch (error) {
+      // A dropped or oversized upload is the sender's problem. It used to
+      // surface as an unhandled rejection, which ends the whole process.
+      send(res, error?.status === 413 ? 413 : 400, 'text/plain', 'Bad request');
+      return;
+    }
     const expectedSignature = req.headers['x-todoist-hmac-sha256'];
     if (!verifySignature(rawBody, secret, String(expectedSignature ?? ''))) {
       logger?.warn('Todoist webhook signature verification failed');
-      res.writeHead(401, { 'Content-Type': 'text/plain' });
-      res.end('Invalid signature');
+      send(res, 401, 'text/plain', 'Invalid signature');
       return;
     }
 
@@ -80,15 +129,16 @@ export function createWebhookServer({ sync, getSettings, logger, port = 8792 }) 
     try {
       event = JSON.parse(rawBody);
     } catch {
-      res.writeHead(400, { 'Content-Type': 'text/plain' });
-      res.end('Invalid JSON body');
+      send(res, 400, 'text/plain', 'Invalid JSON body');
       return;
     }
 
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ ok: true }));
+    send(res, 200, 'application/json', JSON.stringify({ ok: true }));
 
-    logger?.info?.(`Todoist webhook received: ${event.event_name ?? 'unknown'} (${event.event_data?.id ?? 'no id'})`);
+    logger?.info?.(`Todoist webhook received: ${event?.event_name ?? 'unknown'} (${event?.event_data?.id ?? 'no id'})`);
+    if (!settings.enabled || !event || typeof event !== 'object') {
+      return;
+    }
     try {
       await sync.handleTodoistEvent(event, settings);
     } catch (error) {
@@ -96,29 +146,27 @@ export function createWebhookServer({ sync, getSettings, logger, port = 8792 }) 
     }
   }
 
-  /**
-   * @param {import('node:http').IncomingMessage} req
-   * @returns {Promise<string>}
-   */
-  function readBody(req) {
-    return new Promise((resolve, reject) => {
-      const chunks = [];
-      req.on('data', (chunk) => {
-        chunks.push(chunk);
-      });
-      req.on('end', () => {
-        resolve(Buffer.concat(chunks).toString('utf8'));
-      });
-      req.on('error', reject);
-    });
-  }
-
   return {
+    handleTodoistWebhook,
+
     start() {
       if (server) {
         return server;
       }
-      server = http.createServer(handleRequest);
+      server = http.createServer((req, res) => {
+        handleRequest(req, res).catch((error) => {
+          logger?.error?.('Todoist webhook request failed', error);
+          send(res, 500, 'text/plain', 'Internal error');
+        });
+      });
+      // The same route is served on the dashboard port, so a taken port here is
+      // a warning rather than a reason to take the bot down.
+      server.on('error', (error) => {
+        logger?.warn?.(
+          `Todoist webhook server could not listen on port ${port} (${error?.code || error?.message || error}). The dashboard port still answers /webhooks/todoist.`,
+        );
+        server = null;
+      });
       server.listen(port, '0.0.0.0', () => {
         logger?.info?.(`Todoist webhook server listening on 0.0.0.0:${port}`);
       });
@@ -128,6 +176,7 @@ export function createWebhookServer({ sync, getSettings, logger, port = 8792 }) 
     stop() {
       if (server) {
         server.close();
+        server.closeAllConnections?.();
         server = null;
       }
     },

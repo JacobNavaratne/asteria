@@ -5,10 +5,11 @@
  *
  *  - public channel   name, stats and managers are public. Everything here is
  *                     already visible to the whole workspace anyway.
- *  - private channel  the name is public (it is part of the workspace's channel
- *                     list), but the stats and the people are not. They open up
- *                     for the bot owner, the channel's managers, and anyone
- *                     signed in who is actually a member of that channel.
+ *  - private channel  nothing is public, the name included: Slack never shows
+ *                     a private channel to somebody who is not in it, so
+ *                     neither does this. It opens up for the bot owner, the
+ *                     channel's managers, and anyone signed in who is actually
+ *                     a member of that channel.
  *
  * Huddle pages are separate: they are owner-or-participant only and are not
  * covered here.
@@ -26,9 +27,8 @@ export function isChannelPublic(isPrivate) {
 }
 
 /**
- * The label for a channel. Always the name, because the name of a private
- * channel is not the secret: its huddles and members are. Falls back to the id
- * when Slack never gave us a name.
+ * The label for a channel: its name, or the id when Slack never gave us one.
+ * Only ever called for a channel the viewer is allowed to see.
  */
 export function channelLabel({ name, channelId }) {
   return name || channelId;
