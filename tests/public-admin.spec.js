@@ -299,6 +299,56 @@ describe('admin huddle timeline pages', () => {
     }
   });
 
+  it('draws a per-person visual timeline with join/leave caps, diamonds and still in huddle', async () => {
+    const CALL = 'R0LIVETL1234';
+    const harness = await createSeededServer({
+      botChannelIds: ['C1'],
+      seedStore(store) {
+        const now = Math.floor(Date.now() / 1000);
+        store.updateSettings({ personal_channel_owner_id: 'UOWNER', timezone: 'UTC' });
+        store.upsertHuddleChannel({ channelId: 'C1', name: 'lounge', ownerIds: ['UOWNER'], isPrivate: false });
+        store.upsertHuddle({
+          callId: CALL,
+          channelId: 'C1',
+          createdBy: 'U1',
+          startedAt: now - 1800,
+          endedAt: null,
+          status: 'active',
+        });
+        store.openHuddleAttendance(CALL, 'U1', now - 1800);
+        store.openHuddleAttendance(CALL, 'U2', now - 1500);
+        store.closeHuddleAttendance(CALL, 'U2', now - 600);
+        store.recordTriggerLog({
+          userId: 'U1',
+          action: 'huddle_join_observed',
+          detail: CALL,
+          channelId: 'C1',
+        });
+      },
+    });
+    try {
+      const owner = harness.cookieFor('UOWNER');
+      const detail = await fetch(`${harness.base}/admin/huddles/${CALL}`, { headers: { cookie: owner } });
+      assert.equal(detail.status, 200);
+      const html = await detail.text();
+      assert(html.includes('class="tl-card"'), 'the visual timeline card is rendered');
+      assert.equal((html.match(/class="tl-row"/g) || []).length, 2, 'one line for each person');
+      assert(html.includes('class="tl-bar open"'), 'an open interval is drawn as still in huddle');
+      assert(html.includes('class="tl-cap join"'), 'join caps are drawn');
+      assert(html.includes('class="tl-cap leave"'), 'leave caps are drawn');
+      assert(html.includes('class="tl-diamond status"'), 'status events get diamonds');
+      assert(html.includes('class="tl-diamond still"'), 'still in huddle gets a diamond');
+      assert(html.includes('still in huddle'), 'the status wording is explicit');
+      assert(html.includes('Scroll sideways'), 'the horizontal scroll is signposted');
+      assert(html.includes('role="region"'), 'the scroller is keyboard reachable');
+      assert(html.includes('data-tip="joined'), 'markers have accessible tooltip text');
+      assert(!html.includes('\u2014'), 'no em dashes');
+      assert(!html.match(/>U[12]</), 'no raw Slack ids in the visual timeline');
+    } finally {
+      await harness.stop();
+    }
+  });
+
   it('lets a fake admin view the pages but exposes no write endpoint', async () => {
     const harness = await setup();
     try {

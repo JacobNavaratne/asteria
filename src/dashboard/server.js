@@ -2033,6 +2033,7 @@ export function createDashboardServer({
         const attendanceRows = store.listHuddleAttendance(requestedCallId);
         const triggerLog = store.listHuddleTriggerLog(requestedCallId);
         const members = store.listHuddleMembers(requestedCallId);
+        const membersByUser = new Map(members.map((member) => [member.user_id, member]));
         const awards = store.listHuddleAwards(requestedCallId);
         const summary = store.computeHuddleAttendance(requestedCallId, {
           startedAt: huddle.started_at,
@@ -2084,6 +2085,7 @@ export function createDashboardServer({
               seconds: Number(entry?.seconds) || 0,
               partial: Boolean(entry?.partial),
               points: Number(award?.points) || 0,
+              isIn: Boolean(Number(membersByUser.get(userId)?.is_in)),
               reasons: awardItems(award?.reasons || []).map(
                 (item) => `${item.label}${item.points ? ` +${item.points}` : ''}`,
               ),
@@ -2116,6 +2118,7 @@ export function createDashboardServer({
             channelName,
             timeline,
             people,
+            attendance: attendanceRows,
             target: store.getHuddleTarget?.(requestedCallId) || null,
             timezone,
           }),

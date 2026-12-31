@@ -92,6 +92,89 @@ const ADMIN_STYLES = `
   .detail-head h1{font-size:20px}
   .pager .btn{min-height:44px}
 }
+
+/* Visual timeline: one horizontal line per person, scroll sideways. */
+.tl-card{background:var(--panel);box-shadow:var(--shadow-card);border-radius:var(--radius-card);overflow:hidden;margin:0 0 12px}
+.tl-card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--border-default)}
+.tl-legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:11.5px;color:var(--text-muted)}
+.tl-legend span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.tl-legend i{display:inline-block;flex:none}
+.tl-legend .lg-bar{width:18px;height:7px;border-radius:999px;background:var(--green)}
+.tl-legend .lg-cap{width:6px;height:6px;border-radius:50%;background:var(--green)}
+.tl-legend .lg-cap.leave{border-radius:2px;background:var(--blue)}
+.tl-legend .lg-diamond{width:7px;height:7px;border-radius:1px;background:var(--accent);transform:rotate(45deg)}
+.tl-legend .lg-diamond.still{background:var(--green)}
+.tl-hint{font-size:11px;color:var(--text-faint);white-space:nowrap}
+.tl-scroll{overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;position:relative;
+  scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent;border-radius:0 0 var(--radius-card) var(--radius-card)}
+.tl-scroll::-webkit-scrollbar{height:10px}
+.tl-scroll::-webkit-scrollbar-track{background:transparent}
+.tl-scroll::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:999px;border:2px solid var(--panel)}
+.tl-scroll:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.tl-board{--tl-name-w:190px;width:max(100%, calc(var(--tl-name-w) + var(--tl-track-min)))}
+.tl-ruler-row,.tl-row{display:grid;grid-template-columns:var(--tl-name-w) minmax(var(--tl-track-min),1fr)}
+.tl-name{position:sticky;left:0;z-index:3;background:var(--panel);border-right:1px solid var(--border-default);
+  box-shadow:8px 0 12px -10px rgba(0,0,0,.4);
+  display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;min-width:0;padding:8px 10px}
+.tl-ruler-row .tl-name{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-faint);font-weight:650;padding:8px 10px;border-bottom:1px solid var(--border-default)}
+.tl-row{border-bottom:1px solid var(--border-default)}
+.tl-row:last-child{border-bottom:0}
+.tl-row:hover .tl-name,.tl-row:hover .tl-track{background:var(--bg-hover)}
+.tl-person{display:flex;align-items:center;gap:7px;min-width:0;max-width:100%}
+.tl-person .ev-av{width:24px;height:24px;font-size:10.5px}
+.tl-person-text{display:flex;flex-direction:column;min-width:0;line-height:1.2}
+.tl-person-text b{font-size:12px;font-weight:600;color:var(--text-default);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.tl-person-text em{font-style:normal;font-family:var(--font-mono);font-size:10px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.tl-still{display:inline-flex;align-items:center;gap:5px;font-size:10px;font-weight:600;color:var(--green);
+  background:var(--green-soft);border-radius:999px;padding:1px 6px;white-space:nowrap}
+.tl-still::before{content:'';width:6px;height:6px;border-radius:1px;background:currentColor;transform:rotate(45deg);flex:none}
+.tl-ruler{position:relative;height:30px;min-width:0;background:var(--panel);border-bottom:1px solid var(--border-default)}
+.tl-tick{position:absolute;top:0;height:100%;transform:translateX(-50%);display:flex;align-items:center;
+  font-family:var(--font-mono);font-size:10.5px;color:var(--text-faint);white-space:nowrap}
+.tl-tick.edge-left{transform:none}
+.tl-tick.edge-right{transform:translateX(-100%)}
+.tl-track{position:relative;min-height:44px;min-width:0;overflow:hidden;background-color:var(--panel);
+  background-image:linear-gradient(to right,var(--border-default) 0 1px,transparent 1px);
+  background-size:var(--tl-grid) 100%;background-repeat:repeat-x}
+.tl-track::before{content:'';position:absolute;left:0;right:0;top:50%;height:1px;background:var(--border-default);transform:translateY(-.5px)}
+.tl-bar{position:absolute;top:50%;height:8px;transform:translateY(-50%);border-radius:999px;background:var(--green);
+  min-width:5px;z-index:1;opacity:.88;box-shadow:0 0 0 1px color-mix(in oklab,var(--green) 55%,transparent)}
+.tl-bar.inferred{background:repeating-linear-gradient(45deg,var(--green) 0 3px,transparent 3px 6px);box-shadow:inset 0 0 0 1px var(--green);opacity:.85}
+.tl-bar.open{background:linear-gradient(90deg,var(--green),var(--accent));opacity:1}
+.tl-cap{position:absolute;top:50%;z-index:2;width:6px;height:6px;border-radius:50%;background:var(--green);
+  transform:translate(-50%,-50%);left:clamp(5px,var(--pos),calc(100% - 5px));box-shadow:0 0 0 2px var(--panel)}
+.tl-cap.leave{border-radius:2px;background:var(--blue)}
+.tl-diamond{position:absolute;top:50%;z-index:3;width:8px;height:8px;border-radius:1px;background:var(--accent);
+  transform:translate(-50%,-50%) rotate(45deg);left:clamp(6px,var(--pos),calc(100% - 6px));
+  box-shadow:0 0 0 2px var(--panel);cursor:help}
+.tl-diamond.warn{background:var(--amber)}
+.tl-diamond.err{background:var(--crimson)}
+.tl-diamond.still{background:var(--green)}
+.tl-tip{position:fixed;z-index:80;max-width:min(280px,calc(100vw - 24px));padding:6px 9px;border-radius:8px;
+  background:var(--bg-sheet);color:var(--text-default);border:1px solid var(--border-strong);box-shadow:var(--shadow-card);
+  font-size:11.5px;line-height:1.35;pointer-events:none;transform:translate(-50%,-100%);white-space:normal}
+.tl-tip[hidden]{display:none}
+@media (max-width:700px){
+  .tl-card{border-radius:14px}
+  .tl-board{--tl-name-w:132px}
+  .tl-card-head{padding:9px 10px;gap:8px}
+  .tl-legend{gap:9px;font-size:10.5px}
+  .tl-hint{font-size:10px}
+  .tl-name{padding:8px 7px;gap:3px}
+  .tl-ruler-row .tl-name{padding:8px 7px}
+  .tl-person{gap:6px}
+  .tl-person .ev-av{width:22px;height:22px;font-size:10px}
+  .tl-person-text b{font-size:11.5px}
+  .tl-person-text em{display:none}
+  .tl-still{font-size:9.5px;padding:1px 5px;gap:4px}
+  .tl-still::before{width:5px;height:5px}
+  .tl-ruler{height:28px}
+  .tl-tick{font-size:9.5px}
+  .tl-track{min-height:46px}
+  .tl-bar{height:7px}
+  .tl-cap{width:5px;height:5px}
+  .tl-diamond{width:8px;height:8px}
+}
 `;
 
 function shell({ active = 'huddles', title, body }) {
@@ -412,11 +495,183 @@ document.querySelectorAll('tr[data-href]').forEach(function (row) {
   return shell({ active: 'huddles', title: 'Huddles', body });
 }
 
+function clampPercent(value) {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(100, value));
+}
+
+function pctFor(visual, ts) {
+  return clampPercent(((Number(ts) - visual.start) / visual.duration) * 100);
+}
+
+function formatAxisClock(epochSeconds, timezone, withSeconds = false) {
+  return DateTime.fromSeconds(Number(epochSeconds), { zone: timezone || 'UTC' }).toFormat(
+    withSeconds ? 'HH:mm:ss' : 'HH:mm',
+  );
+}
+
+/**
+ * Lay out the huddle as one horizontal line per person: bars for presence
+ * intervals, join/leave caps, and diamonds for logged status updates such as
+ * "still in huddle" or "checked online".
+ */
+export function buildHuddleVisualTimeline({ huddle, attendance = [], timeline = [], people = [], timezone = 'UTC' }) {
+  const isLive = huddle?.status === 'active' && !huddle?.ended_at;
+  const now = Math.floor(Date.now() / 1000);
+  const eventTimes = (timeline || []).map((event) => Number(event.ts)).filter((ts) => ts > 0);
+  const start = Number(huddle?.started_at) || Math.min(now, ...eventTimes);
+  const lastEvent = eventTimes.length ? Math.max(...eventTimes) : start + 60;
+  let end;
+  if (huddle?.ended_at && Number(huddle.ended_at) > start) {
+    end = Number(huddle.ended_at);
+  } else if (isLive) {
+    end = Math.max(now, start + 1);
+  } else {
+    end = Math.max(lastEvent, start + 60);
+  }
+  if (end <= start) end = start + 1;
+  const duration = end - start;
+  const trackMin = Math.max(680, Math.min(4200, Math.round((duration / 60) * 6)));
+  const niceSteps = [10, 15, 30, 60, 120, 300, 600, 900, 1200, 1800, 3600, 7200, 14400, 21600, 43200, 86400];
+  let step = niceSteps[niceSteps.length - 1];
+  for (const candidate of niceSteps) {
+    if ((candidate / duration) * trackMin >= 108) {
+      step = candidate;
+      break;
+    }
+  }
+  const gridPct = Math.max(0.5, (step / duration) * 100);
+  const withSeconds = duration < 600;
+  const showDate = duration > 86400;
+  const ticks = [];
+  for (let t = start; t <= end + 0.001 && ticks.length < 200; t += step) {
+    const pct = clampPercent(((t - start) / duration) * 100);
+    const label = showDate
+      ? DateTime.fromSeconds(t, { zone: timezone || 'UTC' }).toFormat('d LLL HH:mm')
+      : formatAxisClock(t, timezone, withSeconds);
+    ticks.push({ pct, label, align: pct <= 0.5 ? 'left' : pct >= 99.5 ? 'right' : '' });
+  }
+  const pctFor = (ts) => clampPercent(((Number(ts) - start) / duration) * 100);
+
+  const intervalsByUser = new Map();
+  for (const row of attendance || []) {
+    if (!row?.user_id) continue;
+    const joinedAt = Number(row.joined_at) || 0;
+    if (!joinedAt) continue;
+    const open = row.left_at == null || Number(row.left_at) <= 0;
+    const from = Math.max(start, Math.min(end, joinedAt));
+    const rawTo = open ? end : Math.max(start, Math.min(end, Number(row.left_at)));
+    const to = Math.max(from, rawTo);
+    const entries = intervalsByUser.get(row.user_id) || [];
+    entries.push({
+      from,
+      to,
+      joinedAt,
+      leftAt: open ? null : Number(row.left_at),
+      open,
+      inferred: Number(row.inferred) === 1,
+    });
+    intervalsByUser.set(row.user_id, entries);
+  }
+
+  const personMap = new Map((people || []).map((person) => [person.userId, person]));
+  const allIds = new Set([
+    ...(people || []).map((person) => person.userId),
+    ...intervalsByUser.keys(),
+    ...(timeline || []).map((event) => event.who).filter(Boolean),
+  ]);
+  allIds.delete('');
+
+  const statusByUser = new Map();
+  for (const event of timeline || []) {
+    const action = String(event.action || '');
+    if (!event.who || action === 'attendance_join' || action === 'attendance_leave') continue;
+    if (action === 'huddle_started' || action === 'huddle_ended') continue;
+    const ts = Number(event.ts) || 0;
+    if (!ts) continue;
+    let label = event.label || action || 'status';
+    if (event.detail && String(event.detail).toLowerCase() !== String(label).toLowerCase()) {
+      label = `${label} · ${event.detail}`;
+    }
+    if (event.points !== null && event.points !== undefined) {
+      label += ` (${event.points > 0 ? '+' : ''}${event.points} pts)`;
+    }
+    const kind = event.kind === 'err' ? 'err' : event.kind === 'warn' ? 'warn' : 'status';
+    const markers = statusByUser.get(event.who) || [];
+    markers.push({
+      ts,
+      pct: pctFor(ts),
+      label,
+      kind,
+      action,
+      tip: `${label} · ${formatAxisClock(ts, timezone, true)}`,
+    });
+    statusByUser.set(event.who, markers);
+  }
+
+  const rows = [...allIds]
+    .map((userId) => {
+      const person = personMap.get(userId) || {
+        userId,
+        name: 'Asteria member',
+        username: '',
+        avatarUrl: '',
+        points: 0,
+        isIn: false,
+      };
+      const intervals = (intervalsByUser.get(userId) || []).slice().sort((a, b) => a.from - b.from || a.to - b.to);
+      const markers = (statusByUser.get(userId) || []).slice();
+      for (const interval of intervals) {
+        if (!interval.inferred || interval.open) continue;
+        const near = markers.some((marker) => Math.abs(marker.ts - interval.to) <= 3);
+        if (!near) {
+          const label = 'checked online';
+          markers.push({
+            ts: interval.to,
+            pct: pctFor(interval.to),
+            label,
+            kind: 'status',
+            action: 'attendance_inferred_end',
+            tip: `${label} · ${formatAxisClock(interval.to, timezone, true)}`,
+          });
+        }
+      }
+      const stillIn = intervals.some((interval) => interval.open) || (isLive && Boolean(person.isIn));
+      if (stillIn) {
+        const label = 'still in huddle';
+        markers.push({
+          ts: end,
+          pct: 100,
+          label,
+          kind: 'still',
+          action: 'still_in_huddle',
+          tip: `${label} · ${formatAxisClock(end, timezone, true)}`,
+        });
+      }
+      const seen = new Set();
+      const uniqueMarkers = markers
+        .sort((a, b) => a.ts - b.ts)
+        .filter((marker) => {
+          const key = `${Math.round(marker.ts)}|${marker.label}`;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+      const times = [...intervals.map((interval) => interval.joinedAt), ...uniqueMarkers.map((marker) => marker.ts)];
+      const firstTs = times.length ? Math.min(...times) : Number.MAX_SAFE_INTEGER;
+      return { person, intervals, markers: uniqueMarkers, stillIn, firstTs };
+    })
+    .sort((a, b) => a.firstTs - b.firstTs || String(a.person.name).localeCompare(String(b.person.name)));
+
+  return { isLive, start, end, duration, trackMin, gridPct, ticks, rows };
+}
+
 export function renderAdminHuddleDetail({
   huddle,
   channelName = '',
   timeline = [],
   people = [],
+  attendance = [],
   target = null,
   timezone = 'UTC',
 }) {
@@ -498,6 +753,74 @@ export function renderAdminHuddleDetail({
       `<p class="note"><b>Target:</b> ${escapeHtml(target.label)}${target.blurb ? ` · ${escapeHtml(target.blurb)}` : ''} · winners: ${escapeHtml(winners)}</p>`,
     );
   }
+  const visual = buildHuddleVisualTimeline({ huddle, attendance, timeline, people, timezone });
+  const rulerTicks = visual.ticks
+    .map(
+      (tick) =>
+        `<span class="tl-tick${tick.align ? ` edge-${tick.align}` : ''}" style="left:${tick.pct.toFixed(2)}%">${escapeHtml(tick.label)}</span>`,
+    )
+    .join('');
+  const visualRows = visual.rows.length
+    ? visual.rows
+        .map((row) => {
+          const person = row.person;
+          const avatar = person.avatarUrl
+            ? `<img class="ev-av" src="${escapeHtml(person.avatarUrl)}" alt="" onerror="this.style.display='none'">`
+            : `<span class="ev-av ev-initial">${escapeHtml((person.name || '?').slice(0, 1).toUpperCase())}</span>`;
+          const intervalsHtml = row.intervals
+            .map((interval) => {
+              const leftPct = clampPercent(((interval.from - visual.start) / visual.duration) * 100);
+              const widthPct = Math.max(0.35, clampPercent(((interval.to - interval.from) / visual.duration) * 100));
+              const barClass = `tl-bar${interval.inferred ? ' inferred' : ''}${interval.open ? ' open' : ''}`;
+              const joinedLabel = `joined ${formatAxisClock(interval.joinedAt, timezone, true)}`;
+              const leftLabel = interval.open
+                ? 'still in huddle'
+                : `left ${formatAxisClock(interval.leftAt, timezone, true)}`;
+              const barTip = interval.open ? `${joinedLabel} · still in huddle` : `${joinedLabel} · ${leftLabel}`;
+              const joinMark = `<span class="tl-cap join" style="--pos:${pctFor(visual, interval.from).toFixed(2)}%" data-tip="${escapeHtml(joinedLabel)}" aria-label="${escapeHtml(joinedLabel)}"></span>`;
+              const leaveMark = interval.open
+                ? ''
+                : `<span class="tl-cap leave" style="--pos:${pctFor(visual, interval.leftAt).toFixed(2)}%" data-tip="${escapeHtml(leftLabel)}" aria-label="${escapeHtml(leftLabel)}"></span>`;
+              return `<span class="${barClass}" style="left:${leftPct.toFixed(2)}%;width:${Math.min(100 - leftPct, widthPct).toFixed(2)}%" data-tip="${escapeHtml(barTip)}"></span>${joinMark}${leaveMark}`;
+            })
+            .join('');
+          const markersHtml = row.markers
+            .map(
+              (marker) =>
+                `<span class="tl-diamond ${escapeHtml(marker.kind)}" style="--pos:${marker.pct.toFixed(2)}%" data-tip="${escapeHtml(marker.tip)}" aria-label="${escapeHtml(marker.tip)}"></span>`,
+            )
+            .join('');
+          return `<div class="tl-row">
+  <div class="tl-name tl-sticky">
+    <span class="tl-person">${avatar}<span class="tl-person-text"><b>${escapeHtml(person.name || 'Asteria member')}</b>${person.username ? `<em>${escapeHtml(person.username)}</em>` : ''}</span></span>
+    ${row.stillIn ? '<span class="tl-still">still in huddle</span>' : ''}
+  </div>
+  <div class="tl-track">${intervalsHtml}${markersHtml}</div>
+</div>`;
+        })
+        .join('')
+    : '';
+  const visualCard = visual.rows.length
+    ? `<div class="tl-card">
+  <div class="tl-card-head">
+    <div class="tl-legend" aria-label="Timeline legend">
+      <span><i class="lg-bar"></i>in huddle</span>
+      <span><i class="lg-cap"></i>joined</span>
+      <span><i class="lg-cap leave"></i>left</span>
+      <span><i class="lg-diamond"></i>status</span>
+      <span><i class="lg-diamond still"></i>still in huddle</span>
+    </div>
+    <span class="tl-hint">Scroll sideways</span>
+  </div>
+  <div class="tl-scroll" tabindex="0" role="region" aria-label="Huddle timeline, scroll sideways for the whole duration">
+    <div class="tl-board" style="--tl-track-min:${visual.trackMin}px;--tl-grid:${visual.gridPct.toFixed(3)}%">
+      <div class="tl-ruler-row" aria-hidden="true"><div class="tl-name tl-sticky">Person</div><div class="tl-ruler">${rulerTicks}</div></div>
+      ${visualRows}
+    </div>
+  </div>
+  <div class="tl-tip" id="tl-tip" hidden></div>
+</div>`
+    : '<div class="empty-box">No presence or status events recorded for this huddle.</div>';
   const errorCount = timeline.filter((event) => event.kind === 'err').length;
   const body = `<div class="crumbs"><a class="breadcrumb" href="/admin/huddles">&larr; All huddles</a></div>
 <div class="detail-head">
@@ -515,7 +838,9 @@ ${notes.join('')}
   <div class="cell"><div class="k">Points awarded</div><div class="v">${people.reduce((sum, person) => sum + (Number(person.points) || 0), 0)}</div></div>
   <div class="cell"><div class="k">Logged events</div><div class="v">${timeline.length}${errorCount ? ` <span class="tag bad">${errorCount} error${errorCount === 1 ? '' : 's'}</span>` : ''}</div></div>
 </div>
-<h2 class="section-title">Timeline <span class="count">${timeline.length} events</span></h2>
+<h2 class="section-title">Timeline <span class="count">${visual.rows.length} ${visual.rows.length === 1 ? 'person' : 'people'} · ${escapeHtml(formatHuddleLength(visual.duration))}</span></h2>
+${visualCard}
+<h2 class="section-title">Event log <span class="count">${timeline.length} events</span></h2>
 <ul class="timeline">${events}</ul>
 <h2 class="section-title">People <span class="count">${people.length}</span></h2>
 <div class="panel flush"><div class="table-wrap"><table class="people-table">
@@ -553,6 +878,31 @@ ${notes.join('')}
       .then(function(res){ return res.json().catch(function(){return {};}).then(function(data){ if(!res.ok) throw new Error(data.sike ? 'SIKE' : (data.error || 'failed')); }); })
       .then(function(){ window.location.reload(); })
       .catch(function(error){ button.disabled=false; if(status) status.textContent=(error && error.message) || 'failed'; });
+  });
+})();
+(function(){
+  var tip=document.getElementById('tl-tip');
+  if(!tip) return;
+  function show(el){
+    var text=el.getAttribute('data-tip');
+    if(!text){ return; }
+    tip.textContent=text;
+    tip.hidden=false;
+    var rect=el.getBoundingClientRect();
+    var width=tip.offsetWidth || 180;
+    var half=Math.min(width/2, window.innerWidth/2 - 12);
+    tip.style.left=Math.max(half, Math.min(window.innerWidth - half, rect.left + rect.width/2)) + 'px';
+    tip.style.top=Math.max(64, rect.top - 8) + 'px';
+  }
+  function hide(){ tip.hidden=true; }
+  document.querySelectorAll('.tl-card [data-tip]').forEach(function(el){
+    el.addEventListener('pointerenter', function(){ show(el); });
+    el.addEventListener('pointerleave', hide);
+    el.addEventListener('click', function(event){ event.preventDefault(); event.stopPropagation(); show(el); });
+  });
+  document.addEventListener('click', hide);
+  document.querySelectorAll('.tl-scroll').forEach(function(scroller){
+    scroller.addEventListener('scroll', hide, { passive: true });
   });
 })();
 </script>`;
