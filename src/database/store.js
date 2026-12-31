@@ -297,6 +297,52 @@ function parsePassthroughAnswers(value) {
   }
 }
 
+function safeCount(value) {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) && numeric > 0 ? Math.floor(numeric) : 0;
+}
+
+function mapHuddleFmSession(row) {
+  return {
+    sessionId: row.session_id || '',
+    huddleId: row.huddle_id || '',
+    channelId: row.channel_id || '',
+    messageTs: row.message_ts || '',
+    endedAt: safeCount(row.ended_at),
+    reason: row.reason || '',
+    hostUserId: row.host_user_id || '',
+    hostLabel: row.host_label || '',
+    listeningSeconds: safeCount(row.listening_seconds),
+    watchingSeconds: safeCount(row.watching_seconds),
+    songsPlayed: safeCount(row.songs_played),
+    requestedSongs: safeCount(row.requested_songs),
+    autoplaySongs: safeCount(row.autoplay_songs),
+    autoplayPercent: safeCount(row.autoplay_percent),
+    uniqueArtists: safeCount(row.unique_artists),
+    topRequesterId: row.top_requester_id || '',
+    topRequesterCount: safeCount(row.top_requester_count),
+    topArtist: row.top_artist || '',
+    topArtistCount: safeCount(row.top_artist_count),
+    longestSongTitle: row.longest_song_title || '',
+    longestSongArtist: row.longest_song_artist || '',
+    longestSongSeconds: safeCount(row.longest_song_seconds),
+    averageSongSeconds: safeCount(row.average_song_seconds),
+  };
+}
+
+function mapHuddleFmSong(row) {
+  return {
+    sessionId: row.session_id || '',
+    huddleId: row.huddle_id || '',
+    channelId: row.channel_id || '',
+    position: safeCount(row.position),
+    title: row.title || '',
+    artist: row.artist || '',
+    requesterId: row.requester_id || '',
+    autoplay: Number(row.autoplay) === 1 ? 1 : 0,
+  };
+}
+
 function normalizeParams(params) {
   return Object.fromEntries(
     Object.entries(params).map(([key, value]) => {
@@ -722,10 +768,63 @@ export async function createStore(databasePath, options = {}) {
       resolved_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
+    -- HuddleFM can join and leave a huddle several times. Every recap message it
+    -- posts is one session; the songs are stored separately so requester and
+    -- artist leaderboards can be queried without reparsing Slack messages.
+    CREATE TABLE IF NOT EXISTS huddlefm_sessions (
+      session_id TEXT PRIMARY KEY,
+      huddle_id TEXT NOT NULL,
+      channel_id TEXT NOT NULL DEFAULT '',
+      message_ts TEXT NOT NULL DEFAULT '',
+      ended_at INTEGER NOT NULL DEFAULT 0,
+      reason TEXT NOT NULL DEFAULT '',
+      host_user_id TEXT NOT NULL DEFAULT '',
+      host_label TEXT NOT NULL DEFAULT '',
+      listening_seconds INTEGER NOT NULL DEFAULT 0,
+      watching_seconds INTEGER NOT NULL DEFAULT 0,
+      songs_played INTEGER NOT NULL DEFAULT 0,
+      requested_songs INTEGER NOT NULL DEFAULT 0,
+      autoplay_songs INTEGER NOT NULL DEFAULT 0,
+      autoplay_percent INTEGER NOT NULL DEFAULT 0,
+      unique_artists INTEGER NOT NULL DEFAULT 0,
+      top_requester_id TEXT NOT NULL DEFAULT '',
+      top_requester_count INTEGER NOT NULL DEFAULT 0,
+      top_artist TEXT NOT NULL DEFAULT '',
+      top_artist_count INTEGER NOT NULL DEFAULT 0,
+      longest_song_title TEXT NOT NULL DEFAULT '',
+      longest_song_artist TEXT NOT NULL DEFAULT '',
+      longest_song_seconds INTEGER NOT NULL DEFAULT 0,
+      average_song_seconds INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS huddlefm_songs (
+      session_id TEXT NOT NULL,
+      huddle_id TEXT NOT NULL,
+      channel_id TEXT NOT NULL DEFAULT '',
+      position INTEGER NOT NULL,
+      title TEXT NOT NULL DEFAULT '',
+      artist TEXT NOT NULL DEFAULT '',
+      requester_id TEXT NOT NULL DEFAULT '',
+      autoplay INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (session_id, position)
+    );
+
+    CREATE TABLE IF NOT EXISTS huddlefm_synced (
+      huddle_id TEXT PRIMARY KEY,
+      synced_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      sessions_found INTEGER NOT NULL DEFAULT 0
+    );
+
     CREATE INDEX IF NOT EXISTS idx_huddles_channel_started ON huddles(channel_id, started_at);
     CREATE INDEX IF NOT EXISTS idx_huddles_started ON huddles(started_at);
     CREATE INDEX IF NOT EXISTS idx_huddle_awards_user ON huddle_awards(user_id);
     CREATE INDEX IF NOT EXISTS idx_huddle_awards_channel ON huddle_awards(channel_id);
+    CREATE INDEX IF NOT EXISTS idx_huddlefm_sessions_huddle ON huddlefm_sessions(huddle_id);
+    CREATE INDEX IF NOT EXISTS idx_huddlefm_sessions_channel ON huddlefm_sessions(channel_id);
+    CREATE INDEX IF NOT EXISTS idx_huddlefm_songs_huddle ON huddlefm_songs(huddle_id);
+    CREATE INDEX IF NOT EXISTS idx_huddlefm_songs_requester ON huddlefm_songs(requester_id);
+    CREATE INDEX IF NOT EXISTS idx_huddlefm_songs_artist ON huddlefm_songs(artist);
 
     CREATE TABLE IF NOT EXISTS trigger_log (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -2119,6 +2218,579 @@ export async function createStore(databasePath, options = {}) {
       return bindAndFetchOne(database, 'SELECT * FROM huddles WHERE call_id = $call_id', {
         $call_id: callId,
       });
+    },
+
+    saveHuddleFmSession({
+      huddleId = '',
+      channelId = '',
+      sessionId = '',
+      messageTs = '',
+      endedAt = 0,
+      reason = '',
+      hostUserId = '',
+      hostLabel = '',
+      listeningSeconds = 0,
+      watchingSeconds = 0,
+      songsPlayed = 0,
+      requestedSongs = 0,
+      autoplaySongs = 0,
+      autoplayPercent = 0,
+      uniqueArtists = 0,
+      topRequesterId = '',
+      topRequesterCount = 0,
+      topArtist = '',
+      topArtistCount = 0,
+      longestSongTitle = '',
+      longestSongArtist = '',
+      longestSongSeconds = 0,
+      averageSongSeconds = 0,
+      songs = [],
+    } = {}) {
+      const huddle = String(huddleId || '').trim();
+      if (!huddle) {
+        return null;
+      }
+      const id = String(sessionId || `${huddle}:${messageTs || endedAt || Date.now()}`).trim();
+      bindAndRun(
+        database,
+        `
+        INSERT INTO huddlefm_sessions (
+          session_id, huddle_id, channel_id, message_ts, ended_at, reason,
+          host_user_id, host_label, listening_seconds, watching_seconds, songs_played,
+          requested_songs, autoplay_songs, autoplay_percent, unique_artists,
+          top_requester_id, top_requester_count, top_artist, top_artist_count,
+          longest_song_title, longest_song_artist, longest_song_seconds, average_song_seconds
+        ) VALUES (
+          $session_id, $huddle_id, $channel_id, $message_ts, $ended_at, $reason,
+          $host_user_id, $host_label, $listening_seconds, $watching_seconds, $songs_played,
+          $requested_songs, $autoplay_songs, $autoplay_percent, $unique_artists,
+          $top_requester_id, $top_requester_count, $top_artist, $top_artist_count,
+          $longest_song_title, $longest_song_artist, $longest_song_seconds, $average_song_seconds
+        )
+        ON CONFLICT(session_id) DO UPDATE SET
+          huddle_id = excluded.huddle_id,
+          channel_id = excluded.channel_id,
+          message_ts = excluded.message_ts,
+          ended_at = excluded.ended_at,
+          reason = excluded.reason,
+          host_user_id = excluded.host_user_id,
+          host_label = excluded.host_label,
+          listening_seconds = excluded.listening_seconds,
+          watching_seconds = excluded.watching_seconds,
+          songs_played = excluded.songs_played,
+          requested_songs = excluded.requested_songs,
+          autoplay_songs = excluded.autoplay_songs,
+          autoplay_percent = excluded.autoplay_percent,
+          unique_artists = excluded.unique_artists,
+          top_requester_id = excluded.top_requester_id,
+          top_requester_count = excluded.top_requester_count,
+          top_artist = excluded.top_artist,
+          top_artist_count = excluded.top_artist_count,
+          longest_song_title = excluded.longest_song_title,
+          longest_song_artist = excluded.longest_song_artist,
+          longest_song_seconds = excluded.longest_song_seconds,
+          average_song_seconds = excluded.average_song_seconds
+      `,
+        {
+          $session_id: id,
+          $huddle_id: huddle,
+          $channel_id: String(channelId || ''),
+          $message_ts: String(messageTs || ''),
+          $ended_at: safeCount(endedAt),
+          $reason: String(reason || '').slice(0, 120),
+          $host_user_id: String(hostUserId || ''),
+          $host_label: String(hostLabel || '').slice(0, 120),
+          $listening_seconds: safeCount(listeningSeconds),
+          $watching_seconds: safeCount(watchingSeconds),
+          $songs_played: safeCount(songsPlayed),
+          $requested_songs: safeCount(requestedSongs),
+          $autoplay_songs: safeCount(autoplaySongs),
+          $autoplay_percent: Math.min(100, safeCount(autoplayPercent)),
+          $unique_artists: safeCount(uniqueArtists),
+          $top_requester_id: String(topRequesterId || ''),
+          $top_requester_count: safeCount(topRequesterCount),
+          $top_artist: String(topArtist || '').slice(0, 200),
+          $top_artist_count: safeCount(topArtistCount),
+          $longest_song_title: String(longestSongTitle || '').slice(0, 300),
+          $longest_song_artist: String(longestSongArtist || '').slice(0, 200),
+          $longest_song_seconds: safeCount(longestSongSeconds),
+          $average_song_seconds: safeCount(averageSongSeconds),
+        },
+      );
+      bindAndRun(database, 'DELETE FROM huddlefm_songs WHERE session_id = $session_id', { $session_id: id });
+      const list = Array.isArray(songs) ? songs : [];
+      for (const [index, song] of list.entries()) {
+        const position = Number.isFinite(Number(song?.position))
+          ? Math.max(0, Math.floor(Number(song.position)))
+          : index + 1;
+        bindAndRun(
+          database,
+          `
+          INSERT OR REPLACE INTO huddlefm_songs
+            (session_id, huddle_id, channel_id, position, title, artist, requester_id, autoplay)
+          VALUES ($session_id, $huddle_id, $channel_id, $position, $title, $artist, $requester_id, $autoplay)
+        `,
+          {
+            $session_id: id,
+            $huddle_id: huddle,
+            $channel_id: String(channelId || ''),
+            $position: position,
+            $title: String(song?.title || '').slice(0, 300),
+            $artist: String(song?.artist || '').slice(0, 200),
+            $requester_id: String(song?.requesterId || ''),
+            $autoplay: Number(song?.autoplay) === 1 || !song?.requesterId ? 1 : 0,
+          },
+        );
+      }
+      persist();
+      return { sessionId: id };
+    },
+
+    getHuddleFmForHuddle(huddleId) {
+      const id = String(huddleId || '');
+      const emptyTotals = {
+        sessionCount: 0,
+        listeningSeconds: 0,
+        watchingSeconds: 0,
+        songsPlayed: 0,
+        requestedSongs: 0,
+        autoplaySongs: 0,
+        autoplayPercent: 0,
+        uniqueArtists: 0,
+        averageSongSeconds: 0,
+        longestSong: null,
+        topArtist: null,
+        topRequester: null,
+      };
+      if (!id) {
+        return { sessions: [], totals: emptyTotals, requesters: [], topArtists: [], topSongs: [], hosts: [] };
+      }
+      const sessions = bindAndFetchAll(
+        database,
+        'SELECT * FROM huddlefm_sessions WHERE huddle_id = $huddle_id ORDER BY ended_at ASC, message_ts ASC',
+        { $huddle_id: id },
+      ).map(mapHuddleFmSession);
+      if (sessions.length === 0) {
+        return { sessions: [], totals: emptyTotals, requesters: [], topArtists: [], topSongs: [], hosts: [] };
+      }
+      const songs = bindAndFetchAll(
+        database,
+        'SELECT * FROM huddlefm_songs WHERE huddle_id = $huddle_id ORDER BY session_id, position',
+        { $huddle_id: id },
+      ).map(mapHuddleFmSong);
+      const sum = (key) => sessions.reduce((total, session) => total + (Number(session[key]) || 0), 0);
+      const songsPlayed = sum('songsPlayed');
+      const requestedSongs = sum('requestedSongs');
+      const autoplaySongs = sum('autoplaySongs');
+
+      const requesterMap = new Map();
+      const artistMap = new Map();
+      const songMap = new Map();
+      for (const song of songs) {
+        if (song.requesterId) {
+          const entry = requesterMap.get(song.requesterId) || {
+            userId: song.requesterId,
+            songs: 0,
+            artists: new Set(),
+          };
+          entry.songs += 1;
+          if (song.artist) {
+            entry.artists.add(song.artist.toLowerCase());
+          }
+          requesterMap.set(song.requesterId, entry);
+        }
+        if (song.artist) {
+          const key = song.artist.toLowerCase();
+          const entry = artistMap.get(key) || { artist: song.artist, songs: 0, requested: 0, autoplay: 0 };
+          entry.songs += 1;
+          if (song.autoplay) {
+            entry.autoplay += 1;
+          } else {
+            entry.requested += 1;
+          }
+          artistMap.set(key, entry);
+        }
+        if (song.title || song.artist) {
+          const key = `${song.title.toLowerCase()}\u0000${song.artist.toLowerCase()}`;
+          const entry = songMap.get(key) || {
+            title: song.title,
+            artist: song.artist,
+            plays: 0,
+            requested: 0,
+            autoplay: 0,
+          };
+          entry.plays += 1;
+          if (song.autoplay) {
+            entry.autoplay += 1;
+          } else {
+            entry.requested += 1;
+          }
+          songMap.set(key, entry);
+        }
+      }
+      let requesters = [...requesterMap.values()]
+        .map((entry) => ({
+          userId: entry.userId,
+          songs: entry.songs,
+          artists: entry.artists.size,
+        }))
+        .sort((a, b) => b.songs - a.songs || a.userId.localeCompare(b.userId));
+      let topArtists = [...artistMap.values()].sort((a, b) => b.songs - a.songs || a.artist.localeCompare(b.artist));
+      if (topArtists.length === 0) {
+        const fallbackArtists = new Map();
+        for (const session of sessions) {
+          if (!session.topArtist) {
+            continue;
+          }
+          const key = session.topArtist.toLowerCase();
+          const entry = fallbackArtists.get(key) || {
+            artist: session.topArtist,
+            songs: 0,
+            requested: 0,
+            autoplay: 0,
+          };
+          entry.songs += session.topArtistCount || 1;
+          fallbackArtists.set(key, entry);
+        }
+        topArtists = [...fallbackArtists.values()].sort(
+          (a, b) => b.songs - a.songs || a.artist.localeCompare(b.artist),
+        );
+      }
+      if (requesters.length === 0) {
+        const fallbackRequesters = new Map();
+        for (const session of sessions) {
+          if (!session.topRequesterId) {
+            continue;
+          }
+          const entry = fallbackRequesters.get(session.topRequesterId) || {
+            userId: session.topRequesterId,
+            songs: 0,
+            artists: 0,
+          };
+          entry.songs += session.topRequesterCount || 1;
+          fallbackRequesters.set(session.topRequesterId, entry);
+        }
+        requesters = [...fallbackRequesters.values()].sort(
+          (a, b) => b.songs - a.songs || a.userId.localeCompare(b.userId),
+        );
+      }
+      const topSongs = [...songMap.values()]
+        .sort((a, b) => b.plays - a.plays || a.title.localeCompare(b.title) || a.artist.localeCompare(b.artist))
+        .slice(0, 10);
+      const distinctArtists = new Set(songs.map((song) => song.artist.toLowerCase()).filter(Boolean)).size;
+      const longestSong =
+        [...sessions]
+          .filter((session) => session.longestSongSeconds > 0)
+          .sort((a, b) => b.longestSongSeconds - a.longestSongSeconds)[0] || null;
+      const weightedAverage = sessions.reduce(
+        (total, session) => total + (session.averageSongSeconds || 0) * (session.songsPlayed || 0),
+        0,
+      );
+      const hostsMap = new Map();
+      for (const session of sessions) {
+        const key = session.hostUserId || session.hostLabel || '';
+        if (!key) {
+          continue;
+        }
+        const entry = hostsMap.get(key) || {
+          hostUserId: session.hostUserId,
+          hostLabel: session.hostLabel,
+          sessions: 0,
+          listeningSeconds: 0,
+        };
+        entry.sessions += 1;
+        entry.listeningSeconds += session.listeningSeconds || 0;
+        hostsMap.set(key, entry);
+      }
+      const hosts = [...hostsMap.values()].sort(
+        (a, b) => b.sessions - a.sessions || b.listeningSeconds - a.listeningSeconds,
+      );
+      return {
+        sessions,
+        totals: {
+          sessionCount: sessions.length,
+          listeningSeconds: sum('listeningSeconds'),
+          watchingSeconds: sum('watchingSeconds'),
+          songsPlayed,
+          requestedSongs,
+          autoplaySongs,
+          autoplayPercent: songsPlayed ? Math.round((autoplaySongs / songsPlayed) * 100) : sum('autoplayPercent'),
+          uniqueArtists: distinctArtists || Math.max(0, ...sessions.map((session) => session.uniqueArtists || 0)),
+          averageSongSeconds: songsPlayed ? Math.round(weightedAverage / songsPlayed) : 0,
+          longestSong: longestSong
+            ? {
+                title: longestSong.longestSongTitle,
+                artist: longestSong.longestSongArtist,
+                seconds: longestSong.longestSongSeconds,
+              }
+            : null,
+          topArtist: topArtists[0] || null,
+          topRequester: requesters[0] || null,
+        },
+        requesters,
+        topArtists: topArtists.slice(0, 10),
+        topSongs,
+        hosts,
+      };
+    },
+
+    listHuddleFmLeaderboards({ channelIds = null, limit = 10 } = {}) {
+      const scoped = Array.isArray(channelIds) ? channelIds.filter(Boolean).map(String) : null;
+      const empty = {
+        totals: {
+          sessions: 0,
+          huddles: 0,
+          listeningSeconds: 0,
+          watchingSeconds: 0,
+          songsPlayed: 0,
+          requestedSongs: 0,
+          autoplaySongs: 0,
+          autoplayPercent: 0,
+          uniqueArtists: 0,
+        },
+        requesters: [],
+        artists: [],
+        songs: [],
+        hosts: [],
+        topHuddles: [],
+      };
+      if (scoped && scoped.length === 0) {
+        return empty;
+      }
+      const max = Math.max(1, Math.min(50, Math.floor(Number(limit)) || 10));
+      const placeholders = scoped ? scoped.map((_, index) => `$c${index}`).join(',') : '';
+      const channelParams = scoped ? Object.fromEntries(scoped.map((id, index) => [`$c${index}`, id])) : {};
+      const channelFilter = scoped ? `AND h.channel_id IN (${placeholders})` : '';
+
+      const totalsRow =
+        bindAndFetchOne(
+          database,
+          `
+          SELECT COUNT(*) AS sessions,
+            COUNT(DISTINCT f.huddle_id) AS huddles,
+            COALESCE(SUM(f.listening_seconds), 0) AS listening,
+            COALESCE(SUM(f.watching_seconds), 0) AS watching,
+            COALESCE(SUM(f.songs_played), 0) AS songs,
+            COALESCE(SUM(f.requested_songs), 0) AS requested,
+            COALESCE(SUM(f.autoplay_songs), 0) AS autoplay
+          FROM huddlefm_sessions f
+          JOIN huddles h ON h.call_id = f.huddle_id
+          WHERE h.status <> 'opted_out' ${channelFilter}
+        `,
+          channelParams,
+        ) || {};
+      const uniqueArtistsRow =
+        bindAndFetchOne(
+          database,
+          `
+          SELECT COUNT(DISTINCT LOWER(s.artist)) AS n
+          FROM huddlefm_songs s
+          JOIN huddles h ON h.call_id = s.huddle_id
+          WHERE s.artist <> '' AND h.status <> 'opted_out' ${channelFilter}
+        `,
+          channelParams,
+        ) || {};
+      const limitParams = { ...channelParams, $limit: max };
+      const requesters = bindAndFetchAll(
+        database,
+        `
+        SELECT s.requester_id AS user_id, COUNT(*) AS songs,
+          COUNT(DISTINCT s.huddle_id) AS huddles,
+          COUNT(DISTINCT LOWER(s.artist)) AS artists
+        FROM huddlefm_songs s
+        JOIN huddles h ON h.call_id = s.huddle_id
+        WHERE s.requester_id <> '' AND h.status <> 'opted_out' ${channelFilter}
+        GROUP BY s.requester_id
+        ORDER BY songs DESC, s.requester_id ASC
+        LIMIT $limit
+      `,
+        limitParams,
+      ).map((row) => ({
+        userId: row.user_id,
+        songs: safeCount(row.songs),
+        huddles: safeCount(row.huddles),
+        artists: safeCount(row.artists),
+      }));
+      const artists = bindAndFetchAll(
+        database,
+        `
+        SELECT MAX(s.artist) AS artist, COUNT(*) AS songs,
+          COUNT(DISTINCT s.huddle_id) AS huddles,
+          COUNT(DISTINCT CASE WHEN s.requester_id <> '' THEN s.requester_id END) AS requesters
+        FROM huddlefm_songs s
+        JOIN huddles h ON h.call_id = s.huddle_id
+        WHERE s.artist <> '' AND h.status <> 'opted_out' ${channelFilter}
+        GROUP BY LOWER(s.artist)
+        ORDER BY songs DESC, artist ASC
+        LIMIT $limit
+      `,
+        limitParams,
+      ).map((row) => ({
+        artist: row.artist || '',
+        songs: safeCount(row.songs),
+        huddles: safeCount(row.huddles),
+        requesters: safeCount(row.requesters),
+      }));
+      const songs = bindAndFetchAll(
+        database,
+        `
+        SELECT MAX(s.title) AS title, MAX(s.artist) AS artist, COUNT(*) AS plays,
+          COALESCE(SUM(CASE WHEN s.autoplay = 1 THEN 1 ELSE 0 END), 0) AS autoplay_plays,
+          COALESCE(SUM(CASE WHEN s.autoplay = 0 THEN 1 ELSE 0 END), 0) AS requested_plays
+        FROM huddlefm_songs s
+        JOIN huddles h ON h.call_id = s.huddle_id
+        WHERE (s.title <> '' OR s.artist <> '') AND h.status <> 'opted_out' ${channelFilter}
+        GROUP BY LOWER(s.title), LOWER(s.artist)
+        ORDER BY plays DESC, title ASC
+        LIMIT $limit
+      `,
+        limitParams,
+      ).map((row) => ({
+        title: row.title || '',
+        artist: row.artist || '',
+        plays: safeCount(row.plays),
+        requestedPlays: safeCount(row.requested_plays),
+        autoplayPlays: safeCount(row.autoplay_plays),
+      }));
+      const hosts = bindAndFetchAll(
+        database,
+        `
+        SELECT CASE WHEN f.host_user_id <> '' THEN 'u:' || f.host_user_id ELSE 'l:' || f.host_label END AS host_key,
+          MAX(f.host_user_id) AS host_user_id, MAX(f.host_label) AS host_label,
+          COUNT(*) AS sessions, COUNT(DISTINCT f.huddle_id) AS huddles,
+          COALESCE(SUM(f.listening_seconds), 0) AS listening
+        FROM huddlefm_sessions f
+        JOIN huddles h ON h.call_id = f.huddle_id
+        WHERE (f.host_user_id <> '' OR f.host_label <> '') AND h.status <> 'opted_out' ${channelFilter}
+        GROUP BY host_key
+        ORDER BY sessions DESC, listening DESC
+        LIMIT $limit
+      `,
+        limitParams,
+      ).map((row) => ({
+        hostUserId: row.host_user_id || '',
+        hostLabel: row.host_label || '',
+        sessions: safeCount(row.sessions),
+        huddles: safeCount(row.huddles),
+        listeningSeconds: safeCount(row.listening),
+      }));
+      const topHuddles = bindAndFetchAll(
+        database,
+        `
+        SELECT h.call_id, h.channel_id,
+          COALESCE(NULLIF(h.channel_name, ''), NULLIF(c.name, ''), h.channel_id) AS channel_name,
+          h.started_at, h.ended_at,
+          COUNT(*) AS sessions, COALESCE(SUM(f.songs_played), 0) AS songs,
+          COALESCE(SUM(f.listening_seconds), 0) AS listening
+        FROM huddlefm_sessions f
+        JOIN huddles h ON h.call_id = f.huddle_id
+        LEFT JOIN huddle_channels c ON c.channel_id = h.channel_id
+        WHERE h.status <> 'opted_out' ${channelFilter}
+        GROUP BY h.call_id
+        ORDER BY songs DESC, h.started_at DESC
+        LIMIT 5
+      `,
+        channelParams,
+      ).map((row) => ({
+        callId: row.call_id,
+        channelId: row.channel_id || '',
+        channelName: row.channel_name || '',
+        startedAt: safeCount(row.started_at),
+        endedAt: safeCount(row.ended_at),
+        sessions: safeCount(row.sessions),
+        songs: safeCount(row.songs),
+        listeningSeconds: safeCount(row.listening),
+      }));
+      const songsPlayed = safeCount(totalsRow.songs);
+      const autoplaySongs = safeCount(totalsRow.autoplay);
+      return {
+        totals: {
+          sessions: safeCount(totalsRow.sessions),
+          huddles: safeCount(totalsRow.huddles),
+          listeningSeconds: safeCount(totalsRow.listening),
+          watchingSeconds: safeCount(totalsRow.watching),
+          songsPlayed,
+          requestedSongs: safeCount(totalsRow.requested),
+          autoplaySongs,
+          autoplayPercent: songsPlayed ? Math.round((autoplaySongs / songsPlayed) * 100) : 0,
+          uniqueArtists: safeCount(uniqueArtistsRow.n),
+        },
+        requesters,
+        artists,
+        songs,
+        hosts,
+        topHuddles,
+      };
+    },
+
+    getHuddleFmSongsForUser(userId, { from = 0, to = Number.MAX_SAFE_INTEGER } = {}) {
+      const id = String(userId || '');
+      if (!id) {
+        return [];
+      }
+      return bindAndFetchAll(
+        database,
+        `
+        SELECT s.title, s.artist, s.huddle_id, h.channel_id, h.started_at
+        FROM huddlefm_songs s
+        JOIN huddles h ON h.call_id = s.huddle_id
+        WHERE s.requester_id = $user_id AND s.autoplay = 0
+          AND h.status = 'ended'
+          AND h.started_at >= $from AND h.started_at < $to
+      `,
+        {
+          $user_id: id,
+          $from: Math.floor(Number(from) || 0),
+          $to: Math.floor(Number(to) || Number.MAX_SAFE_INTEGER),
+        },
+      ).map((row) => ({
+        title: row.title || '',
+        artist: row.artist || '',
+        channelId: row.channel_id || '',
+        huddleId: row.huddle_id || '',
+        startedAt: safeCount(row.started_at),
+      }));
+    },
+
+    markHuddleFmSynced(huddleId, sessionsFound = 0) {
+      const id = String(huddleId || '').trim();
+      if (!id) {
+        return;
+      }
+      bindAndRun(
+        database,
+        `
+        INSERT INTO huddlefm_synced (huddle_id, synced_at, sessions_found)
+        VALUES ($huddle_id, CURRENT_TIMESTAMP, $sessions_found)
+        ON CONFLICT(huddle_id) DO UPDATE SET
+          synced_at = CURRENT_TIMESTAMP,
+          sessions_found = excluded.sessions_found
+      `,
+        { $huddle_id: id, $sessions_found: safeCount(sessionsFound) },
+      );
+      persist();
+    },
+
+    listHuddlesMissingHuddleFm(limit = 20) {
+      const cutoff = Math.floor(Date.now() / 1000) - 10 * 60;
+      return bindAndFetchAll(
+        database,
+        `
+        SELECT h.* FROM huddles h
+        WHERE h.status = 'ended'
+          AND h.channel_id <> ''
+          AND h.thread_root_ts <> ''
+          AND h.ended_at IS NOT NULL
+          AND h.ended_at < $cutoff
+          AND NOT EXISTS (SELECT 1 FROM huddlefm_synced s WHERE s.huddle_id = h.call_id)
+        ORDER BY h.ended_at DESC
+        LIMIT $limit
+      `,
+        {
+          $cutoff: cutoff,
+          $limit: Math.max(1, Math.min(100, Math.floor(Number(limit)) || 20)),
+        },
+      );
     },
 
     /**

@@ -33,6 +33,7 @@ Asteria is split into two halves: **Asteria Channel Management**, which runs you
 - Owner-only configuration access with restricted views for everyone else.
 - Two-way Todoist ⇄ Slack List sync: list additions become Todoist tasks, completing a Todoist task marks the list item done and posts a message.
 - **Asteria Huddles**: when a huddle in your workspace ends, Asteria DMs for an optional review with total duration, attendance, and the longest / shortest message in the huddle chat.
+- HuddleFM session recaps parsed from huddle threads, with listening time, songs added, top requesters, artists and all-time leaderboards.
 - SQLite or Orchard Postgres persistence with batched, atomic local saves.
 - Private channel names and Huddle details are only shown to the owner, channel managers and people Slack confirms are members.
 - Sign in with Hack Club, optional Sign in with Slack, or a one-time link the bot DMs with `dashboard`.

@@ -204,6 +204,83 @@ export function createDashboardServer({
     });
   }
 
+  async function buildHuddleFmDashboard() {
+    const channelIds = await botChannels.list().catch(() => []);
+    const scope = store
+      .listTrackedHuddleChannels()
+      .filter((channel) => channelIds.includes(channel.channel_id))
+      .map((channel) => channel.channel_id);
+    const data =
+      typeof store.listHuddleFmLeaderboards === 'function'
+        ? store.listHuddleFmLeaderboards({ channelIds: scope, limit: 25 })
+        : {
+            totals: {},
+            requesters: [],
+            artists: [],
+            songs: [],
+            hosts: [],
+            topHuddles: [],
+          };
+    const dashboardRows = typeof store.listDashboardUsers === 'function' ? store.listDashboardUsers() : [];
+    const userById = new Map(dashboardRows.map((row) => [row.slack_user_id, row]));
+    const blocked = new Set(
+      dashboardRows
+        .filter((row) => Number(row.banned) === 1 || Number(row.is_bot) === 1)
+        .map((row) => row.slack_user_id),
+    );
+    const ids = [
+      ...new Set([
+        ...(data.requesters || []).map((row) => row.userId),
+        ...(data.hosts || []).map((row) => row.hostUserId),
+      ]),
+    ].filter(Boolean);
+    const profiles = cachet && ids.length ? await cachet.list(ids).catch(() => ({})) : {};
+    const nameFor = (userId) => {
+      const profile = profiles[userId] || {};
+      return profile.displayName || profile.realName || userById.get(userId)?.display_name || userId;
+    };
+    const avatarFor = (userId) => profiles[userId]?.imageUrl || (cachet ? cachet.avatarUrl(userId) : '');
+    const requesters = (data.requesters || [])
+      .filter((row) => row.userId && !blocked.has(row.userId) && store.isLeaderboardOptedIn(row.userId))
+      .slice(0, 10)
+      .map((row, index) => ({
+        rank: index + 1,
+        userId: row.userId,
+        name: nameFor(row.userId),
+        avatarUrl: avatarFor(row.userId),
+        songs: Number(row.songs) || 0,
+        huddles: Number(row.huddles) || 0,
+        artists: Number(row.artists) || 0,
+      }));
+    const hosts = (data.hosts || [])
+      .map((row) => ({
+        hostUserId: row.hostUserId,
+        name: row.hostUserId ? nameFor(row.hostUserId) : row.hostLabel || 'Unknown host',
+        avatarUrl: row.hostUserId ? avatarFor(row.hostUserId) : '',
+        sessions: Number(row.sessions) || 0,
+        huddles: Number(row.huddles) || 0,
+        listeningSeconds: Number(row.listeningSeconds) || 0,
+      }))
+      .filter((row) => row.sessions > 0)
+      .slice(0, 10);
+    const names = await resolveChannelNames([
+      ...new Set((data.topHuddles || []).map((row) => row.channelId).filter(Boolean)),
+    ]);
+    const topHuddles = (data.topHuddles || []).map((row) => ({
+      ...row,
+      channelName: names[row.channelId] || row.channelName || row.channelId || 'Unknown channel',
+    }));
+    return {
+      generatedAt: new Date().toISOString(),
+      totals: data.totals || {},
+      requesters,
+      artists: (data.artists || []).slice(0, 10),
+      songs: (data.songs || []).slice(0, 10),
+      hosts,
+      topHuddles,
+    };
+  }
+
   async function statsFor(session) {
     const key = viewerKey(session);
     const hit = statsCache.get(key);
@@ -666,7 +743,29 @@ export function createDashboardServer({
       }
     }
 
-    const ids = participants.map((participant) => participant.userId);
+    const huddlefm = huddleStore.getHuddleFmForHuddle?.(callId) || null;
+    const hfmProfileIds = new Set();
+    if (huddlefm) {
+      for (const row of huddlefm.requesters || []) {
+        if (row.userId) {
+          hfmProfileIds.add(row.userId);
+        }
+      }
+      for (const session of huddlefm.sessions || []) {
+        if (session.hostUserId) {
+          hfmProfileIds.add(session.hostUserId);
+        }
+        if (session.topRequesterId) {
+          hfmProfileIds.add(session.topRequesterId);
+        }
+      }
+      for (const host of huddlefm.hosts || []) {
+        if (host.hostUserId) {
+          hfmProfileIds.add(host.hostUserId);
+        }
+      }
+    }
+    const ids = [...new Set([...participants.map((participant) => participant.userId), ...hfmProfileIds])];
     const [profiles, flaronRecord] = await Promise.all([
       cachetDir.list(ids),
       huddle.channel_id ? flaronDir.fetchChannel(huddle.channel_id).catch(() => null) : Promise.resolve(null),
@@ -677,6 +776,28 @@ export function createDashboardServer({
     }
 
     const timezone = huddleStore.getSettings().timezone || 'UTC';
+    if (huddlefm) {
+      const nameFor = (id) => profiles[id]?.displayName || profiles[id]?.realName || id || '';
+      const avatarFor = (id) => profiles[id]?.imageUrl || '';
+      huddlefm.requesters = (huddlefm.requesters || []).map((row) => ({
+        ...row,
+        name: nameFor(row.userId),
+        avatarUrl: avatarFor(row.userId),
+      }));
+      huddlefm.hosts = (huddlefm.hosts || []).map((host) => ({
+        ...host,
+        name: host.hostUserId ? nameFor(host.hostUserId) : host.hostLabel || 'unknown',
+        avatarUrl: avatarFor(host.hostUserId),
+      }));
+      huddlefm.sessions = (huddlefm.sessions || []).map((session) => ({
+        ...session,
+        hostName: session.hostUserId ? nameFor(session.hostUserId) : session.hostLabel || 'unknown',
+        topRequesterName: session.topRequesterId ? nameFor(session.topRequesterId) : '',
+        endedLabel: session.endedAt
+          ? DateTime.fromSeconds(session.endedAt, { zone: timezone }).toFormat('d LLL, HH:mm')
+          : '',
+      }));
+    }
     const isLive = huddle.status === 'active' && !huddle.ended_at;
     const durationSeconds = huddle.ended_at && huddle.started_at ? Math.max(0, huddle.ended_at - huddle.started_at) : 0;
     const storedChannelName = huddleStore.getHuddleChannel(huddle.channel_id || '')?.name || '';
@@ -711,6 +832,7 @@ export function createDashboardServer({
       // presenting a partial record as if it were complete.
       attendancePartial: attendance.partial || participants.every((participant) => participant.partial),
       target: huddleStore.getHuddleTarget?.(callId) || null,
+      huddlefm,
       timezone,
     };
   }
@@ -1490,6 +1612,15 @@ export function createDashboardServer({
       return;
     }
 
+    if (route === '/api/huddlefm' && method === 'GET') {
+      if (!auth_) {
+        sendJson(res, 401, { error: 'Sign in to see HuddleFM stats.' });
+        return;
+      }
+      sendJson(res, 200, await buildHuddleFmDashboard());
+      return;
+    }
+
     if (route === '/api/channels' && method === 'GET') {
       if (!auth_) {
         sendJson(res, 401, { error: 'Sign in with Slack to see the channels.' });
@@ -2075,12 +2206,19 @@ export function createDashboardServer({
         }
       }
 
+      const wrappedFmSongs =
+        typeof store.getHuddleFmSongsForUser === 'function'
+          ? store
+              .getHuddleFmSongsForUser(userId, wrappedYearBounds(year, wrappedZone))
+              .filter((song) => wrappedBotChannels.size === 0 || wrappedBotChannels.has(song.channelId))
+          : [];
       const report = buildWrappedReport({
         userId,
         huddles: data.huddles,
         members: data.members,
         attendance: data.attendance,
         awards: data.awards,
+        huddlefmSongs: wrappedFmSongs,
         timezone: wrappedZone,
         year,
         rank: data.optedIn ? data.rank : null,
