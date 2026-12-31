@@ -1,5 +1,6 @@
 import { describeHuddleChannels } from '../huddles/channels.js';
 import { buildAnchorMessage, buildJoinMessage, parseQuestionLines } from '../passthrough/requests.js';
+import { createChannelMembers } from '../services/channel-members.js';
 import { createHomeAssistantService } from '../services/home-assistant.js';
 import {
   addUserToUserGroup,
@@ -23,11 +24,13 @@ import {
   buildQuestionPreviewModal,
   buildQuestionTestErrorModal,
   buildQuestionTestModal,
+  buildQuestionWorkingModal,
   buildThreadMessageModal,
   buildWelcomeMessageModal,
+  HUDDLE_PAUSE_KEEP,
 } from './modals.js';
 import { createChannelPermissions, parseOwnerIdList } from './permissions.js';
-import { buildHomeView, SUB_TABS, subNavigationActionId } from './views.js';
+import { buildHomeView, resolveHomeTab, SUB_TABS, subNavigationActionId } from './views.js';
 
 function getInputValue(viewState, blockId, actionId) {
   return viewState?.[blockId]?.[actionId]?.value ?? '';
@@ -46,10 +49,6 @@ function getCheckboxEnabled(viewState, blockId, actionId) {
 }
 
 function getSelectValue(viewState, blockId, actionId) {
-  return viewState?.[blockId]?.[actionId]?.selected_option?.value ?? '';
-}
-
-function getStaticSelectValue(viewState, blockId, actionId) {
   return viewState?.[blockId]?.[actionId]?.selected_option?.value ?? '';
 }
 
@@ -95,6 +94,8 @@ export function createHomeHandlers({
   environment = {},
   botChannels,
   permissions = createChannelPermissions({ store }),
+  // Shared with the dashboard, so a channel's member list is read once for both.
+  channelMembers: injectedChannelMembers = null,
 }) {
   const { isOwner, isChannelOwner, mayConfigureChannel } = permissions;
   const logger = app.logger || console;
@@ -107,7 +108,7 @@ export function createHomeHandlers({
    * Logs and the leaderboard only ever cover the channels the bot is in. If that
    * cannot be verified we show nothing rather than every channel we have a huddle in.
    */
-  async function botChannelScope(client) {
+  async function botChannelScope() {
     if (!botChannels) {
       return { ids: [], verified: false };
     }
@@ -125,41 +126,45 @@ export function createHomeHandlers({
     return { channels, available };
   }
 
-  async function isUserInChannel(client, channelId, userId) {
-    try {
-      let cursor = '';
-      for (let page = 0; page < 10; page += 1) {
-        const response = await client.conversations.members({
-          channel: channelId,
-          limit: 200,
-          ...(cursor ? { cursor } : {}),
-        });
-        if (response?.error) {
-          return false;
-        }
-        if ((response?.members || []).includes(userId)) {
-          return true;
-        }
-        cursor = response?.response_metadata?.next_cursor || '';
-        if (!cursor) {
-          return false;
-        }
-      }
-    } catch {
-      return false;
-    }
-    return false;
+  // "Is this person in that private channel" is answered from one member list
+  // per channel, read from Slack every few minutes and shared by everyone.
+  // Made on first use when it was not handed in, with the client of the
+  // request that needed it.
+  let channelMembers = injectedChannelMembers;
+  function membersVia(client) {
+    channelMembers ||= createChannelMembers({ client, logger });
+    return channelMembers;
   }
 
+  // Asked of Slack directly only for a channel nothing else could place, and
+  // then remembered, so one such channel is not a lookup on every draw.
+  const lookedUpPrivacy = new Map();
+  const PRIVACY_TTL_MS = 10 * 60 * 1000;
+
   async function resolveChannelPrivacy(client, channelId, row) {
+    // What Slack says now comes first. The bot's own channel list carries it,
+    // and a channel that was public when its row was saved may not be any more.
+    const listed = botChannels?.privacy?.(channelId);
+    if (listed === 0 || listed === 1) {
+      return listed;
+    }
     const stored = Number(row?.is_private);
     if (stored === 0 || stored === 1) {
       return stored;
     }
+    const hit = lookedUpPrivacy.get(channelId);
+    if (hit && Date.now() - hit.at < PRIVACY_TTL_MS) {
+      return hit.value;
+    }
     try {
       const response = await client.conversations.info({ channel: channelId });
       if (typeof response?.channel?.is_private === 'boolean') {
-        return response.channel.is_private ? 1 : 0;
+        const value = response.channel.is_private ? 1 : 0;
+        if (lookedUpPrivacy.size > 2000) {
+          lookedUpPrivacy.clear();
+        }
+        lookedUpPrivacy.set(channelId, { at: Date.now(), value });
+        return value;
       }
     } catch {
       // Fall through: unknown privacy is treated like private.
@@ -168,17 +173,58 @@ export function createHomeHandlers({
   }
 
   /**
-   * Channels a person may pick for huddle-start notifications. Managers and
-   * the owner see every tracked channel. Everyone else sees public channels
-   * plus private or not-yet-classified ones they are actually a member of,
-   * asked of Slack, so the picker does not expose private channels they are
-   * not in.
+   * May this person be notified about huddles in this channel?
+   *
+   * The owner, yes. A manager, for the channels they manage. Anyone, for a
+   * public channel. Otherwise only somebody Slack says is a member. Managing
+   * one channel used to unlock every private channel the bot is in.
+   *
+   * true or false, or null when Slack could not say whether they are in it.
+   */
+  async function notificationVerdict(client, userId, channelId, row) {
+    if (isOwner(userId) || mayConfigureChannel(userId, channelId)) {
+      return true;
+    }
+    if ((await resolveChannelPrivacy(client, channelId, row)) === 0) {
+      return true;
+    }
+    return membersVia(client).check(channelId, userId);
+  }
+
+  async function mayBeNotifiedFor(client, userId, channelId, row) {
+    return (await notificationVerdict(client, userId, channelId, row)) === true;
+  }
+
+  /**
+   * This person's notifications, less any for a channel they may no longer be
+   * told about: one they have left, or one they could only pick under the old
+   * rule. Those are removed, not just hidden, because a notification that is
+   * still stored is still sent. Nothing is removed on a lookup that failed.
+   */
+  async function currentSubscriptions(client, userId) {
+    const subscriptions = store.listHuddleSubscriptionsForUser?.(userId) || [];
+    const kept = [];
+    for (const subscription of subscriptions) {
+      const row = store.getHuddleChannel?.(subscription.channelId) || null;
+      const verdict = await notificationVerdict(client, userId, subscription.channelId, row).catch(() => null);
+      if (verdict === false) {
+        store.deleteHuddleSubscription?.(userId, subscription.channelId);
+        logger.info?.(`Removed a huddle notification for ${userId} in ${subscription.channelId}: not a member`);
+        continue;
+      }
+      kept.push(subscription);
+    }
+    return kept;
+  }
+
+  /**
+   * Channels a person may pick for huddle-start notifications, so the picker
+   * does not expose private channels they are not in.
    */
   async function listNotificationChannels(client, userId) {
-    const scope = await botChannelScope(client);
+    const scope = await botChannelScope();
     const rows = store.listHuddleChannels?.() || [];
     const known = new Map(rows.map((row) => [row.channel_id, row]));
-    const seeAll = isOwner(userId) || isChannelOwner(userId);
     const ids = [...new Set([...scope.ids, ...rows.map((row) => row.channel_id)])].filter(
       (id) => id && !String(id).startsWith('D'),
     );
@@ -186,22 +232,19 @@ export function createHomeHandlers({
     if (typeof botChannels?.names === 'function' && ids.length > 0) {
       names = await botChannels.names(ids).catch(() => ({}));
     }
-    const visible = [];
-    for (const id of ids) {
-      const row = known.get(id);
-      if (!seeAll) {
-        const privacy = await resolveChannelPrivacy(client, id, row);
-        const isPublic = privacy === 0;
-        if (!isPublic) {
-          const member = await isUserInChannel(client, id, userId);
-          if (!member) {
-            continue;
-          }
-        }
-      }
-      visible.push({ id, name: row?.name || names[id] || '' });
+    // Checked a handful at a time. One after another made the tab wait on
+    // every channel in turn; all at once is a burst Slack rate limits.
+    const allowed = new Array(ids.length).fill(false);
+    for (let index = 0; index < ids.length; index += 8) {
+      await Promise.all(
+        ids.slice(index, index + 8).map(async (id, offset) => {
+          allowed[index + offset] = await mayBeNotifiedFor(client, userId, id, known.get(id));
+        }),
+      );
     }
-    return visible;
+    return ids
+      .filter((_id, index) => allowed[index])
+      .map((id) => ({ id, name: known.get(id)?.name || names[id] || '' }));
   }
 
   /**
@@ -223,89 +266,106 @@ export function createHomeHandlers({
     }
   }
 
-  async function publishTab(client, userId, category, sub, notice = '') {
-    const settings = store.getSettings();
-    const isOwnerUser = userId === settings.personal_channel_owner_id;
-    const isChannelOwnerUser = !isOwnerUser && isChannelOwner(userId);
-    const manager = isOwnerUser || isChannelOwnerUser;
-    const wantsNotifications = sub === 'notifications';
-    const wantsLeaderboard = !manager ? !wantsNotifications : sub === 'leaderboard';
-    const wantsLogs = isOwnerUser && category === 'huddles' && sub === 'logs';
-    const wantsChannels = manager && sub === 'huddle-channels';
-    const wantsHuddles = isOwnerUser && category === 'huddles' && sub === 'huddles';
+  // Which tab each person was last on, so opening the App Home again shows
+  // that tab with fresh numbers and not the first tab every time.
+  const lastTab = new Map();
+  const LAST_TAB_LIMIT = 5000;
 
-    // Only ask Slack for what this tab renders. App Home used to run every
-    // lookup on every open (channel names, membership, leaderboard) before the
-    // first publish, so opening the default Daily Update tab was paying for
-    // four other tabs and could feel dead for seconds.
-    const scope = wantsLeaderboard || wantsLogs ? await botChannelScope(client) : { ids: [], verified: true };
-    const leaderboard = wantsLeaderboard ? store.listHuddleLeaderboard(20, scope.ids) : [];
-    const logs = wantsLogs ? store.listTriggerLog(30, scope.ids) : [];
+  function rememberTab(userId, category, sub) {
+    lastTab.delete(userId);
+    lastTab.set(userId, { category, sub });
+    if (lastTab.size > LAST_TAB_LIMIT) {
+      lastTab.delete(lastTab.keys().next().value);
+    }
+  }
+
+  async function publishTab(client, userId, requestedCategory, requestedSub, notice = '') {
+    const settings = store.getSettings();
+    // Load for the tab that will be drawn, which is not always the one asked
+    // for: somebody sent to a tab that is not theirs is shown a default.
+    const { category, sub } = resolveHomeTab({
+      category: requestedCategory,
+      sub: requestedSub,
+      isOwner: userId === settings.personal_channel_owner_id,
+    });
+    rememberTab(userId, category, sub);
+    // Each tab is given what it shows and nothing else. Every tab used to load
+    // the whole huddle table, the channel list, the pass-through queue and the
+    // rest, whichever one was being drawn, on every click and every time
+    // anybody opened the App Home.
+    const onTab = (tabCategory, tabSub) => category === tabCategory && sub === tabSub;
+    const syncSettings = onTab('channels', 'sync') ? store.getSyncSettings() : {};
+    const draft = onTab('channels', 'daily-update') ? store.getDraft() : null;
+    const recentQuestions = onTab('channels', 'daily-question') ? store.getRecentDailyQuestionTexts(5) : [];
+    const lastQuestion = onTab('channels', 'daily-update') ? store.getLastDailyQuestion() : null;
+    const questionPreview =
+      settings.daily_question_enabled && lastQuestion?.question_text
+        ? formatDailyQuestionMessage(lastQuestion.question_text, settings.daily_question_reply_text)
+        : '';
+    // The App Home is a DM, so the reader is a workspace member rather than
+    // anyone with a URL, but membership of the workspace is not membership of a
+    // private channel. A huddle in a private channel is therefore shown without
+    // the channel it happened in, so the list cannot be used to discover that a
+    // private channel is active.
+    const viewerIsOwner = userId === settings.personal_channel_owner_id;
+    const huddles = (viewerIsOwner && onTab('huddles', 'huddles') ? store.listRecentHuddles(10) : []).map((huddle) => {
+      const isPrivate = store.getHuddleChannel?.(huddle.channel_id)?.is_private ?? -1;
+      // Only a positive private answer hides the channel here. Slack renders
+      // `<#C...>` as the name for members and as a generic string for
+      // everyone else, so an unchecked channel is already gated by Slack
+      // itself, and treating -1 as private would blank out every channel until
+      // something happened to load the dashboard first.
+      return { ...huddle, privateChannel: Number(isPrivate) === 1, isOwnerUser: viewerIsOwner };
+    });
+    const isOwnerUser = viewerIsOwner;
+    const isChannelOwnerUser = !isOwnerUser && isChannelOwner(userId);
+    // Everyone sees the same leaderboard, scoped to the channels the bot is in.
+    // It is also what anybody is shown in place of a tab that is not theirs,
+    // so only the owner's own settings tabs can go without it.
+    const needsLeaderboard = !isOwnerUser || category !== 'channels';
+    const scope = needsLeaderboard ? await botChannelScope() : { ids: [], verified: true };
+    const leaderboard = needsLeaderboard ? store.listHuddleLeaderboard(20, scope.ids) : [];
+    const logs = isOwnerUser && onTab('huddles', 'logs') ? store.listTriggerLog(30, scope.ids) : [];
     const scopeNotice =
-      !scope.verified && !notice && (wantsLeaderboard || wantsLogs)
+      !scope.verified && !notice && (sub === 'leaderboard' || sub === 'logs')
         ? "I couldn't check which channels I'm in, so this is empty for now. Try again in a moment."
         : notice;
+    const { channels: huddleChannels, available: availableChannels } =
+      (isOwnerUser || isChannelOwnerUser) && onTab('huddles', 'huddle-channels')
+        ? await visibleHuddleChannels(userId)
+        : { channels: [], available: [] };
+    const onPassthrough = isOwnerUser && onTab('channels', 'passthrough');
+    const passthroughChannels = onPassthrough ? store.listPassthroughChannels() : [];
+    const passthroughRequests = onPassthrough ? store.listPassthroughRequests({ limit: 25, status: 'open' }) : [];
+    const notificationSubscriptions = sub === 'notifications' ? await currentSubscriptions(client, userId) : [];
+    const notificationChannels = sub === 'notifications' ? await listNotificationChannels(client, userId) : [];
 
-    let huddleChannels = [];
-    let availableChannels = [];
-    if (wantsChannels) {
-      const described = await visibleHuddleChannels(userId);
-      huddleChannels = described.channels;
-      availableChannels = described.available;
-    }
-    const huddles = wantsHuddles
-      ? store
-          .listHuddles()
-          .filter((huddle) => huddle.channel_id && huddle.status !== 'opted_out')
-          .slice(0, 10)
-          .map((huddle) => {
-            const isPrivate = store.getHuddleChannel?.(huddle.channel_id)?.is_private ?? -1;
-            // Only a positive private answer hides the channel here. Slack renders
-            // `<#C...>` as the name for members and as a generic string for
-            // everyone else, so an unchecked channel is already gated by Slack
-            // itself, and treating -1 as private would blank out every channel until
-            // something happened to load the dashboard first.
-            return { ...huddle, privateChannel: Number(isPrivate) === 1, isOwnerUser };
-          })
-      : [];
-
-    const lastQuestion =
-      sub === 'daily-update' && settings.daily_question_enabled ? store.getLastDailyQuestion() : null;
-    const questionPreview = lastQuestion?.question_text
-      ? formatDailyQuestionMessage(lastQuestion.question_text, settings.daily_question_reply_text)
-      : '';
-    const draft = sub === 'daily-update' ? store.getDraft() : null;
-    const recentQuestions = sub === 'daily-question' ? store.getRecentDailyQuestionTexts(5) : [];
-    const syncSettings = sub === 'sync' ? store.getSyncSettings() : {};
-    const passthroughChannels = sub === 'passthrough' && isOwnerUser ? store.listPassthroughChannels() : [];
-    const passthroughRequests =
-      sub === 'passthrough' && isOwnerUser ? store.listPassthroughRequests({ limit: 25, status: 'open' }) : [];
-    const notificationSubscriptions = wantsNotifications ? store.listHuddleSubscriptionsForUser?.(userId) || [] : [];
-    const notificationChannels = wantsNotifications ? await listNotificationChannels(client, userId) : [];
-
-    const view = buildHomeView({
-      category,
-      sub,
-      settings,
-      syncSettings,
-      draft,
-      questionPreview,
-      recentQuestions,
-      notice: scopeNotice,
-      huddles,
-      huddleChannels,
-      availableChannels,
-      passthroughChannels,
-      passthroughRequests,
-      notificationSubscriptions,
-      notificationChannels,
-      leaderboard,
-      logs,
-      isOwner: isOwnerUser,
-      isChannelOwner: isChannelOwnerUser,
-      baseUrl: environment.publicUrl || '',
-    });
-    return publishHome(client, userId, view);
+    return publishHome(
+      client,
+      userId,
+      buildHomeView({
+        category,
+        sub,
+        settings,
+        syncSettings,
+        draft,
+        questionPreview,
+        recentQuestions,
+        notice: scopeNotice,
+        huddles,
+        huddleChannels,
+        availableChannels,
+        passthroughChannels,
+        passthroughRequests,
+        notificationSubscriptions,
+        notificationChannels,
+        leaderboard,
+        logs,
+        isOwner: isOwnerUser,
+        isChannelOwner: isChannelOwnerUser,
+        baseUrl: environment.publicUrl || '',
+      }),
+    );
   }
 
   async function handleNavigation(category, sub, { ack, body, client }) {
@@ -350,8 +410,12 @@ export function createHomeHandlers({
   function currentChannelState(channelId) {
     const row = store.getHuddleChannel(channelId);
     return {
-      enabled: !!row?.enabled,
-      autoReplies: !!row?.auto_replies,
+      // A channel nobody has configured yet tracks huddles and answers
+      // mentions, and its card says so. Reading "no row" as off meant the
+      // first press of either switch turned it on, which it already was, and
+      // the button looked broken.
+      enabled: row ? !!row.enabled : true,
+      autoReplies: row ? !!row.auto_replies : true,
       restrictTriggers: !!row?.restrict_triggers,
       condensed: !!row?.condensed_review,
       pausedUntil: Number(row?.paused_until) || 0,
@@ -518,9 +582,8 @@ export function createHomeHandlers({
     const tracking = values.huddle_channel_tracking_block?.huddle_channel_tracking_value?.selected_option?.value;
     const replies = values.huddle_channel_replies_block?.huddle_channel_replies_value?.selected_option?.value;
     const restrict = values.huddle_channel_restrict_block?.huddle_channel_restrict_value?.selected_option?.value;
-    const pauseMinutes = Number(
-      values.huddle_channel_pause_block?.huddle_channel_pause_value?.selected_option?.value ?? '0',
-    );
+    const pauseChoice = values.huddle_channel_pause_block?.huddle_channel_pause_value?.selected_option?.value ?? '0';
+    const pauseMinutes = Number(pauseChoice);
     const before = currentChannelState(channelId);
     store.upsertHuddleChannel({
       channelId,
@@ -530,7 +593,11 @@ export function createHomeHandlers({
       restrictTriggers: restrict === 'owners',
       ownerIds,
       pausedUntil:
-        Number.isFinite(pauseMinutes) && pauseMinutes > 0 ? Math.floor(Date.now() / 1000) + pauseMinutes * 60 : 0,
+        pauseChoice === HUDDLE_PAUSE_KEEP
+          ? before.pausedUntil
+          : Number.isFinite(pauseMinutes) && pauseMinutes > 0
+            ? Math.floor(Date.now() / 1000) + pauseMinutes * 60
+            : 0,
     });
     const after = currentChannelState(channelId);
     logChannelConfigChange(body.user.id, channelId, before, after);
@@ -580,7 +647,8 @@ export function createHomeHandlers({
     }
 
     const settings = store.getSettings();
-    const groups = await fetchUserGroups(client);
+    // Asked fresh here, once, so a group made a minute ago is in the list.
+    const groups = await fetchUserGroups(client, { forceRefresh: true });
     const selectedGroup = groups.find((group) => group.id === settings.daily_update_ping_user_group_id);
     await openModal(
       client,
@@ -598,7 +666,9 @@ export function createHomeHandlers({
 
   async function handlePingGroupOptions({ ack, payload, client }) {
     const query = (payload.value || '').trim().toLowerCase();
-    const groups = await fetchUserGroups(client, { forceRefresh: true });
+    // This runs on every keystroke and has three seconds to answer, so it
+    // reads the list the dialog fetched when it opened.
+    const groups = await fetchUserGroups(client);
     const matches = groups.filter((group) =>
       `${group.name} ${group.handle} ${group.description}`.toLowerCase().includes(query),
     );
@@ -622,7 +692,7 @@ export function createHomeHandlers({
 
     const viewState = view?.state?.values || {};
     store.updateSettings({
-      daily_update_ping_user_group_id: getStaticSelectValue(viewState, 'ping_group_block', 'select_ping_user_group'),
+      daily_update_ping_user_group_id: getSelectValue(viewState, 'ping_group_block', 'select_ping_user_group'),
     });
 
     await publishTab(client, body.user.id, 'channels', 'settings', ':white_check_mark: Ping group saved.');
@@ -776,7 +846,10 @@ export function createHomeHandlers({
       const lastQuestion = store.getLastDailyQuestion();
       let questionText = '';
 
-      if (aiService) {
+      // Only when the question is actually going into the update. With the
+      // option off this still asked the AI, waited on it, and saved a question
+      // nobody was ever shown, before the update could post.
+      if (aiService && settings.daily_question_include_in_daily_update) {
         try {
           const aiResult = await aiService.generateDailyQuestion({
             prompt: settings.daily_question_prompt,
@@ -835,7 +908,9 @@ export function createHomeHandlers({
         body.user.id,
         'channels',
         'daily-update',
-        ':white_check_mark: Daily Update sent successfully.',
+        sendResult.followUpFailed
+          ? ':white_check_mark: Daily Update sent. :warning: The follow-up message could not be posted.'
+          : ':white_check_mark: Daily Update sent successfully.',
       );
     } catch (error) {
       logger.error('Failed to send Daily Update', error);
@@ -917,13 +992,33 @@ export function createHomeHandlers({
     if (!aiService) {
       await ack({
         response_action: 'update',
-        view: buildQuestionTestErrorModal({ text: ':x: The AI service is not available.' }),
+        view: buildQuestionTestErrorModal({
+          text: ':x: There is no Hack Club AI key set, so there is nothing to write a question with. Set HACKCLUB_AI_KEY and restart me.',
+        }),
       });
       return;
     }
 
-    const viewState = view?.state?.values || {};
-    const mode = getStaticSelectValue(viewState, 'question_test_mode_block', 'question_test_mode') || 'preview';
+    const viewState = view.state.values;
+    const mode = getSelectValue(viewState, 'question_test_mode_block', 'question_test_mode') || 'preview';
+
+    // Slack gives a dialog three seconds to be answered and the AI takes
+    // longer than that, so the dialog is answered first and filled in after.
+    // Waiting on the AI before answering showed "We had some trouble
+    // connecting" on a request that then went on to succeed.
+    await ack({ response_action: 'update', view: buildQuestionWorkingModal() });
+    const viewId = body?.view?.id || view?.id || '';
+    const showInDialog = async (nextView) => {
+      if (!viewId) {
+        return;
+      }
+      try {
+        await client.views.update({ view_id: viewId, view: nextView });
+      } catch (error) {
+        // Closed in the meantime. Nothing to show it in.
+        logger.warn?.('Could not update the test Daily Question dialog', error);
+      }
+    };
 
     let aiResult;
     try {
@@ -933,22 +1028,15 @@ export function createHomeHandlers({
       });
     } catch (error) {
       logger.error('Failed to generate a test Daily Question', error);
-      await ack({
-        response_action: 'update',
-        view: buildQuestionTestErrorModal({ text: ':x: Could not generate a question. Please try again.' }),
-      });
+      await showInDialog(buildQuestionTestErrorModal({ text: ':x: Could not generate a question. Please try again.' }));
       return;
     }
 
     if (mode === 'preview') {
-      await ack({
-        response_action: 'update',
-        view: buildQuestionPreviewModal({ questionText: aiResult.questionText }),
-      });
+      await showInDialog(buildQuestionPreviewModal({ questionText: aiResult.questionText }));
       return;
     }
 
-    await ack();
     try {
       const response = await sendDailyQuestion(client, settings, aiResult.questionText);
       store.recordDailyQuestion({
@@ -961,6 +1049,9 @@ export function createHomeHandlers({
         messageTs: response.messageTs,
         sentAtUtc: new Date().toISOString(),
       });
+      await showInDialog(
+        buildQuestionTestErrorModal({ text: ':white_check_mark: Sent. It is in the personal channel now.' }),
+      );
       await publishTab(
         client,
         body.user.id,
@@ -970,6 +1061,7 @@ export function createHomeHandlers({
       );
     } catch (error) {
       logger.error('Failed to send a test Daily Question', error);
+      await showInDialog(buildQuestionTestErrorModal({ text: ':x: Asteria could not send the test Daily Question.' }));
       await publishTab(
         client,
         body.user.id,
@@ -1068,7 +1160,6 @@ export function createHomeHandlers({
     const viewState = body?.view?.state?.values || {};
     const patch = {
       enabled: getCheckboxEnabled(viewState, 'sync_enabled_block', 'sync_enabled'),
-      todoist_api_token: getInputValue(viewState, 'sync_todoist_api_token_block', 'sync_todoist_api_token'),
       slack_list_id: getInputValue(viewState, 'sync_slack_list_id_block', 'sync_slack_list_id'),
       todoist_project_name: getInputValue(viewState, 'sync_todoist_project_name_block', 'sync_todoist_project_name'),
       notification_channel_id: getInputValue(
@@ -1078,7 +1169,13 @@ export function createHomeHandlers({
       ),
       poll_interval_seconds: getInputValue(viewState, 'sync_poll_interval_block', 'sync_poll_interval'),
     };
-    const webhookSecretInput = getInputValue(viewState, 'sync_webhook_secret_block', 'sync_webhook_secret');
+    // Secrets are not shown back on the form, so an empty box means "leave
+    // the saved one alone", not "erase it".
+    const todoistTokenInput = getInputValue(viewState, 'sync_todoist_api_token_block', 'sync_todoist_api_token').trim();
+    if (todoistTokenInput) {
+      patch.todoist_api_token = todoistTokenInput;
+    }
+    const webhookSecretInput = getInputValue(viewState, 'sync_webhook_secret_block', 'sync_webhook_secret').trim();
     if (webhookSecretInput) {
       patch.webhook_secret = webhookSecretInput;
     }
@@ -1101,10 +1198,12 @@ export function createHomeHandlers({
       return;
     }
 
-    const viewState = body?.view?.state?.values || {};
+    const viewState = body.view.state.values;
+    const homeAssistantToken = getInputValue(viewState, 'home_assistant_token_block', 'home_assistant_token').trim();
     store.updateSettings({
       home_assistant_url: getInputValue(viewState, 'home_assistant_url_block', 'home_assistant_url'),
-      home_assistant_token: getInputValue(viewState, 'home_assistant_token_block', 'home_assistant_token'),
+      // Not shown back on the form, so blank keeps the saved token.
+      ...(homeAssistantToken ? { home_assistant_token: homeAssistantToken } : {}),
       home_assistant_steps_entity: getInputValue(
         viewState,
         'home_assistant_steps_entity_block',
@@ -1173,6 +1272,13 @@ export function createHomeHandlers({
       return;
     }
     try {
+      // Back to wherever they were. Coming back to the App Home used to reset
+      // it to the first tab, in the middle of whatever was being set up.
+      const remembered = lastTab.get(event.user);
+      if (remembered) {
+        await publishTab(client, event.user, remembered.category, remembered.sub);
+        return;
+      }
       if (isOwner(event.user)) {
         await publishTab(client, event.user, 'channels', 'daily-update');
         return;
@@ -1232,8 +1338,11 @@ export function createHomeHandlers({
     const channelId = getSelectValue(viewState, 'huddle_sub_channel_block', 'huddle_sub_channel');
     const mode = getSelectValue(viewState, 'huddle_sub_mode_block', 'huddle_sub_mode') || 'thread';
     const message = getInputValue(viewState, 'huddle_sub_message_block', 'huddle_sub_message');
-    const channels = await listNotificationChannels(client, userId);
-    if (!channelId || !channels.some((channel) => channel.id === channelId)) {
+    // Only the channel that was picked needs checking, not all of them again.
+    const scope = await botChannelScope();
+    const row = store.getHuddleChannel(channelId);
+    const offered = Boolean(channelId) && !channelId.startsWith('D') && (scope.ids.includes(channelId) || Boolean(row));
+    if (!offered || !(await mayBeNotifiedFor(client, userId, channelId, row))) {
       await publishTab(
         client,
         userId,
@@ -1314,6 +1423,8 @@ export function createHomeHandlers({
           await addUserToUserGroup(client, pingGroupId, event.user);
         } catch (groupError) {
           logger.error('Failed to auto-add member to Daily Update group', groupError);
+          // They were not added, so they are not told they were.
+          return;
         }
 
         try {
@@ -1366,7 +1477,10 @@ export function createHomeHandlers({
       logger.error('Invalid opt-out payload', body.actions?.[0]?.value);
     }
 
-    const { userId, userGroupId } = payload;
+    // The person opting out is whoever pressed the button. The id inside the
+    // button is not what decides who gets removed from a group.
+    const userId = body?.user?.id || '';
+    const { userGroupId } = payload;
     const settings = store.getSettings();
     const ownerId = settings.personal_channel_owner_id;
     const groupId = userGroupId || settings.daily_update_ping_user_group_id;

@@ -16,6 +16,71 @@ afterEach(() => {
 });
 
 describe('Asteria store', () => {
+  async function open(options) {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-store-'));
+    const databasePath = path.join(tempDir, 'asteria.sqlite');
+    createdPaths.push(databasePath);
+    return { databasePath, store: await createStore(databasePath, options) };
+  }
+
+  it('keeps the join and leave trail when old log rows are cleared out', async () => {
+    const { store } = await open();
+    const old = '2020-01-01 10:00:00';
+    store.recordTriggerLog({ userId: 'U1', action: 'huddle_join', detail: 'R1', channelId: 'C1', createdAt: old });
+    store.recordTriggerLog({ userId: 'U1', action: 'huddle_leave', detail: 'R1', channelId: 'C1', createdAt: old });
+    store.recordTriggerLog({ userId: 'U1', action: 'bot_mentioned', detail: 'x', channelId: 'C1', createdAt: old });
+
+    assert.equal(store.pruneStaleRows(), 1, 'only the ordinary row goes');
+    // Attendance is rebuilt from these two, and the rebuild rewrites every
+    // huddle: without them an old huddle rebuilds to nothing.
+    assert.equal(store.listHuddleTrailEvents().length, 2);
+    store.close();
+  });
+
+  it('puts the end of a huddle on disk at once, not after the write window', async () => {
+    const { store, databasePath } = await open({ persistDelayMs: 60_000 });
+    store.upsertHuddle({ callId: 'Rend', channelId: 'C1', startedAt: 100, status: 'active' });
+    store.flush();
+
+    assert.equal(store.setHuddleStatus('Rend', 'ended', 200), true);
+    // A second process reading the file is what a restart after a hard kill
+    // sees. If it still says "active", the summary is posted a second time.
+    const reopened = await createStore(databasePath);
+    assert.equal(reopened.getHuddle('Rend').status, 'ended');
+    reopened.close();
+    store.close();
+  });
+
+  it('keeps the permissions of a database somebody had locked down', {
+    skip: process.platform === 'win32',
+  }, async () => {
+    const { store, databasePath } = await open();
+    store.updateSettings({ timezone: 'UTC' });
+    fs.chmodSync(databasePath, 0o600);
+    store.updateSettings({ timezone: 'Europe/London' });
+    assert.equal(fs.statSync(databasePath).mode & 0o777, 0o600, 'it holds tokens: a save must not reopen it');
+    store.close();
+  });
+
+  it('writes through a symlink and leaves the link in place', { skip: process.platform === 'win32' }, async () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-store-link-'));
+    const real = path.join(tempDir, 'real.sqlite');
+    const link = path.join(tempDir, 'link.sqlite');
+    createdPaths.push(real);
+    const first = await createStore(real);
+    first.updateSettings({ timezone: 'UTC' });
+    first.close();
+    fs.symlinkSync(real, link);
+
+    const store = await createStore(link);
+    store.updateSettings({ timezone: 'Europe/London' });
+    store.close();
+    assert(fs.lstatSync(link).isSymbolicLink(), 'still a link');
+    const target = await createStore(real);
+    assert.equal(target.getSettings().timezone, 'Europe/London', 'and the real file got the write');
+    target.close();
+  });
+
   it('persists settings and drafts across restarts', async () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-store-'));
     const databasePath = path.join(tempDir, 'asteria.sqlite');

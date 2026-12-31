@@ -15,7 +15,13 @@ import {
   buildThreadMessageModal,
   buildWelcomeMessageModal,
 } from '../src/app-home/modals.js';
-import { buildHomeView, buildNavigationBlocks, SUB_TABS, subNavigationActionId } from '../src/app-home/views.js';
+import {
+  buildHomeView,
+  buildNavigationBlocks,
+  fitHomeView,
+  SUB_TABS,
+  subNavigationActionId,
+} from '../src/app-home/views.js';
 import { createStore } from '../src/database/store.js';
 
 let createdPaths = [];
@@ -75,6 +81,7 @@ function createClient() {
     views: {
       publish: mock.fn(async () => ({})),
       open: mock.fn(async () => ({})),
+      update: mock.fn(async () => ({})),
     },
     usergroups: {
       list: mock.fn(async () => ({ usergroups: [] })),
@@ -559,6 +566,16 @@ describe('App Home handlers', () => {
     }));
 
     const handlers = createHandlerTestHarness({ store });
+    // The list is fetched when the dialog opens. Typing in the box then
+    // searches that list, and does not ask Slack again on every keystroke.
+    await handlers['action:open_ping_group_modal']({
+      ack: mock.fn(),
+      body: { user: { id: 'UOWNER' }, trigger_id: 'T1' },
+      client,
+    });
+    const listCallsAfterOpening = client.usergroups.list.mock.callCount();
+    assert.equal(listCallsAfterOpening, 1);
+
     let ackedOptions = null;
     await handlers['options:select_ping_user_group']({
       ack: (options) => {
@@ -570,6 +587,7 @@ describe('App Home handlers', () => {
 
     assert.equal(ackedOptions.options.length, 1);
     assert.equal(ackedOptions.options[0].value, 'S222');
+    assert.equal(client.usergroups.list.mock.callCount(), listCallsAfterOpening);
     store.close();
   });
 
@@ -672,23 +690,22 @@ describe('App Home handlers', () => {
     });
 
     const client = createClient();
-    const handlers = createHandlerTestHarness({
-      store,
-      aiService: {
-        generateDailyQuestion: mock.fn(async () => ({
-          questionText: 'What are you curious about?',
-          questionHash: 'hash123',
-        })),
-      },
-    });
+    const generateDailyQuestion = mock.fn(async () => ({
+      questionText: 'What are you curious about?',
+      questionHash: 'hash123',
+    }));
+    const handlers = createHandlerTestHarness({ store, aiService: { generateDailyQuestion } });
 
     let ackArgs = null;
+    let generatedBeforeAck = null;
     await handlers['view:test_daily_question_submit']({
       ack: (args) => {
         ackArgs = args;
+        generatedBeforeAck = generateDailyQuestion.mock.callCount();
       },
-      body: { user: { id: 'UOWNER' } },
+      body: { user: { id: 'UOWNER' }, view: { id: 'V1' } },
       view: {
+        id: 'V1',
         state: {
           values: {
             question_test_mode_block: {
@@ -698,12 +715,19 @@ describe('App Home handlers', () => {
         },
       },
       client,
-      logger: { error: mock.fn() },
+      logger: { error: mock.fn(), warn: mock.fn() },
     });
 
+    // Slack is answered before the AI is asked, so a slow answer cannot turn
+    // into a "trouble connecting" error on a request that then succeeds.
+    assert.equal(generatedBeforeAck, 0);
     assert.equal(ackArgs.response_action, 'update');
-    assert.equal(ackArgs.view.callback_id, 'question_preview_view');
-    assert(ackArgs.view.blocks.some((block) => block.text?.text.includes('What are you curious about?')));
+    assert.equal(ackArgs.view.callback_id, 'question_test_working_view');
+    assert.equal(client.views.update.mock.callCount(), 1);
+    const shown = client.views.update.mock.calls[0].arguments[0];
+    assert.equal(shown.view_id, 'V1');
+    assert.equal(shown.view.callback_id, 'question_preview_view');
+    assert(shown.view.blocks.some((block) => block.text?.text.includes('What are you curious about?')));
     assert.equal(client.chat.postMessage.mock.callCount(), 0);
     assert.equal(store.getRecentDailyQuestionTexts(5).length, 0);
     store.close();
@@ -936,7 +960,7 @@ describe('App Home handlers', () => {
     store.close();
   });
 
-  it('still generates the fresh AI question but does not embed it when Include in Daily Update is off', async () => {
+  it('does not ask the AI for a question at all when Include in Daily Update is off', async () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
     const databasePath = path.join(tempDir, 'asteria.sqlite');
     createdPaths.push(databasePath);
@@ -966,10 +990,10 @@ describe('App Home handlers', () => {
       logger: { error: mock.fn() },
     });
 
-    assert.equal(generateDailyQuestion.mock.callCount(), 1);
+    assert.equal(generateDailyQuestion.mock.callCount(), 0);
     const mainCall = client.chat.postMessage.mock.calls[0].arguments[0];
     assert(!mainCall.text.includes('What did you ship today?'));
-    assert(store.getRecentDailyQuestionTexts(5).some((question) => question.includes('What did you ship today?')));
+    assert.equal(store.getRecentDailyQuestionTexts(5).length, 0);
     store.close();
   });
 
@@ -1771,6 +1795,448 @@ describe('App Home robustness', () => {
     const harness = createHandlerTestHarness({ store, botChannelIds: ['Crandom'] });
     await harness.publishTab(client, 'UOWNER', 'channels', 'daily-update');
     assert.equal(harness.botChannels.list.mock.callCount(), 0, 'daily update needs no channel lookup');
+    store.close();
+  });
+});
+
+describe('App Home: things that used to go wrong once more people used it', () => {
+  async function setup({ botChannelIds = ['Crandom', 'Csecond'] } = {}) {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-home-scale-'));
+    const databasePath = path.join(tempDir, 'asteria.sqlite');
+    createdPaths.push(databasePath);
+    const store = await createStore(databasePath);
+    store.updateSettings({
+      personal_channel_owner_id: 'UOWNER',
+      personal_channel_id: 'C123',
+      daily_update_ping_user_group_id: 'S123',
+      timezone: 'UTC',
+    });
+    return { store, handlers: createHandlerTestHarness({ store, botChannelIds }), client: createClient() };
+  }
+
+  const lastHome = (client) => client.views.publish.mock.calls.at(-1).arguments[0].view;
+
+  it('removes the person who pressed Opt out, whoever the button says it was for', async () => {
+    const { store, handlers, client } = await setup();
+    client.usergroups.users = {
+      list: mock.fn(async () => ({ users: ['UVICTIM', 'UPRESSER'] })),
+      update: mock.fn(async () => ({})),
+    };
+    client.chat.postEphemeral = mock.fn(async () => ({}));
+    client.conversations = { open: mock.fn(async () => ({ channel: { id: 'D1' } })) };
+
+    await handlers['action:opt_out_of_dag']({
+      ack: mock.fn(),
+      // A button whose value was written for somebody else.
+      body: {
+        user: { id: 'UPRESSER' },
+        channel: { id: 'C123' },
+        actions: [{ value: JSON.stringify({ userId: 'UVICTIM', userGroupId: 'S123' }) }],
+      },
+      client,
+      logger: { error: mock.fn(), warn: mock.fn(), info: mock.fn() },
+    });
+
+    assert.equal(store.hasGroupOptOut({ userId: 'UVICTIM', userGroupId: 'S123' }), false);
+    assert.equal(store.hasGroupOptOut({ userId: 'UPRESSER', userGroupId: 'S123' }), true);
+    assert.equal(client.usergroups.users.update.mock.callCount(), 1);
+    assert.equal(client.usergroups.users.update.mock.calls[0].arguments[0].users, 'UVICTIM');
+    store.close();
+  });
+
+  it('adds two people who join in the same moment, and loses neither', async () => {
+    const { addUserToUserGroup } = await import('../src/services/slack.js');
+    let members = ['UFIRST'];
+    const client = {
+      usergroups: {
+        users: {
+          list: mock.fn(async () => {
+            const snapshot = [...members];
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            return { users: snapshot };
+          }),
+          update: mock.fn(async ({ users }) => {
+            members = users.split(',');
+            return {};
+          }),
+        },
+      },
+    };
+
+    await Promise.all([addUserToUserGroup(client, 'S9', 'UA'), addUserToUserGroup(client, 'S9', 'UB')]);
+
+    assert.deepEqual([...members].sort(), ['UA', 'UB', 'UFIRST']);
+  });
+
+  it('does not tell a new member they were added when the add failed', async () => {
+    const { store, handlers, client } = await setup();
+    store.updateSettings({ welcomer_enabled: true, welcome_message_content: 'Welcome!' });
+    client.usergroups.users = {
+      list: mock.fn(async () => {
+        throw new Error('permission_denied');
+      }),
+      update: mock.fn(async () => ({})),
+    };
+    client.chat.postEphemeral = mock.fn(async () => ({}));
+
+    await handlers['event:member_joined_channel']({
+      event: { user: 'UNEW', channel: 'C123', event_ts: '1.1' },
+      client,
+      logger: { error: mock.fn() },
+    });
+
+    assert.equal(client.chat.postMessage.mock.callCount(), 1, 'the welcome still goes out');
+    assert.equal(client.chat.postEphemeral.mock.callCount(), 0);
+    store.close();
+  });
+
+  it('turns tracking off on the first press for a channel nobody has configured yet', async () => {
+    const { store, handlers, client } = await setup();
+    assert.equal(store.getHuddleChannel('Crandom'), null);
+
+    await handlers.handleHuddleChannelAction('toggle_tracking', {
+      ack: mock.fn(),
+      body: { user: { id: 'UOWNER' }, actions: [{ value: 'Crandom' }] },
+      client,
+    });
+
+    assert.equal(store.getHuddleChannel('Crandom').enabled, 0);
+    const log = store.listTriggerLog(5, ['Crandom']).find((entry) => entry.action === 'huddle_channel_config');
+    assert(log.detail.includes('tracking off'), log.detail);
+    store.close();
+  });
+
+  it('leaves a running pause alone when the dialog is saved for something else', async () => {
+    const { store, handlers, client } = await setup();
+    const until = Math.floor(Date.now() / 1000) + 40 * 60;
+    store.upsertHuddleChannel({ channelId: 'Crandom', ownerIds: ['UOWNER'], pausedUntil: until });
+
+    const modal = buildHuddleChannelModal({
+      channel: { channelId: 'Crandom', enabled: true, autoReplies: true, pausedUntil: until, ownerIds: ['UOWNER'] },
+    });
+    const pause = modal.blocks.find((block) => block.block_id === 'huddle_channel_pause_block').element;
+    assert.equal(pause.initial_option.value, 'keep');
+
+    await handlers['view:huddle_channel_config_submit']({
+      ack: mock.fn(),
+      body: {
+        user: { id: 'UOWNER' },
+        view: {
+          private_metadata: 'Crandom',
+          state: {
+            values: {
+              huddle_channel_owners_block: { huddle_channel_owners_value: { value: 'UOWNER' } },
+              huddle_channel_pause_block: { huddle_channel_pause_value: { selected_option: pause.initial_option } },
+            },
+          },
+        },
+      },
+      view: { private_metadata: 'Crandom' },
+      client,
+    });
+
+    assert.equal(store.getHuddleChannel('Crandom').paused_until, until);
+    store.close();
+  });
+
+  it('offers no Keep option when nothing is paused', () => {
+    const modal = buildHuddleChannelModal({ channel: { channelId: 'Crandom', enabled: true, ownerIds: [] } });
+    const pause = modal.blocks.find((block) => block.block_id === 'huddle_channel_pause_block').element;
+    assert.equal(pause.initial_option.value, '0');
+    assert(!pause.options.some((option) => option.value === 'keep'));
+  });
+
+  it('never sends a saved token or secret back to the screen, and keeps it when the box is left blank', async () => {
+    const { store, handlers, client } = await setup();
+    store.updateSettings({ home_assistant_url: 'https://ha.example', home_assistant_token: 'ha-secret-token' });
+    store.updateSyncSettings({ todoist_api_token: 'todoist-secret-token', webhook_secret: 'hook-secret-value' });
+
+    await handlers.publishTab(client, 'UOWNER', 'channels', 'sync');
+    assert(!JSON.stringify(lastHome(client)).includes('todoist-secret-token'));
+    assert(!JSON.stringify(lastHome(client)).includes('hook-secret-value'));
+    await handlers.publishTab(client, 'UOWNER', 'channels', 'home-assistant');
+    assert(!JSON.stringify(lastHome(client)).includes('ha-secret-token'));
+
+    await handlers['action:save_sync_settings']({
+      ack: mock.fn(),
+      body: {
+        user: { id: 'UOWNER' },
+        view: {
+          state: {
+            values: {
+              sync_todoist_api_token_block: { sync_todoist_api_token: { value: null } },
+              sync_webhook_secret_block: { sync_webhook_secret: { value: '' } },
+              sync_slack_list_id_block: { sync_slack_list_id: { value: 'F123' } },
+            },
+          },
+        },
+      },
+      client,
+    });
+    assert.equal(store.getSyncSettings().todoist_api_token, 'todoist-secret-token');
+    assert.equal(store.getSyncSettings().webhook_secret, 'hook-secret-value');
+    assert.equal(store.getSyncSettings().slack_list_id, 'F123');
+
+    await handlers['action:save_home_assistant_settings']({
+      ack: mock.fn(),
+      body: {
+        user: { id: 'UOWNER' },
+        view: {
+          state: {
+            values: {
+              home_assistant_url_block: { home_assistant_url: { value: 'https://ha2.example' } },
+              home_assistant_token_block: { home_assistant_token: { value: null } },
+            },
+          },
+        },
+      },
+      client,
+    });
+    assert.equal(store.getSettings().home_assistant_token, 'ha-secret-token');
+    assert.equal(store.getSettings().home_assistant_url, 'https://ha2.example');
+
+    await handlers['action:save_home_assistant_settings']({
+      ack: mock.fn(),
+      body: {
+        user: { id: 'UOWNER' },
+        view: { state: { values: { home_assistant_token_block: { home_assistant_token: { value: 'new-token' } } } } },
+      },
+      client,
+    });
+    assert.equal(store.getSettings().home_assistant_token, 'new-token');
+    store.close();
+  });
+
+  it('trims a view Slack would refuse instead of publishing nothing', async () => {
+    const { store, handlers, client } = await setup();
+    store.saveDraft({ main_update_text: 'x'.repeat(9000) });
+    await handlers.publishTab(client, 'UOWNER', 'channels', 'daily-update');
+    for (const block of lastHome(client).blocks) {
+      if (block.type === 'section' && block.text) {
+        assert(block.text.text.length <= 3000, `section of ${block.text.text.length} characters`);
+      }
+    }
+
+    const many = fitHomeView({
+      type: 'home',
+      blocks: Array.from({ length: 240 }, (_unused, index) => ({
+        type: 'section',
+        text: { type: 'mrkdwn', text: `row ${index}` },
+      })),
+    });
+    assert.equal(many.blocks.length, 100);
+    assert(many.blocks.at(-1).elements[0].text.includes('141 more'));
+    store.close();
+  });
+
+  it('keeps a busy Channels tab inside the block limit', async () => {
+    const ids = Array.from({ length: 60 }, (_unused, index) => `C${String(index).padStart(4, '0')}`);
+    const { store, handlers, client } = await setup({ botChannelIds: ids });
+    for (const id of ids) {
+      store.upsertHuddleChannel({ channelId: id, name: `chan-${id}`, ownerIds: ['UOWNER'] });
+    }
+    await handlers.publishTab(client, 'UOWNER', 'huddles', 'huddle-channels');
+    assert(lastHome(client).blocks.length <= 100, `${lastHome(client).blocks.length} blocks`);
+    store.close();
+  });
+
+  it('opens the App Home on the tab the person was last on', async () => {
+    const { store, handlers, client } = await setup();
+    await handlers['event:app_home_opened']({ event: { tab: 'home', user: 'UOWNER' }, client });
+    assert.equal(lastHome(client).callback_id, 'asteria_home_daily_update');
+
+    await handlers.publishTab(client, 'UOWNER', 'channels', 'welcomer');
+    const welcomer = lastHome(client).callback_id;
+    await handlers['event:app_home_opened']({ event: { tab: 'home', user: 'UOWNER' }, client });
+    assert.equal(lastHome(client).callback_id, welcomer);
+    assert.notEqual(welcomer, 'asteria_home_daily_update');
+    store.close();
+  });
+
+  it('does not read the whole huddle table to draw a tab that shows no huddles', async () => {
+    const { store, handlers, client } = await setup();
+    const listHuddles = mock.method(store, 'listHuddles');
+    const listRecent = mock.method(store, 'listRecentHuddles');
+    const passthrough = mock.method(store, 'listPassthroughRequests');
+
+    await handlers.publishTab(client, 'UOWNER', 'channels', 'settings');
+    await handlers.publishTab(client, 'UMEMBER', 'huddles', 'leaderboard');
+    assert.equal(listHuddles.mock.callCount(), 0);
+    assert.equal(listRecent.mock.callCount(), 0);
+    assert.equal(passthrough.mock.callCount(), 0);
+
+    await handlers.publishTab(client, 'UOWNER', 'huddles', 'huddles');
+    assert.equal(listHuddles.mock.callCount(), 0);
+    assert.equal(listRecent.mock.callCount(), 1);
+    store.close();
+  });
+
+  it('gives a channel manager the Huddles list only if they are the owner', () => {
+    const managerTabs = buildNavigationBlocks({
+      category: 'huddles',
+      sub: 'huddle-channels',
+      isAppOwner: false,
+      isChannelOwner: true,
+    })
+      .flatMap((block) => block.elements)
+      .map((element) => element.text.text);
+    assert(!managerTabs.includes('Huddles'));
+    assert(managerTabs.includes('Channels'));
+
+    const ownerTabs = buildNavigationBlocks({ category: 'huddles', sub: 'huddles', isAppOwner: true })
+      .flatMap((block) => block.elements)
+      .map((element) => element.text.text);
+    assert(ownerTabs.includes('Huddles'));
+  });
+
+  it('does not show a manager of one channel the private channels they are not in', async () => {
+    const { store, handlers, client } = await setup({ botChannelIds: ['Cmine', 'Csecret'] });
+    store.upsertHuddleChannel({ channelId: 'Cmine', name: 'mine', isPrivate: true, ownerIds: ['UMANAGER'] });
+    store.upsertHuddleChannel({ channelId: 'Csecret', name: 'secret', isPrivate: true, ownerIds: ['USOMEONE'] });
+    client.conversations = {
+      info: mock.fn(async ({ channel }) => ({ channel: { id: channel, is_private: true } })),
+      members: mock.fn(async () => ({ members: ['USOMEONE'] })),
+    };
+
+    await handlers['action:open_huddle_notification_modal']({
+      ack: mock.fn(),
+      body: { user: { id: 'UMANAGER' }, trigger_id: 'T1', actions: [{ action_id: 'open_huddle_notification_modal' }] },
+      client,
+      logger: { error: mock.fn() },
+    });
+    const modalText = JSON.stringify(client.views.open.mock.calls.at(-1).arguments[0].view);
+    assert(modalText.includes('#mine'));
+    assert(!modalText.includes('#secret'));
+
+    await handlers['view:huddle_notification_submit']({
+      ack: mock.fn(),
+      body: {
+        user: { id: 'UMANAGER' },
+        view: {
+          state: {
+            values: {
+              huddle_sub_channel_block: { huddle_sub_channel: { selected_option: { value: 'Csecret' } } },
+              huddle_sub_mode_block: { huddle_sub_mode: { selected_option: { value: 'dm' } } },
+            },
+          },
+        },
+      },
+      client,
+      logger: { error: mock.fn() },
+    });
+    assert.equal(store.listHuddleSubscriptionsForUser('UMANAGER').length, 0);
+    store.close();
+  });
+
+  it('counts the Daily Update as sent when only the follow-up message fails', async () => {
+    const { store, handlers, client } = await setup();
+    store.updateSettings({ daily_update_thread_enabled: true, daily_update_thread_message: 'thread here' });
+    store.saveDraft({ main_update_text: 'Today update' });
+    let posts = 0;
+    client.chat.postMessage = mock.fn(async () => {
+      posts += 1;
+      if (posts === 2) {
+        throw new Error('ratelimited');
+      }
+      return { ts: '111.222' };
+    });
+
+    await handlers['action:send_daily_update']({
+      ack: mock.fn(),
+      body: { user: { id: 'UOWNER' }, view: { state: { values: THREAD_TOGGLE_STATE } } },
+      client,
+      logger: { error: mock.fn() },
+    });
+
+    assert.equal(store.getDraft().main_update_text, '', 'the draft is cleared, so Send cannot post it twice');
+    assert(JSON.stringify(lastHome(client)).includes('follow-up message could not be posted'));
+    store.close();
+  });
+});
+
+describe('App Home: what a second review found', () => {
+  async function setup({ botChannelIds = ['Crandom', 'Csecret'] } = {}) {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-home-review-'));
+    const databasePath = path.join(tempDir, 'asteria.sqlite');
+    createdPaths.push(databasePath);
+    const store = await createStore(databasePath);
+    store.updateSettings({ personal_channel_owner_id: 'UOWNER', personal_channel_id: 'C123', timezone: 'UTC' });
+    return { store, handlers: createHandlerTestHarness({ store, botChannelIds }), client: createClient() };
+  }
+  const lastHome = (client) => JSON.stringify(client.views.publish.mock.calls.at(-1).arguments[0].view);
+
+  it('removes a notification for a private channel the person is not in, when their tab is drawn', async () => {
+    const { store, handlers, client } = await setup();
+    store.upsertHuddleChannel({ channelId: 'Crandom', name: 'random', isPrivate: false });
+    store.upsertHuddleChannel({ channelId: 'Csecret', name: 'secret', isPrivate: true, ownerIds: ['USOMEONE'] });
+    // Saved under the old rule, which let a manager of any channel pick every
+    // private one. Still stored, so still sent, until somebody takes it out.
+    store.upsertHuddleSubscription({ userId: 'UMANAGER', channelId: 'Csecret', mode: 'dm', message: '' });
+    store.upsertHuddleSubscription({ userId: 'UMANAGER', channelId: 'Crandom', mode: 'dm', message: '' });
+    client.conversations = {
+      info: mock.fn(async ({ channel }) => ({ channel: { id: channel, is_private: channel === 'Csecret' } })),
+      members: mock.fn(async () => ({ members: ['USOMEONE'] })),
+    };
+
+    await handlers.publishTab(client, 'UMANAGER', 'huddles', 'notifications');
+
+    assert.deepEqual(
+      store.listHuddleSubscriptionsForUser('UMANAGER').map((sub) => sub.channelId),
+      ['Crandom'],
+      'the private one is gone, the public one is kept',
+    );
+    assert(!lastHome(client).includes('Csecret'), 'and it is not on the tab');
+    store.close();
+  });
+
+  it('removes nothing when Slack cannot say who is in the channel', async () => {
+    const { store, handlers, client } = await setup();
+    store.upsertHuddleChannel({ channelId: 'Csecret', name: 'secret', isPrivate: true, ownerIds: ['USOMEONE'] });
+    store.upsertHuddleSubscription({ userId: 'UMEMBER', channelId: 'Csecret', mode: 'dm', message: '' });
+    client.conversations = {
+      info: mock.fn(async ({ channel }) => ({ channel: { id: channel, is_private: true } })),
+      members: mock.fn(async () => {
+        throw new Error('ratelimited');
+      }),
+    };
+
+    await handlers.publishTab(client, 'UMEMBER', 'huddles', 'notifications');
+
+    assert.equal(store.listHuddleSubscriptionsForUser('UMEMBER').length, 1, 'a blip is not a reason to delete it');
+    store.close();
+  });
+
+  it('loads the tab it is going to draw, not the one that was asked for', async () => {
+    const { store, handlers, client } = await setup({ botChannelIds: ['Cmine'] });
+    store.upsertHuddleChannel({ channelId: 'Cmine', name: 'mine', isPrivate: false, ownerIds: ['UMANAGER'] });
+
+    // A manager has no Channel Management tabs. Sent to one, they are shown
+    // their channels, which used to be drawn empty because nothing was loaded.
+    await handlers.publishTab(client, 'UMANAGER', 'channels', 'daily-update');
+    const asked = lastHome(client);
+    await handlers.publishTab(client, 'UMANAGER', 'huddles', 'huddle-channels');
+    const direct = lastHome(client);
+
+    assert(!asked.includes('No huddle channels yet'));
+    assert.equal(asked, direct, 'the same view either way');
+    store.close();
+  });
+
+  it('puts Add above a long list of notifications, where it cannot be cut off', async () => {
+    const { store, handlers, client } = await setup({
+      botChannelIds: Array.from({ length: 70 }, (_, index) => `C${String(index).padStart(3, '0')}`),
+    });
+    for (let index = 0; index < 70; index += 1) {
+      const channelId = `C${String(index).padStart(3, '0')}`;
+      store.upsertHuddleChannel({ channelId, name: `c${index}`, isPrivate: false });
+      store.upsertHuddleSubscription({ userId: 'UMEMBER', channelId, mode: 'dm', message: '' });
+    }
+
+    await handlers.publishTab(client, 'UMEMBER', 'huddles', 'notifications');
+
+    const view = client.views.publish.mock.calls.at(-1).arguments[0].view;
+    assert(view.blocks.length <= 100);
+    assert(JSON.stringify(view).includes('open_huddle_notification_modal'), 'Add is still there');
     store.close();
   });
 });

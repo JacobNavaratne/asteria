@@ -72,7 +72,7 @@ describe('a huddle link the bot posts actually resolves', () => {
     harness = createDashboardServer({
       store,
       client: {},
-      botChannels: { list: async () => [CHANNEL], names: async () => ({}) },
+      botChannels: { list: async () => [CHANNEL], names: async () => ({}), team: async () => 'T0TESTTEAM' },
       logger: { warn() {}, info() {}, error() {} },
     });
     await harness.listen(0, '127.0.0.1');
@@ -88,7 +88,7 @@ describe('a huddle link the bot posts actually resolves', () => {
     oauth = createDashboardServer({
       store,
       client: {},
-      botChannels: { list: async () => [CHANNEL], names: async () => ({}) },
+      botChannels: { list: async () => [CHANNEL], names: async () => ({}), team: async () => 'T0TESTTEAM' },
       logger: {
         warn: (...args) => oauthWarnings.push(args.map(String).join(' ')),
         info() {},

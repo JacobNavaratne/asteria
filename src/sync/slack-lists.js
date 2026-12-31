@@ -11,6 +11,8 @@ const COLUMN_TYPE_CHECKBOX = 'checkbox';
 const COLUMN_TYPE_DATE = 'date';
 const COLUMN_TYPE_TODO_COMPLETED = 'todo_completed';
 const COLUMN_TYPE_TODO_DUE_DATE = 'todo_due_date';
+/** 100 rows a page, so this is a list of two thousand items. */
+const MAX_PAGES = 20;
 
 /**
  * @param {SlackListDeps} deps
@@ -30,16 +32,33 @@ export function createSlackListClient({ client }) {
    */
   async function listItems(inputListId, limit = 100) {
     const listId = requireListId(inputListId);
-    const response = await client.slackLists.items.list({ list_id: listId, include_list: true, limit });
-    const metadataSchema = response?.list?.list_metadata?.schema;
-    const responseSchema = response?.list?.schema;
-    const columns = Array.isArray(metadataSchema)
-      ? metadataSchema
-      : Array.isArray(responseSchema)
-        ? responseSchema
-        : [];
+    let columns = [];
+    const items = [];
+    let cursor = '';
+    // Every page, not only the first. A list with more rows than one page
+    // holds used to have everything past the first hundred ignored.
+    for (let page = 0; page < MAX_PAGES; page += 1) {
+      const response = await client.slackLists.items.list({
+        list_id: listId,
+        include_list: page === 0,
+        limit,
+        ...(cursor ? { cursor } : {}),
+      });
+      if (page === 0) {
+        const metadataSchema = response?.list?.list_metadata?.schema;
+        const responseSchema = response?.list?.schema;
+        columns = Array.isArray(metadataSchema) ? metadataSchema : Array.isArray(responseSchema) ? responseSchema : [];
+      }
+      if (Array.isArray(response?.items)) {
+        items.push(...response.items);
+      }
+      cursor = response?.response_metadata?.next_cursor || '';
+      // `limit` under a full page is a caller that only wants the columns.
+      if (!cursor || limit < 100) {
+        break;
+      }
+    }
     const columnMap = new Map(columns.map((column) => [column.id, column]));
-    const items = Array.isArray(response?.items) ? response.items : [];
     return { items, columns, columnMap };
   }
 
@@ -186,27 +205,6 @@ export function createSlackListClient({ client }) {
     });
   }
 
-  /**
-   * Create a new item in the list with the given name (primary text column).
-   * @param {{ listId: string, name: string, columnMap: Map<string, SlackListColumn> }} input
-   */
-  async function addItem(input) {
-    const listId = requireListId(input.listId);
-    const primaryColumn = Array.from(input.columnMap.values()).find(
-      (column) => column.is_primary_column || column.type === COLUMN_TYPE_TEXT,
-    );
-    const columnId =
-      primaryColumn?.id ?? Array.from(input.columnMap.values()).find((column) => column.type === COLUMN_TYPE_TEXT)?.id;
-    if (!columnId) {
-      throw new Error('List has no text column to create items against');
-    }
-    const response = await client.slackLists.items.create({
-      list_id: listId,
-      initial_fields: [{ column_id: columnId, text: input.name }],
-    });
-    return response?.item ?? response;
-  }
-
   return {
     listItems,
     extractItemName,
@@ -214,6 +212,5 @@ export function createSlackListClient({ client }) {
     extractDueDate,
     extractAddedBy,
     setItemCompletion,
-    addItem,
   };
 }

@@ -33,7 +33,9 @@ Asteria is split into two halves: **Asteria Channel Management**, which runs you
 - Owner-only configuration access with restricted views for everyone else.
 - Two-way Todoist ⇄ Slack List sync: list additions become Todoist tasks, completing a Todoist task marks the list item done and posts a message.
 - **Asteria Huddles**: when a huddle in your workspace ends, Asteria DMs for an optional review with total duration, attendance, and the longest / shortest message in the huddle chat.
-- SQLite persistence for settings, drafts, send history, question history, reminder state, and welcome deduplication.
+- SQLite or Orchard Postgres persistence with batched, atomic local saves.
+- Private channel names and Huddle details are only shown to the owner, channel managers and people Slack confirms are members.
+- Sign in with Hack Club, optional Sign in with Slack, or a one-time link the bot DMs with `dashboard`.
 - Socket Mode operation with no public webhook server.
 - Optional status RSS feed for your bot (great for a Nest uptime monitor).
 
@@ -44,7 +46,7 @@ Asteria is split into two halves: **Asteria Channel Management**, which runs you
 - The Asteria Slack app, created from `manifest.json`.
 - A Slack Bot User OAuth Token.
 - A Slack App-Level Token with the `connections:write` scope.
-- Optional: a Hack Club AI API key (only used for the optional Daily Question).
+- Optional: a Hack Club AI API key for the Daily Question and @Asteria mention replies.
 - A Hack Club Auth OAuth app (client ID and secret) for signing in to the website.
 - A Hack Club Nest server (or any Debian-based server) to run it on.
 
@@ -90,14 +92,17 @@ If you change scopes in the manifest later, reinstall the app in Slack so the ne
 | ------------------------------- | -------- | --------------------------------------------------------- | ---------------------------------- |
 | `SLACK_BOT_TOKEN`               | Yes      | Bot token used for Web API calls and message posting.     | None                               |
 | `SLACK_APP_TOKEN`               | Yes      | App-level token used for Socket Mode.                     | None                               |
-| `SLACK_SIGNING_SECRET`          | Yes      | Loaded for Bolt configuration consistency.                | None                               |
+| `SLACK_SIGNING_SECRET`          | No       | Not needed in Socket Mode.                                | None                               |
 | `PERSONAL_CHANNEL_OWNER_ID`     | Yes      | Slack user ID of the only person allowed to edit Asteria. | None                               |
 | `PERSONAL_CHANNEL_ID`           | Yes      | The Slack channel Asteria manages.                        | None                               |
-| `HACKCLUB_AUTH_CLIENT_ID`       | Yes      | Hack Club Auth app client ID.                              | None                               |
-| `HACKCLUB_AUTH_CLIENT_SECRET`   | Yes      | Hack Club Auth app client secret.                          | None                               |
+| `HACKCLUB_AUTH_CLIENT_ID`       | Optional | Hack Club Auth app client ID.                              | None                               |
+| `HACKCLUB_AUTH_CLIENT_SECRET`   | Optional | Hack Club Auth app client secret.                          | None                               |
+| `HACKCLUB_AUTH_REDIRECT_URI`    | Optional | Override the registered Hack Club Auth callback URL.       | `<PUBLIC_URL>/auth/hackclub/callback` |
+| `SLACK_CLIENT_ID`               | Optional | Slack app client ID for Sign in with Slack.               | None                               |
+| `SLACK_CLIENT_SECRET`           | Optional | Slack app client secret for Sign in with Slack.           | None                               |
 | `PUBLIC_URL`                    | Yes      | Public origin, used for auth redirects and DM links.       | `https://asteria.navaratne.uk`       |
-| `HACKCLUB_AI_KEY`               | No       | Hack Club AI API key (only for Daily Questions).            | None                               |
-| `HACKCLUB_AI_MODEL`             | No       | Hack Club AI model to use for Daily Questions.            | `qwen/qwen3-32b`                   |
+| `HACKCLUB_AI_KEY`               | No       | Hack Club AI key for the Daily Question and mention replies. | None                             |
+| `HACKCLUB_AI_MODEL`             | No       | Hack Club AI model for the Daily Question and mention replies. | `qwen/qwen4-35b-a3b`            |
 | `HACKCLUB_AI_BASE_URL`          | No       | OpenAI-compatible Hack Club AI base URL.                  | `https://ai.hackclub.com/proxy/v1` |
 | `ASTERIA_DB_PATH`               | No       | Path to the SQLite database file.                         | `./data/asteria.sqlite`            |
 | `ASTERIA_LOG_LEVEL`             | No       | Bolt log level.                                           | `info`                             |
@@ -161,6 +166,8 @@ Asteria is designed for a Hack Club Nest server. Nest servers are reachable at `
 6. Start the app with `npm start`, or install the systemd services below.
 
 The SQLite database persists on disk at the path in `ASTERIA_DB_PATH`, so restarts do not wipe settings, drafts, or history.
+
+The bot holds the whole database in memory and writes it out as it changes, so **never open that file with a second process while the bot is running**: a second writer overwrites the live copy. Stop the service before running any maintenance script against it.
 
 ## systemd
 
@@ -291,6 +298,7 @@ Asteria uses the OpenAI-compatible Hack Club AI endpoint at `https://ai.hackclub
 - Huddle review prompt not arriving: confirm the app was reinstalled after adding `users:read`, the history scopes, and the `user_huddle_changed` / `message.*` event subscriptions — the bot only sees huddles once its own event subscriptions are live.
 - Owner sees the restricted view: verify `PERSONAL_CHANNEL_OWNER_ID` matches the Slack user who is opening App Home.
 - AI errors: verify `HACKCLUB_AI_KEY` and `HACKCLUB_AI_MODEL`, and check the server logs for the request failure.
+- Sign in fails: check `HACKCLUB_AUTH_CLIENT_ID` / `HACKCLUB_AUTH_CLIENT_SECRET` and the registered callback, or set `SLACK_CLIENT_ID` / `SLACK_CLIENT_SECRET` and `<PUBLIC_URL>/auth/slack/callback` for Sign in with Slack. The DM `dashboard` link works without either.
 - Timezone issues: use a valid IANA timezone and save the setting again.
 - Permissions or scope errors: reinstall the app after changing the manifest.
 - Status feed is empty: confirm `asteria-status` is running, `ASTERIA_STATUS_URL` is your public URL, and your Nest subdomain points at `ASTERIA_STATUS_PORT`.

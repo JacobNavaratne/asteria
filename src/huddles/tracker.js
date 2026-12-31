@@ -1,4 +1,6 @@
+import { createChannelMembers } from '../services/channel-members.js';
 import { resolveDisplayNames, sendDirectMessage } from '../services/slack.js';
+import { neutralizeMentions } from '../utils/messages.js';
 import { computeHuddlePoints, parseParticipantHistory } from './points.js';
 import {
   computeHuddleStats,
@@ -40,6 +42,14 @@ const BACKFILL_CHANNEL_SPACING_MS = 250;
 // A huddle found by that catch-up which started longer ago than this does not
 // get a "huddle started" announcement; it is already well under way.
 const BACKFILL_QUIET_START_SECONDS = 120;
+// Huddle-start notifications. Everyone who wants the same line is mentioned in
+// one message, this many to a message, so a popular channel gets a couple of
+// posts and not one per subscriber.
+const MENTIONS_PER_NOTIFICATION = 25;
+// Past this many different custom lines the rest share the standard one.
+const MAX_CUSTOM_NOTIFICATIONS = 5;
+const NOTIFICATION_MESSAGE_LIMIT = 300;
+const NOTIFICATION_DMS_AT_ONCE = 4;
 
 function parseJsonArray(value) {
   try {
@@ -158,6 +168,8 @@ export function createHuddleTracker({
   ownerId = '',
   botChannels,
   aiService = null,
+  // Who is in a private channel, shared with the dashboard and the App Home.
+  channelMembers: injectedChannelMembers = null,
   baseUrl = '',
   // Scanning recent history at boot costs one `conversations.history` call per
   // channel, so it is opted into by the process that owns the socket rather
@@ -368,7 +380,7 @@ export function createHuddleTracker({
     if (!threadTs) {
       return '';
     }
-    return store.listHuddles().find((h) => h.thread_root_ts === threadTs)?.channel_id || '';
+    return store.getHuddleByThreadRoot(threadTs)?.channel_id || '';
   }
 
   function mayTriggerInChannel(rules, userId) {
@@ -379,19 +391,7 @@ export function createHuddleTracker({
   }
 
   async function announceTrackingToThread(huddle) {
-    if (!huddle.channel_id || !huddle.thread_root_ts) {
-      return;
-    }
-    try {
-      await client.chat.postMessage({
-        channel: huddle.channel_id,
-        thread_ts: huddle.thread_root_ts,
-        ...buildOptOutPrompt(huddle.call_id),
-      });
-    } catch (error) {
-      logger.warn?.(`Could not post huddle tracking notice for ${huddle.call_id}`, error);
-      noteHuddleError(huddle.call_id, 'tracking_notice', error, huddle.channel_id);
-    }
+    return postToHuddleThread(huddle, buildOptOutPrompt(huddle.call_id));
   }
 
   // Posts into the huddle's own thread so the link, the summary and the prompt
@@ -420,6 +420,41 @@ export function createHuddleTracker({
   }
 
   /**
+   * A private channel's huddles are only announced to people who are still in
+   * it. A subscription outlives membership: somebody who has left the channel,
+   * or who could pick it under an older and looser rule, would otherwise keep
+   * being sent "a huddle just started" for a channel they cannot see. The
+   * owner and the channel's managers are always told. If Slack cannot say who
+   * is in the channel, nobody else is told this once.
+   */
+  let channelMembers = injectedChannelMembers;
+  async function subscribersStillAllowed(channelId, subscribers) {
+    if (subscribers.length === 0) {
+      return subscribers;
+    }
+    const live = botChannels?.privacy?.(channelId);
+    const known = live === 0 || live === 1 ? live : Number(store.getHuddleChannel?.(channelId)?.is_private);
+    if (known !== 1) {
+      return subscribers;
+    }
+    channelMembers ||= createChannelMembers({ client, logger });
+    const managers = channelRules(channelId).ownerIds;
+    const allowed = [];
+    for (const subscriber of subscribers) {
+      const { userId } = subscriber;
+      if (userId === ownerId || managers.includes(userId)) {
+        allowed.push(subscriber);
+        continue;
+      }
+      const member = await channelMembers.check(channelId, userId).catch(() => null);
+      if (member === true) {
+        allowed.push(subscriber);
+      }
+    }
+    return allowed;
+  }
+
+  /**
    * Tell people who opted in to huddle-start notifications for this channel.
    * Thread mode mentions them in the huddle thread, DM mode messages them
    * directly, both does each; their custom message replaces the default text.
@@ -429,56 +464,90 @@ export function createHuddleTracker({
     if (!huddle?.channel_id) {
       return;
     }
-    const subscribers = store.listHuddleSubscriptionsForChannel?.(huddle.channel_id) || [];
+    const subscribers = await subscribersStillAllowed(
+      huddle.channel_id,
+      store.listHuddleSubscriptionsForChannel?.(huddle.channel_id) || [],
+    );
     if (subscribers.length === 0) {
       return;
     }
     const url = huddleUrl(huddle.call_id);
-    const defaultBody = `:headphones: A huddle just started in <#${huddle.channel_id}>!`;
-    const threadLines = [];
+    const standard = `:headphones: A huddle just started in <#${huddle.channel_id}>!`;
+    // The custom line is something a member typed and the bot posts, so any
+    // mention in it is defused first. Done here as well as when it is saved,
+    // because lines saved before that check existed are still in the database.
+    const bodyFor = (sub) =>
+      neutralizeMentions(String(sub.message || '').trim()).slice(0, NOTIFICATION_MESSAGE_LIMIT) || standard;
+
+    // Thread mode: one message per distinct line, mentioning everybody who
+    // asked for it. This used to be one message per subscriber, posted one
+    // after another, which buried the thread and held up the huddle itself.
+    const threadGroups = new Map([[standard, []]]);
+    const dms = [];
     for (const sub of subscribers) {
-      const body = String(sub.message || '').trim() || defaultBody;
-      const wantsThread = sub.mode === 'thread' || sub.mode === 'both';
-      const wantsDm = sub.mode === 'dm' || sub.mode === 'both';
-      if (wantsThread) {
-        // One message in the thread, one line per person: pinging five people
-        // used to post five separate thread messages.
-        threadLines.push(`<@${sub.userId}> ${body}`);
+      const body = bodyFor(sub);
+      if (sub.mode === 'thread' || sub.mode === 'both') {
+        const key = threadGroups.has(body) || threadGroups.size <= MAX_CUSTOM_NOTIFICATIONS ? body : standard;
+        if (!threadGroups.has(key)) {
+          threadGroups.set(key, []);
+        }
+        threadGroups.get(key).push(sub.userId);
       }
-      if (wantsDm) {
-        const dmText = url ? `${body}\n${url}` : body;
+      if (sub.mode === 'dm' || sub.mode === 'both') {
+        dms.push({ userId: sub.userId, text: url ? `${body}\n${url}` : body });
+      }
+    }
+    for (const [body, userIds] of threadGroups) {
+      for (let index = 0; index < userIds.length; index += MENTIONS_PER_NOTIFICATION) {
+        const mentions = userIds
+          .slice(index, index + MENTIONS_PER_NOTIFICATION)
+          .map((userId) => `<@${userId}>`)
+          .join(' ');
+        await postToHuddleThread(huddle, { text: `${mentions} ${body}` });
+      }
+    }
+    // DMs go out a few at a time, in the background. Nothing waits on them, and
+    // one that fails is logged and skipped.
+    const sendNext = async () => {
+      for (let dm = dms.shift(); dm; dm = dms.shift()) {
         try {
-          await sendDirectMessage(client, sub.userId, dmText, {
-            kind: 'huddle_subscription',
-            logger,
-          });
+          await sendDirectMessage(client, dm.userId, dm.text, { kind: 'huddle_subscription', logger });
         } catch (error) {
-          logger.warn?.(`Could not DM huddle subscriber ${sub.userId}`, error);
-          noteHuddleError(huddle.call_id, 'subscriber_dm', error, huddle.channel_id);
+          logger.warn?.(`Could not DM huddle subscriber ${dm.userId}`, error);
         }
       }
-    }
-    if (threadLines.length > 0) {
-      await postToHuddleThread(huddle, { text: threadLines.join('\n') });
-    }
+    };
+    void Promise.all(Array.from({ length: Math.min(NOTIFICATION_DMS_AT_ONCE, dms.length) }, sendNext));
   }
 
   async function postReviewPromptToThread(huddle, duration) {
-    if (!huddle.channel_id || !huddle.thread_root_ts) {
+    return postToHuddleThread(huddle, buildReviewPrompt(huddle.call_id, duration));
+  }
+
+  /**
+   * Stop recording a huddle: the opt-out button, or a channel with tracking
+   * off or paused.
+   *
+   * "I've stopped tracking this huddle" has to be true. The status used to
+   * change and nothing else: joins, leaves and the roster kept being written
+   * down per person for the rest of the call. Now the intervals that are open
+   * are closed where each person was last seen, and nothing more is recorded
+   * until somebody presses Track again.
+   */
+  function stopRecordingHuddle(callId) {
+    if (!store.setHuddleOptedOut(callId)) {
       return false;
     }
-    try {
-      await client.chat.postMessage({
-        channel: huddle.channel_id,
-        thread_ts: huddle.thread_root_ts,
-        ...buildReviewPrompt(huddle.call_id, duration),
-      });
-      return true;
-    } catch (error) {
-      logger.warn?.(`Could not post huddle review prompt to thread for ${huddle.call_id}`, error);
-      noteHuddleError(huddle.call_id, 'review_prompt', error, huddle.channel_id);
-      return false;
+    const now = nowEpochSeconds();
+    for (const member of store.listHuddleMembers(callId)) {
+      const lastSeen = Number(member.last_seen_at) || 0;
+      if (lastSeen > 0) {
+        store.closeHuddleAttendance(callId, member.user_id, Math.min(lastSeen, now));
+      }
     }
+    store.closeAllOpenHuddleAttendance(callId, now);
+    store.clearHuddleMembers?.(callId);
+    return true;
   }
 
   /**
@@ -519,10 +588,10 @@ export function createHuddleTracker({
       );
       return;
     }
-    if (membership === 'no' || channelRules(existing.channel_id || '').banned) {
-      // Asteria ignores huddles that happen in channels it is not in, and
-      // channels the super admin has banned the bot from. Delete the row so it
-      // cannot leak into stats, pages or the leaderboard later.
+    if (channelRules(existing.channel_id || '').banned) {
+      // Asteria ignores huddles in channels the super admin has banned the bot
+      // from. Delete the row so it cannot leak into stats, pages or the
+      // leaderboard later.
       store.recordTriggerLog({
         userId: '',
         action: 'huddle_ignored',
@@ -532,7 +601,11 @@ export function createHuddleTracker({
       store.deleteHuddle?.(callId);
       return;
     }
-    if (!store.setHuddleStatus(callId, 'ended', endedAt)) {
+    // An opted out huddle keeps that status when it ends. Marked "ended" it
+    // was indistinguishable from an ordinary huddle, so it turned up in
+    // people's Wrapped and in the recent list, and a re-score would have
+    // awarded it points. The end time is still recorded.
+    if (!store.setHuddleStatus(callId, wasOptedOut ? 'opted_out' : 'ended', endedAt)) {
       return;
     }
     // Members are only marked out of a huddle when Slack tells us they left, and
@@ -544,6 +617,18 @@ export function createHuddleTracker({
     }
     const huddle = store.getHuddle(callId);
     if (!huddle) {
+      return;
+    }
+    if (membership === 'no') {
+      // The bot was taken out of the channel while the huddle ran. It is closed
+      // so it stops being polled, and that is all: a huddle in a channel the
+      // bot is not in is never scored or posted about.
+      store.recordTriggerLog({
+        userId: '',
+        action: 'huddle_unscored_left_channel',
+        detail: callId,
+        channelId: huddle.channel_id || '',
+      });
       return;
     }
     const awards = await awardHuddlePoints(huddle);
@@ -729,6 +814,12 @@ export function createHuddleTracker({
       store.setUserHuddleState({ userId, callId, isIn: true });
       return;
     }
+    if (known.status === 'opted_out') {
+      // Tracking is off for this huddle. Where the person is right now is kept,
+      // so a later "Track again" knows who is inside; nothing else is recorded.
+      store.setUserHuddleState({ userId, callId, isIn: true });
+      return;
+    }
     // Slack re-sends `in_a_huddle` for the same call on every presence change
     // (mute, camera, screenshare). The state refresh is still useful, but it is
     // not a new join, so it must not add another log row.
@@ -767,7 +858,7 @@ export function createHuddleTracker({
     // dropped entirely, which left the person flagged as inside and got them
     // replayed as a fresh join once the channel was confirmed.
     store.setUserHuddleState({ userId, callId: '', isIn: false });
-    if (!known?.channel_id) {
+    if (!known?.channel_id || known.status === 'opted_out') {
       return;
     }
     store.closeHuddleAttendance(callId, userId, leftAt);
@@ -848,10 +939,14 @@ export function createHuddleTracker({
    * moment somebody was *seen inside*, never at "now", so a poll can never
    * credit a second nobody witnessed.
    */
-  function reconcileRosterPresence(room, { source = 'poll' } = {}) {
+  function reconcileRosterPresence(room) {
     const callId = room?.id;
     const current = Array.isArray(room?.participants) ? room.participants.filter(Boolean) : null;
     if (!callId || !current) {
+      return null;
+    }
+    // Opted out means nothing about who is in the room is written down.
+    if (store.getHuddle(callId)?.status === 'opted_out') {
       return null;
     }
     const observedAt = nowEpochSeconds();
@@ -860,17 +955,15 @@ export function createHuddleTracker({
 
     // Rostered first, so somebody who is both in the history and in the room
     // ends up with one row rather than the history row overwriting the live one.
-    if (source !== 'poll') {
-      for (const userId of room.participant_history || []) {
-        if (userId && !store.getHuddleMember(callId, userId)) {
-          store.upsertHuddleMember({
-            callId,
-            userId,
-            firstSeenAt: room.date_start || 0,
-            lastSeenAt: room.date_start || 0,
-            isIn: false,
-          });
-        }
+    for (const userId of room.participant_history || []) {
+      if (userId && !store.getHuddleMember(callId, userId)) {
+        store.upsertHuddleMember({
+          callId,
+          userId,
+          firstSeenAt: room.date_start || 0,
+          lastSeenAt: room.date_start || 0,
+          isIn: false,
+        });
       }
     }
 
@@ -963,7 +1056,7 @@ export function createHuddleTracker({
       if (!room?.id) {
         continue;
       }
-      reconcileRosterPresence(room, { source: 'sample' });
+      reconcileRosterPresence(room);
       const endedAt = Math.min(Number(room.date_end) || 0, nowEpochSeconds());
       if (endedAt > huddle.started_at) {
         await finalizeHuddle(huddle.call_id, endedAt);
@@ -976,7 +1069,7 @@ export function createHuddleTracker({
     for (const huddle of store.listActiveHuddles()) {
       const room = await fetchRoomState(huddle).catch(() => null);
       if (room) {
-        reconcileRosterPresence(room, { source: 'startup' });
+        reconcileRosterPresence(room);
       }
     }
   }
@@ -987,14 +1080,35 @@ export function createHuddleTracker({
       return;
     }
     const channelId = message.channel || room.channels?.[0] || '';
+    const endedAt = Number(room.date_end) || null;
+    // A catch-up scan reads the last fifty messages of a channel, and most of
+    // the huddles in there finished long ago. One this bot never tracked is
+    // history, not news: it used to be treated as having "just ended", so
+    // joining a channel (or restarting) posted a points summary and a review
+    // prompt into every old huddle thread in sight. One already closed has
+    // nothing left to do either.
+    if (backfill && endedAt) {
+      const known = store.getHuddle(room.id);
+      if (!known || known.status === 'ended') {
+        return;
+      }
+    }
     // The invariant, enforced at the only point that can know the channel: a
     // huddle in a channel Asteria is not in is not recorded, scored, reviewed,
     // linked, repaired or shown anywhere. It is dropped on the floor.
     if (!(await isBotChannel(channelId))) {
       return;
     }
+    // Read after the await above and with nothing awaited before the write
+    // below, so two messages about the same new huddle cannot both decide they
+    // are the first.
     const existing = store.getHuddle(room.id);
-    const endedAt = room.date_end || null;
+    const wasPlaceholder = existing?.status === 'unverified';
+    // A join event usually beats the thread message, and leaves a placeholder
+    // behind. That is still the first time this huddle has been confirmed, so
+    // it is announced. Treating the placeholder as "already known" is why most
+    // huddles got no start notice, no opt-out button and no notifications.
+    const isNew = !existing || wasPlaceholder;
     const rules = channelRules(channelId || existing?.channel_id || '');
     if (rules.banned) {
       // Banned channels cannot use the bot at all, including huddle tracking.
@@ -1016,7 +1130,10 @@ export function createHuddleTracker({
       // posted as a reply to itself. With no root there is no thread to ask in
       // and the prompt is skipped and logged instead.
       threadRootTs: room.thread_root_ts || '',
-      participantHistory: room.participant_history || [],
+      // Not for a huddle nobody is meant to be recorded in. An empty list
+      // leaves the stored one as it is, so who joined after an opt-out, or in
+      // a channel with tracking off, is never written down.
+      participantHistory: existing?.status === 'opted_out' || !rules.tracking ? [] : room.participant_history || [],
       // The thread message is Slack telling us about this huddle, so its own
       // timestamp is when we last heard anything, not the moment we wrote.
       lastSeenAt: slackTsToEpochSeconds(message.ts) || (endedAt ?? 0),
@@ -1035,7 +1152,25 @@ export function createHuddleTracker({
         winners: [],
       });
     }
-    if (existing?.status === 'unverified') {
+    if (!rules.tracking) {
+      // The channel has tracking off or paused. The huddle itself is kept, so
+      // there is still a timeline of when calls happened, but who was in it is
+      // not recorded and it is never announced, reviewed or scored. This also
+      // covers tracking being switched off while the huddle was running.
+      if (stopRecordingHuddle(room.id) && isNew) {
+        store.recordTriggerLog({
+          userId: '',
+          action: rules.paused ? 'huddle_tracking_paused' : 'huddle_tracking_disabled',
+          detail: room.id,
+          channelId,
+        });
+      }
+      if (endedAt) {
+        await finalizeHuddle(room.id, endedAt);
+      }
+      return;
+    }
+    if (wasPlaceholder) {
       // The channel is confirmed, so this huddle is ours and the placeholder can
       // be promoted. Slack reported joins while it was held, and those were not
       // recorded as attendance, so they are replayed from the live user state.
@@ -1050,39 +1185,29 @@ export function createHuddleTracker({
     // because a list with no times cannot become attendance without inventing
     // an overcount, while everybody in `participants` is in the room right now
     // and gets an interval from this moment on.
-    reconcileRosterPresence(room, { source: backfill ? 'backfill' : 'thread' });
-    if (!rules.tracking) {
-      // The channel has tracking off or paused: record the huddle silently so we
-      // still have a timeline, but never announce it, review it or award points.
-      if (!existing) {
-        store.setHuddleOptedOut(room.id);
-        store.recordTriggerLog({
-          userId: '',
-          action: rules.paused ? 'huddle_tracking_paused' : 'huddle_tracking_disabled',
-          detail: room.id,
-          channelId,
-        });
-      } else if (store.getHuddle(room.id)?.status === 'active') {
-        // tracking was switched off while this huddle was already running
-        store.setHuddleOptedOut(room.id);
-      }
-      if (endedAt) {
-        await finalizeHuddle(room.id, endedAt);
-      }
-      return;
-    }
+    reconcileRosterPresence(room);
     // A huddle found by the startup catch-up that has been running for a while
     // does not get a "started" announcement. Nobody wants the bot to announce a
     // call that began before it woke up, and it is the fastest way to get muted.
-    const lateStart =
-      backfill &&
-      Number(room.date_start) > 0 &&
-      nowEpochSeconds() - Number(room.date_start) > BACKFILL_QUIET_START_SECONDS;
-    if (!existing && !endedAt && !lateStart) {
+    const runningAWhile =
+      Number(room.date_start) > 0 && nowEpochSeconds() - Number(room.date_start) > BACKFILL_QUIET_START_SECONDS;
+    const lateStart = backfill && runningAWhile;
+    if (isNew && !endedAt && !lateStart) {
       const opened = store.getHuddle(room.id);
+      // On disk before anything is posted. If the process dies in the next
+      // couple of seconds, the restart must find this huddle already known,
+      // or it announces it and pings every subscriber a second time.
+      store.flush?.();
       await announceHuddleStart(opened);
       await announceTrackingToThread(opened);
-      await notifyHuddleSubscribers(opened);
+      // The people in it are still told it is being tracked, and how to stop
+      // that, whenever the bot first picks a huddle up. But subscribers are
+      // not told "a huddle just started" about one that is hours old: that
+      // happens when the first message was missed and Slack later edits it
+      // because somebody joined.
+      if (!runningAWhile) {
+        await notifyHuddleSubscribers(opened);
+      }
     }
     if (endedAt) {
       await finalizeHuddle(room.id, endedAt);
@@ -1170,7 +1295,17 @@ export function createHuddleTracker({
         continue;
       }
       const room = await fetchRoomState(huddle);
-      if (!room?.date_end) {
+      if (!room) {
+        // The thread cannot be read: it was deleted, the channel was archived,
+        // or the bot was removed. Such a huddle used to stay "active" for good,
+        // asked about every thirty seconds and never answered. After an hour
+        // with no sign of anybody it is closed where somebody was last seen.
+        if (now - Math.max(lastActivity, huddle.started_at) >= UNVERIFIABLE_QUIET_SECONDS) {
+          await finalizeHuddle(huddle.call_id, Math.max(lastActivity, huddle.started_at + 1));
+        }
+        continue;
+      }
+      if (!room.date_end) {
         continue;
       }
       // The end time is only ever moved earlier, so a late poll that reads an
@@ -1193,6 +1328,9 @@ export function createHuddleTracker({
       .then((result) => result?.user_id || '')
       .catch((error) => {
         logger.error('Failed to resolve bot user id', error);
+        // Not remembered. One failed call at startup used to leave the bot
+        // deaf to every mention until it was restarted.
+        botUserIdPromise = null;
         return '';
       });
     return botUserIdPromise;
@@ -1254,6 +1392,12 @@ export function createHuddleTracker({
     if (!event?.channel || !event?.user || event.user !== (await getBotUserId())) {
       return;
     }
+    // The lists of channels the bot is in are a few minutes stale by design,
+    // and neither includes this one yet. Without dropping them, a huddle
+    // already running here was ignored and new ones went untracked until the
+    // caches happened to expire.
+    membershipCache.ids = null;
+    botChannels?.invalidate?.();
     await backfillChannelHuddles(event.channel, eventClient);
   }
 
@@ -1526,12 +1670,13 @@ export function createHuddleTracker({
   }
 
   async function handleHuddleMention({ message, channel, client: eventClient }) {
-    const threadTs = message?.thread_ts ?? '';
-    const botUserId = await getBotUserId();
-    if (!threadTs && !botUserId) {
+    // Cheapest test first: this runs for every message the bot can see.
+    if (message?.bot_id || typeof message?.text !== 'string' || !message.text.includes('<@')) {
       return;
     }
-    if (!botUserId || !message?.text?.includes(`<@${botUserId}>`)) {
+    const threadTs = message?.thread_ts ?? '';
+    const botUserId = await getBotUserId();
+    if (!botUserId || !message.text.includes(`<@${botUserId}>`)) {
       return;
     }
     const replyClient = eventClient ?? client;
@@ -1567,7 +1712,9 @@ export function createHuddleTracker({
       return;
     }
     const mentionText = stripBotMention(message.text, botUserId);
-    let huddle = store.listHuddles().find((h) => h.thread_root_ts === threadTs);
+    // Only the huddle whose thread this is. A mention outside any thread falls
+    // back to the active huddle in the same channel, never a stranger's huddle.
+    let huddle = store.getHuddleByThreadRoot(threadTs);
     if (!huddle && !threadTs && channelId) {
       huddle = store.listActiveHuddles().find((h) => h.channel_id === channelId) || null;
     }
@@ -1834,6 +1981,13 @@ export function createHuddleTracker({
     if (!reactivated && store.getHuddle(callId)?.status !== 'active') {
       return;
     }
+    if (reactivated) {
+      // Nothing was recorded while tracking was off, so everybody known to be
+      // inside starts counting from now. The roster sample fills in the rest.
+      for (const row of store.listUsersInHuddleSince(callId)) {
+        await applyJoin(row.user_id, callId);
+      }
+    }
     store.recordTriggerLog({
       userId,
       action: 'huddle_track_again',
@@ -2069,7 +2223,7 @@ export function createHuddleTracker({
     if (!callId) {
       return;
     }
-    if (!store.setHuddleOptedOut(callId)) {
+    if (!stopRecordingHuddle(callId)) {
       return;
     }
     store.recordTriggerLog({
@@ -2370,11 +2524,22 @@ export function createHuddleTracker({
 
   app.message(async (payload) => {
     const message = payload.message ?? payload.event ?? payload;
-    if (isHuddleRoomMessage(message)) {
+    // Slack keeps one message per huddle and edits it as people come and go and
+    // when the call ends. The first copy arrives as a huddle_thread message (or
+    // a thread_broadcast carrying the huddle room); every edit after that
+    // arrives as a message_changed wrapper around it.
+    const edited = message?.subtype === 'message_changed' ? message.message : null;
+    const huddleMessage =
+      isHuddleRoomMessage(message) && !edited
+        ? message
+        : edited && isHuddleRoomMessage(edited)
+          ? { ...edited, channel: message.channel || edited.channel, ts: message.ts || edited.ts }
+          : null;
+    if (huddleMessage) {
       // Awaited so the membership check inside can finish before anything else
       // looks at the huddle.
       try {
-        await handleHuddleThreadMessage(message);
+        await handleHuddleThreadMessage(huddleMessage);
       } catch (error) {
         logger.error('Handle huddle_thread message', error);
       }
@@ -2440,8 +2605,29 @@ export function createHuddleTracker({
     });
   }
 
+  // A pass that is still running when its next tick comes round is left to
+  // finish. With enough huddles, or Slack answering slowly, the passes used to
+  // stack up and ask the same questions several times over.
+  const oneAtATime = (task) => {
+    let running = false;
+    return async () => {
+      if (running) {
+        return;
+      }
+      running = true;
+      try {
+        await task();
+      } finally {
+        running = false;
+      }
+    };
+  };
+  const sweepTick = oneAtATime(sweepStaleHuddles);
+  const sampleTick = oneAtATime(sampleActiveHuddles);
+  const reconcileTick = oneAtATime(reconcileEndedHuddles);
+
   const sweepTimer = setInterval(() => {
-    void sweepStaleHuddles().catch((error) => {
+    void sweepTick().catch((error) => {
       logger.error('Sweep stale huddles', error);
     });
     // The golf bit keeps two Maps keyed by thread. An arm older than the
@@ -2467,20 +2653,20 @@ export function createHuddleTracker({
   sweepTimer.unref?.();
 
   const sampleTimer = setInterval(() => {
-    void sampleActiveHuddles().catch((error) => {
+    void sampleTick().catch((error) => {
       logger.error('Sample running huddles', error);
     });
   }, SAMPLE_INTERVAL_MS);
   sampleTimer.unref?.();
 
   const reconcileTimer = setInterval(() => {
-    void reconcileEndedHuddles().catch((error) => {
+    void reconcileTick().catch((error) => {
       logger.error('Reconcile ended huddles', error);
     });
   }, RECONCILE_INTERVAL_MS);
   reconcileTimer.unref?.();
   // Once at startup, so a restart does not leave yesterday's huddles open.
-  void reconcileEndedHuddles().catch((error) => {
+  void reconcileTick().catch((error) => {
     logger.error('Reconcile ended huddles', error);
   });
 

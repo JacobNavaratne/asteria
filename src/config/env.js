@@ -24,13 +24,14 @@ export function loadEnvironment() {
   return {
     slackBotToken: requireValue('SLACK_BOT_TOKEN'),
     slackAppToken: requireValue('SLACK_APP_TOKEN'),
-    slackSigningSecret: requireValue('SLACK_SIGNING_SECRET'),
+    // Socket Mode does not verify request signatures, so this is not needed
+    // to run. It is still read, for anyone who sets it.
+    slackSigningSecret: process.env.SLACK_SIGNING_SECRET ?? '',
     personalChannelOwnerId: requireValue('PERSONAL_CHANNEL_OWNER_ID'),
     personalChannelId: requireValue('PERSONAL_CHANNEL_ID'),
     // Where the dashboard lives, used to build sign in links the bot DMs out.
     publicUrl: (process.env.PUBLIC_URL || process.env.ASTERIA_PUBLIC_URL || '').replace(/\/+$/, ''),
-    // Optional. Hack Club AI is only used to write the optional daily question;
-    // everything else in Asteria works without it.
+    // Without a key the Daily Question and @Asteria mention replies are off.
     hackClubAiKey: process.env.HACKCLUB_AI_KEY ?? '',
     hackClubAiModel: process.env.HACKCLUB_AI_MODEL ?? 'qwen/qwen4-35b-a3b',
     hackClubAiBaseUrl: process.env.HACKCLUB_AI_BASE_URL ?? 'https://ai.hackclub.com/proxy/v1',

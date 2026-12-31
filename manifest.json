@@ -37,8 +37,6 @@
         "lists:read",
         "lists:write",
         "mpim:history",
-        "reactions:read",
-        "reactions:write",
         "usergroups:read",
         "usergroups:write",
         "users.profile:read",
@@ -46,8 +44,6 @@
       ]
     },
     "redirect_urls": [
-      "https://asteria.mini-jacob.hackclub.app/auth/slack/callback",
-      "https://asteria.navaratne.uk/auth/slack/callback",
       "https://asteria.navaratne.uk/auth/slack/callback",
       "https://asteria.mini-jacob.hackclub.app/auth/slack/callback"
     ],
@@ -62,9 +58,7 @@
         "message.channels",
         "message.groups",
         "message.im",
-        "message.mpim",
-        "reaction_added",
-        "reaction_removed"
+        "message.mpim"
       ]
     },
     "interactivity": {

@@ -57,6 +57,20 @@ export function registerDmDashboardLink({ app, client, auth, store, logger, base
       return;
     }
     const slackUserId = message.user;
+    // Without a public address the link would come out as a bare path,
+    // "/auth/magic?token=…", which opens nothing. Say so instead.
+    if (!/^https?:\/\//i.test(String(baseUrl || ''))) {
+      logger.warn?.('Someone asked for a dashboard link, but PUBLIC_URL is not set');
+      try {
+        await client.chat.postMessage({
+          channel: message.channel,
+          text: 'The dashboard is not set up on this install yet, so there is no link to send. Whoever runs the bot needs to set its public address first.',
+        });
+      } catch (error) {
+        logger.error('Could not answer a dashboard link request', error);
+      }
+      return;
+    }
     let link;
     try {
       const origin =
@@ -74,6 +88,9 @@ export function registerDmDashboardLink({ app, client, auth, store, logger, base
       await client.chat.postMessage({
         channel: message.channel,
         text: `Here is your Asteria dashboard link: ${link} It signs you in straight away and expires in 10 minutes. If you did not ask for it, ignore this message and nothing happens.`,
+        // The link works once. A preview fetch must never be the one that uses it.
+        unfurl_links: false,
+        unfurl_media: false,
       });
       store?.recordTriggerLog?.({
         userId: slackUserId,

@@ -1,3 +1,36 @@
+/**
+ * Text a member typed, made safe for the bot to post under its own name.
+ *
+ * The bot can ping @channel and user groups; most members cannot. Anything a
+ * member writes that the bot later posts (a custom notification line, an
+ * answer on a form) would otherwise borrow that reach: one line saying
+ * `<!channel>` and the bot pings a whole channel every time a huddle starts.
+ * Mentions are turned back into plain words. Channel links and URLs are left
+ * alone, since neither notifies anybody.
+ */
+export function neutralizeMentions(value) {
+  return (
+    String(value ?? '')
+      .replace(
+        /<!subteam\^[A-Z0-9]+(?:\|([^>]*))?>/gi,
+        (_match, label) => `@\u200b${String(label || 'group').replace(/^@/, '')}`,
+      )
+      .replace(/<!(channel|here|everyone)(?:\|[^>]*)?>/gi, '@\u200b$1')
+      // Any other <!…> is a Slack control sequence (dates and the like).
+      .replace(/<![^>|]*(?:\|([^>]*))?>/g, (_match, label) => label || '')
+      .replace(/<@([UW][A-Z0-9]+)(?:\|([^>]*))?>/gi, (_match, id, label) => `@\u200b${label || id}`)
+      // Not parsed as a ping when a bot posts it, unless link_names is on. It
+      // costs nothing to make sure.
+      .replace(/@(channel|here|everyone)\b/gi, '@\u200b$1')
+      // Last, and this is the one that actually holds. The steps above take
+      // pieces out, and what is left can close up into a new mention: a label
+      // kept from one step, joined to the text after it, read `<!channel>`.
+      // No amount of re-running them fixes that. A mention has to start with
+      // `<!` or `<@`, so no such opening is allowed to survive.
+      .replace(/<(?=[!@])/g, '&lt;')
+  );
+}
+
 export function formatUserGroupMention(userGroupId) {
   if (!userGroupId) {
     return '';

@@ -29,7 +29,9 @@ export const SUB_TABS = {
   ],
   [HUDDLES_CATEGORY]: [
     { id: 'huddle-channels', label: 'Channels', managerOnly: true },
-    { id: 'huddles', label: 'Huddles', managerOnly: true },
+    // The list covers every channel, so it is the owner's. It was offered to
+    // channel managers too, who pressed it and got the leaderboard.
+    { id: 'huddles', label: 'Huddles', appOwnerOnly: true },
     { id: 'leaderboard', label: 'Leaderboard' },
     { id: 'notifications', label: 'Notifications' },
     { id: 'logs', label: 'Logs', appOwnerOnly: true },
@@ -645,8 +647,13 @@ function buildSyncView({ settings, notice, isOwner, navigation }) {
               element: {
                 type: 'plain_text_input',
                 action_id: 'sync_todoist_api_token',
-                initial_value: settings.todoist_api_token || '',
-                placeholder: { type: 'plain_text', text: 'Create one in Todoist App Management (read/write scopes)' },
+                // Never sent back to the screen once saved. Blank keeps it.
+                placeholder: {
+                  type: 'plain_text',
+                  text: settings.todoist_api_token
+                    ? 'Saved. Leave blank to keep it, or paste a new one.'
+                    : 'Create one in Todoist App Management (read/write scopes)',
+                },
               },
             },
             {
@@ -700,8 +707,12 @@ function buildSyncView({ settings, notice, isOwner, navigation }) {
               element: {
                 type: 'plain_text_input',
                 action_id: 'sync_webhook_secret',
-                initial_value: settings.webhook_secret || '',
-                placeholder: { type: 'plain_text', text: 'Shared secret used to verify Todoist webhooks (HMAC)' },
+                placeholder: {
+                  type: 'plain_text',
+                  text: settings.webhook_secret
+                    ? 'Saved. Leave blank to keep it, or paste a new one.'
+                    : 'Shared secret used to verify Todoist webhooks (HMAC)',
+                },
               },
             },
             {
@@ -798,8 +809,13 @@ function buildHomeAssistantView({ settings, notice, isOwner, stepsSummary, navig
               element: {
                 type: 'plain_text_input',
                 action_id: 'home_assistant_token',
-                initial_value: settings.home_assistant_token || '',
-                placeholder: { type: 'plain_text', text: 'Long-lived access token' },
+                // Never sent back to the screen once saved. Blank keeps it.
+                placeholder: {
+                  type: 'plain_text',
+                  text: settings.home_assistant_token
+                    ? 'Saved. Leave blank to keep it, or paste a new one.'
+                    : 'Long-lived access token',
+                },
               },
             },
             {
@@ -1129,14 +1145,8 @@ export function buildNotificationsView({ subscriptions = [], channels = [], noti
           text: 'Choose a channel and I will ping you when a huddle starts there. Pick a thread ping, a DM, or both, and add your own message if you want.',
         },
       },
-      ...(rows.length > 0
-        ? rows
-        : [
-            {
-              type: 'section',
-              text: { type: 'mrkdwn', text: '_No notifications set up yet._' },
-            },
-          ]),
+      // Above the list, not under it. A view holds a hundred blocks, and the
+      // end of a long list is the part that gets cut.
       ...(canAdd
         ? [
             buildActionRow(
@@ -1155,6 +1165,14 @@ export function buildNotificationsView({ subscriptions = [], channels = [], noti
             {
               type: 'section',
               text: { type: 'mrkdwn', text: '_No channels available yet. Add Asteria to a channel first._' },
+            },
+          ]),
+      ...(rows.length > 0
+        ? rows
+        : [
+            {
+              type: 'section',
+              text: { type: 'mrkdwn', text: '_No notifications set up yet._' },
             },
           ]),
     ],
@@ -1178,7 +1196,7 @@ function describeHuddleChannel(channel, now) {
   const paused = pausedUntil > now;
   const owners = (channel.ownerIds || []).map((id) => `<@${id}>`).join(' ') || '_nobody yet_';
   const status = paused
-    ? `:pause_button: *paused* until <!date^${pausedUntil}^{date_short_pretty} at {time}|falling back to the stored time>>`
+    ? `:pause_button: *paused* until <!date^${pausedUntil}^{date_short_pretty} at {time}|later>`
     : channel.enabled
       ? ':green_circle: *tracking on*'
       : ':red_circle: *tracking off*';
@@ -1508,7 +1526,90 @@ export function buildPassthroughView({ channels = [], requests = [], notice, nav
   };
 }
 
-export function buildHomeView({
+// Slack refuses a whole view over these, and what the person sees is an App
+// Home that never updates. A long draft, a busy log or a lot of channels is
+// enough to cross one.
+const SLACK_MAX_BLOCKS = 100;
+const SLACK_MAX_TEXT = 3000;
+const SLACK_MAX_FIELD_TEXT = 2000;
+const SLACK_MAX_HEADER = 150;
+
+function clipText(text, max) {
+  const value = String(text ?? '');
+  return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+}
+
+/** Trim a home view until Slack will accept it, rather than have it refused. */
+export function fitHomeView(view) {
+  const blocks = (view?.blocks || []).map((block) => {
+    if (block.type === 'header' && typeof block.text?.text === 'string') {
+      return { ...block, text: { ...block.text, text: clipText(block.text.text, SLACK_MAX_HEADER) } };
+    }
+    if (block.type === 'section') {
+      return {
+        ...block,
+        ...(typeof block.text?.text === 'string'
+          ? { text: { ...block.text, text: clipText(block.text.text, SLACK_MAX_TEXT) } }
+          : {}),
+        ...(Array.isArray(block.fields)
+          ? {
+              fields: block.fields
+                .slice(0, 10)
+                .map((field) => ({ ...field, text: clipText(field.text, SLACK_MAX_FIELD_TEXT) })),
+            }
+          : {}),
+      };
+    }
+    if (block.type === 'context' && Array.isArray(block.elements)) {
+      return {
+        ...block,
+        elements: block.elements
+          .slice(0, 10)
+          .map((element) =>
+            typeof element?.text === 'string' ? { ...element, text: clipText(element.text, SLACK_MAX_TEXT) } : element,
+          ),
+      };
+    }
+    return block;
+  });
+  if (blocks.length <= SLACK_MAX_BLOCKS) {
+    return { ...view, blocks };
+  }
+  const hidden = blocks.length - (SLACK_MAX_BLOCKS - 1);
+  return {
+    ...view,
+    blocks: [
+      ...blocks.slice(0, SLACK_MAX_BLOCKS - 1),
+      {
+        type: 'context',
+        elements: [{ type: 'mrkdwn', text: `_There is more than fits here. ${hidden} more rows are not shown._` }],
+      },
+    ],
+  };
+}
+
+export function buildHomeView(options) {
+  return fitHomeView(selectHomeView(options));
+}
+
+/**
+ * The tab that will actually be drawn for a request for (category, sub).
+ *
+ * A tab that does not exist, or a category that is not this person's, falls
+ * back to a default. Whoever loads the data for a tab has to ask this first:
+ * loading for the tab that was asked for and drawing a different one left the
+ * drawn one with nothing in it.
+ */
+export function resolveHomeTab({ category, sub, isOwner }) {
+  const activeCategory =
+    SUB_TABS[category] && (isOwner || category !== CHANNELS_CATEGORY) ? category : defaultCategoryFor(isOwner);
+  const activeSub = SUB_TABS[activeCategory].some((entry) => entry.id === sub)
+    ? sub
+    : defaultSubFor(activeCategory, isOwner);
+  return { category: activeCategory, sub: activeSub };
+}
+
+function selectHomeView({
   category,
   sub,
   settings,
@@ -1530,11 +1631,7 @@ export function buildHomeView({
   logs,
   baseUrl = '',
 }) {
-  const activeCategory =
-    SUB_TABS[category] && (isOwner || category !== CHANNELS_CATEGORY) ? category : defaultCategoryFor(isOwner);
-  const activeSub = SUB_TABS[activeCategory].some((entry) => entry.id === sub)
-    ? sub
-    : defaultSubFor(activeCategory, isOwner);
+  const { category: activeCategory, sub: activeSub } = resolveHomeTab({ category, sub, isOwner });
   const navigation = buildNavigationBlocks({
     category: activeCategory,
     sub: activeSub,

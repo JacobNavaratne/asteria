@@ -232,6 +232,9 @@ export function extractMessageText(message) {
   return parts.filter(Boolean).join(' ').trim();
 }
 
+/** 200 replies a page, so a thread of up to two thousand messages. */
+const MAX_THREAD_PAGES = 10;
+
 /**
  * Best-effort fetch of the huddle's chat thread to find the longest and
  * shortest messages. Only counts plain user messages by known participants sent
@@ -251,12 +254,32 @@ export async function resolveHuddleThreadMessageStats({
     return null;
   }
 
-  let messages;
+  // Every page of the thread. Only the first 200 replies used to be read, so
+  // in a busy huddle whoever wrote the most later on was scored as if they
+  // had said nothing.
+  /** @type {any[]} */
+  const messages = [];
   try {
-    const replay = await client.conversations.replies({ channel: channelId, ts: threadRootTs, limit: 200 });
-    messages = replay?.messages ?? [];
+    let cursor = '';
+    for (let page = 0; page < MAX_THREAD_PAGES; page += 1) {
+      const replay = await client.conversations.replies({
+        channel: channelId,
+        ts: threadRootTs,
+        limit: 200,
+        ...(cursor ? { cursor } : {}),
+      });
+      messages.push(...(replay?.messages ?? []));
+      cursor = replay?.has_more ? replay?.response_metadata?.next_cursor || '' : '';
+      if (!cursor) {
+        break;
+      }
+    }
   } catch (_error) {
-    return null;
+    // A thread that could not be read at all is "unknown". One that stopped
+    // part way is scored on what was read.
+    if (messages.length === 0) {
+      return null;
+    }
   }
 
   const memberIdSet = new Set(memberIds ?? []);
@@ -285,6 +308,8 @@ export async function resolveHuddleThreadMessageStats({
       length: text.length,
       ts: message.ts,
       reactions: (message.reactions ?? []).reduce((sum, reaction) => sum + (Number(reaction?.count) || 0), 0),
+      // Filled in below, for the two messages that are actually shown.
+      permalink: /** @type {string|null} */ (null),
     };
   });
 

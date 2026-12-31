@@ -19,6 +19,40 @@ function jsonResponse(status, body) {
   });
 }
 
+test('Todoist client does not send a write twice on a guess', async () => {
+  // The first request to each path fails the way a timeout does: no answer.
+  const seen = [];
+  const restore = mockFetch((url, options) => {
+    const method = options.method ?? 'GET';
+    seen.push(`${method} ${url.replace('https://api.todoist.com/api/v1', '')}`);
+    const firstOfItsKind = seen.filter((entry) => entry === seen.at(-1)).length === 1;
+    if (firstOfItsKind) {
+      return Promise.reject(
+        Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' }),
+      );
+    }
+    if (url.endsWith('/projects?limit=200')) {
+      return Promise.resolve(jsonResponse(200, { results: [{ id: 'proj-1', name: 'List' }], next_cursor: null }));
+    }
+    return Promise.resolve(jsonResponse(200, { id: 'task-1', content: 'x' }));
+  });
+  try {
+    const client = createTodoistClient({
+      apiToken: 'tok',
+      baseUrl: 'https://api.todoist.com/api/v1',
+      logger: noopLogger,
+    });
+    // "Add this task" may have gone through before the line went quiet.
+    // Sending it again is how one list item became two tasks.
+    await assert.rejects(() => client.addTask({ content: 'x', description: '', projectName: 'List' }), /timeout/);
+    // Looking the project up is a read. That is safe to ask again, and is.
+    assert.equal(seen.filter((entry) => entry.startsWith('GET /projects')).length, 2);
+    assert.equal(seen.filter((entry) => entry === 'POST /tasks').length, 1, 'sent once, and reported as failed');
+  } finally {
+    restore();
+  }
+});
+
 test('Todoist client', async (t) => {
   await t.test('creates a task in an existing project from the paginated v1 projects payload', async () => {
     const calls = [];

@@ -5,14 +5,12 @@ import path from 'node:path';
 import { afterEach, describe, it, mock } from 'node:test';
 import { createDashboardAuth } from '../src/dashboard/auth.js';
 import { cachetAvatarUrl, cachetUserUrl, createCachetDirectory } from '../src/dashboard/cachet.js';
-import { renderDashboardHtml } from '../src/dashboard/html.js';
 import { ROLES, resolvePermissions } from '../src/dashboard/permissions.js';
 import { createDashboardServer } from '../src/dashboard/server.js';
 import { renderApp, renderLanding } from '../src/dashboard/site.js';
 import { buildDashboardStats } from '../src/dashboard/stats.js';
 import { backfillChannelPoints } from '../src/database/backfill-channel-points.js';
 import { createStore } from '../src/database/store.js';
-import { createBotChannelDirectory } from '../src/services/bot-channels.js';
 
 let createdPaths = [];
 
@@ -73,6 +71,8 @@ async function startDashboard(overrides = {}) {
   };
 }
 
+// Signs in the way a person does: the bot hands over a one-time link, and
+// opening it sets the session cookie.
 async function signIn(harness, { slackUserId = 'U0AEYDUCLKF' } = {}) {
   const link = harness.dashboard.auth.issueMagicLink(slackUserId, harness.base);
   const token = new URL(link).searchParams.get('token');
@@ -218,8 +218,114 @@ describe('dashboard server', () => {
       assert.equal((await fetch(`${harness.base}/api/auth/code`, { method: 'POST' })).status, 404);
       assert.equal((await fetch(`${harness.base}/api/auth/verify`, { method: 'POST' })).status, 404);
       const old = await fetch(`${harness.base}/auth/slack/callback?code=x&state=y`, { redirect: 'manual' });
-      assert.equal(old.status, 302);
-      assert.equal(old.headers.get('location'), '/?notice=slack-removed');
+      assert.equal(old.status, 400, 'a forged Slack callback state is refused');
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  it('creates a session only from a sign in link the bot issued', async () => {
+    const harness = await startDashboard();
+    try {
+      assert.equal((await fetch(`${harness.base}/api/stats`)).status, 401, 'stats need a session');
+
+      const forged = await fetch(`${harness.base}/auth/magic?token=not-a-real-token`, { redirect: 'manual' });
+      assert.equal(forged.status, 400, 'a made up link is refused');
+      assert.equal(forged.headers.get('set-cookie'), null, 'and sets no session');
+
+      const signedIn = await signIn(harness);
+      assert.equal(signedIn.role, ROLES.OWNER);
+      assert.equal(harness.client.chat.postMessage.mock.callCount(), 0, 'signing in messages nobody');
+
+      const mine = await fetch(`${harness.base}/api/stats`, { headers: { cookie: signedIn.cookie } });
+      const body = await mine.json();
+      assert.equal(body.viewer.signedIn, true);
+      assert.equal(body.viewer.isOwner, true);
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  // The bug this guards against: a pending sign in link was stored as an empty
+  // "code", and a verify request with no code in it matched. Knowing somebody's
+  // member id was enough to become them, the owner included.
+  it('cannot be signed into with a member id alone, even while a link is pending', async () => {
+    const harness = await startDashboard();
+    try {
+      harness.dashboard.auth.issueMagicLink('U0AEYDUCLKF', harness.base);
+      for (const body of [
+        { slackUserId: 'U0AEYDUCLKF' },
+        { slackUserId: 'U0AEYDUCLKF', code: '' },
+        { slackUserId: 'U0AEYDUCLKF', code: null },
+      ]) {
+        const response = await fetch(`${harness.base}/api/auth/verify`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        assert.equal(response.status, 404, 'the code sign in is gone entirely');
+        assert.equal(response.headers.get('set-cookie'), null, 'and no session is ever handed out');
+      }
+      assert.equal(harness.store.listDashboardUsers().length, 0, 'nobody was signed in');
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  it('will not message a member on the say so of an anonymous request', async () => {
+    const harness = await startDashboard();
+    try {
+      const response = await fetch(`${harness.base}/api/auth/code`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ slackUserId: 'U0AEYDUCLKF' }),
+      });
+      assert.equal(response.status, 404);
+      assert.equal(harness.client.conversations.open.mock.callCount(), 0);
+      assert.equal(harness.client.chat.postMessage.mock.callCount(), 0);
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  it('refuses a body that is not a JSON object, and a request another site started', async () => {
+    const harness = await startDashboard();
+    try {
+      const signedIn = await signIn(harness);
+      for (const body of ['null', '[]', '7']) {
+        const response = await fetch(`${harness.base}/api/j-log/draft`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', cookie: signedIn.cookie },
+          body,
+        });
+        assert.equal(response.status, 400, `${body} is the caller's mistake, not a server fault`);
+      }
+      const crossSite = await fetch(`${harness.base}/api/j-log/draft`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: signedIn.cookie, 'sec-fetch-site': 'cross-site' },
+        body: JSON.stringify({ clear: true }),
+      });
+      assert.equal(crossSite.status, 403);
+      const broken = await fetch(`${harness.base}/api/huddle/%E0%A4%A/live`, {
+        headers: { cookie: signedIn.cookie },
+      });
+      assert.equal(broken.status, 404, 'a malformed escape is not a 500');
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  it('keeps tokens out of the Daily Update page payload', async () => {
+    const harness = await startDashboard();
+    try {
+      harness.store.updateSettings({ home_assistant_token: 'ha-secret-token' });
+      const signedIn = await signIn(harness);
+      const response = await fetch(`${harness.base}/api/j-log`, { headers: { cookie: signedIn.cookie } });
+      assert.equal(response.status, 200);
+      const text = await response.text();
+      assert.doesNotMatch(text, /ha-secret-token/);
+      assert.equal(harness.store.getSettings().home_assistant_token, 'ha-secret-token', 'the token was really there');
+      assert.ok('daily_question_prompt' in JSON.parse(text).settings, 'the page still gets what it shows');
     } finally {
       await harness.stop();
     }
@@ -628,6 +734,9 @@ describe('dashboard stats', () => {
     const botChannels = {
       list: async () => ['Cknown', 'Cwaveland'],
       names: async (ids) => Object.fromEntries((ids || []).map((id) => [id, id === 'Cwaveland' ? 'waveland' : ''])),
+      // Slack has said both are public. A channel it has said nothing about
+      // is treated as private, and gets no card for a stranger.
+      privacy: () => 0,
     };
 
     // Signed in: a channel the bot was just invited to is on the page as an empty
@@ -655,6 +764,65 @@ describe('dashboard stats', () => {
       statusEvents: [],
     });
     assert(!anonymous.channels.some((c) => c.id === 'Cwaveland'), 'no extra channels for the public page');
+    store.close();
+  });
+
+  it('does not list a private channel, name included, for somebody who is not in it', async () => {
+    const store = await createTestStore();
+    store.upsertHuddleChannel({ channelId: 'Copen', name: 'open', isPrivate: false });
+    store.upsertHuddleChannel({ channelId: 'Csecret', name: 'secret-plans', isPrivate: true });
+    const botChannels = {
+      list: async () => ['Copen', 'Csecret', 'Cunset'],
+      names: async (ids) =>
+        Object.fromEntries((ids || []).map((id) => [id, id === 'Cunset' ? 'never-configured' : ''])),
+      // Cunset has no settings row, and Slack says it is private.
+      privacy: (id) => (id === 'Cunset' ? 1 : null),
+    };
+    const build = (viewerId, members) =>
+      buildDashboardStats({
+        store,
+        botChannels,
+        viewerId,
+        slack: { isMember: async (channelId, userId) => (members[channelId] || []).includes(userId) },
+        permissions: { role: ROLES.USER, isOwner: false, isManager: false, managedChannelIds: [] },
+        cachet: null,
+        startedAt: Date.now(),
+        statusEvents: [],
+      });
+
+    const stranger = await build('Ustranger', { Csecret: ['Uinside'], Cunset: ['Uinside'] });
+    assert.deepEqual(
+      stranger.channels.map((c) => c.id),
+      ['Copen'],
+      'only the public channel is listed',
+    );
+    assert(!JSON.stringify(stranger.channels).includes('secret-plans'), 'the private name is nowhere in the payload');
+    assert(!JSON.stringify(stranger.channels).includes('never-configured'));
+
+    const insider = await build('Uinside', { Csecret: ['Uinside'], Cunset: ['Uinside'] });
+    assert.deepEqual(
+      insider.channels.map((c) => c.id).sort(),
+      ['Copen', 'Csecret', 'Cunset'],
+      'a member sees their own',
+    );
+    store.close();
+  });
+
+  it('believes Slack over a stored "public" once a channel has been made private', async () => {
+    const store = await createTestStore();
+    store.upsertHuddleChannel({ channelId: 'Cflip', name: 'was-open', isPrivate: false });
+    const stats = await buildDashboardStats({
+      store,
+      botChannels: { list: async () => ['Cflip'], names: async () => ({}), privacy: () => 1 },
+      viewerId: 'Ustranger',
+      slack: { isMember: async () => false },
+      permissions: { role: ROLES.USER, isOwner: false, isManager: false, managedChannelIds: [] },
+      cachet: null,
+      startedAt: Date.now(),
+      statusEvents: [],
+    });
+    assert.deepEqual(stats.channels, [], 'no card any more');
+    assert.equal(Number(store.getHuddleChannel('Cflip').is_private), 1, 'and the stored answer is corrected');
     store.close();
   });
 
@@ -1067,5 +1235,139 @@ describe('OpenCode spend reporting', () => {
       }
       await harness.stop();
     }
+  });
+});
+
+describe('dashboard: holes a second review found', () => {
+  const postJson = (harness, route, cookie, body, headers = {}) =>
+    fetch(`${harness.base}${route}`, {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+    });
+
+  it('refuses a change started by another site, a sibling subdomain, or a body that is not JSON', async () => {
+    const harness = await startDashboard();
+    try {
+      const owner = await signIn(harness);
+      const body = { userId: 'U0ATTACKER', enabled: true };
+
+      for (const site of ['cross-site', 'same-site']) {
+        const refused = await postJson(harness, '/api/admin/fake-admins', owner.cookie, body, {
+          'sec-fetch-site': site,
+        });
+        assert.equal(refused.status, 403, `${site} is refused`);
+      }
+      // What a form on another origin can send without the browser asking first.
+      const plain = await postJson(harness, '/api/admin/fake-admins', owner.cookie, body, {
+        'content-type': 'text/plain',
+      });
+      assert.equal(plain.status, 400, 'a text/plain body is not read');
+      assert.deepEqual(harness.store.getFakeAdminIds(), [], 'and nothing was changed by any of them');
+
+      const own = await postJson(harness, '/api/admin/fake-admins', owner.cookie, body, {
+        'sec-fetch-site': 'same-origin',
+      });
+      assert.equal(own.status, 200, 'the dashboard itself still can');
+      assert.deepEqual(harness.store.getFakeAdminIds(), ['U0ATTACKER']);
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  it('reads a private channel member list once, however many people ask', async () => {
+    const store = await createTestStore();
+    const now = Math.floor(Date.now() / 1000);
+    store.upsertHuddleChannel({ channelId: 'Cpriv', name: 'secret', isPrivate: true });
+    store.upsertHuddle({
+      callId: 'Rpriv',
+      channelId: 'Cpriv',
+      startedAt: now - 200,
+      endedAt: now - 100,
+      status: 'ended',
+    });
+    const client = createSlackClientDouble();
+    // Two pages, with the one real member on the second.
+    client.conversations.members = mock.fn(async ({ cursor }) =>
+      cursor
+        ? { members: ['U0INSIDE1'], response_metadata: { next_cursor: '' } }
+        : { members: ['U0OTHER01', 'U0OTHER02'], response_metadata: { next_cursor: 'page2' } },
+    );
+    const harness = await startDashboard({
+      store,
+      client,
+      botChannels: { list: async () => ['Cpriv'], invalidate() {} },
+    });
+    try {
+      const seen = {};
+      for (const slackUserId of ['U0STRANGE1', 'U0STRANGE2', 'U0STRANGE3', 'U0INSIDE1']) {
+        const user = await signIn(harness, { slackUserId });
+        const list = await (await fetch(`${harness.base}/api/huddles`, { headers: { cookie: user.cookie } })).json();
+        seen[slackUserId] = list.huddles.length;
+      }
+      assert.deepEqual(seen, { U0STRANGE1: 0, U0STRANGE2: 0, U0STRANGE3: 0, U0INSIDE1: 1 });
+      assert.equal(client.conversations.members.mock.callCount(), 2, 'one walk of two pages, shared by all four');
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  it('answers odd query strings and odd bodies without falling over', async () => {
+    const store = await createTestStore();
+    store.upsertHuddleChannel({ channelId: 'Cbot', name: 'public', isPrivate: false });
+    const harness = await startDashboard({ store });
+    try {
+      const owner = await signIn(harness);
+      for (const query of ['sort=constructor', 'sort=__proto__', 'limit=1.5', 'offset=0.5', 'offset=1e999']) {
+        const response = await fetch(`${harness.base}/api/huddles?${query}`, { headers: { cookie: owner.cookie } });
+        assert.equal(response.status, 200, query);
+      }
+
+      const before = store.getSettings().timezone;
+      const zone = await postJson(harness, '/api/j-log/settings', owner.cookie, { timezone: 'Not/AZone' });
+      assert.equal(zone.status, 200);
+      assert.equal(store.getSettings().timezone, before, 'a zone that does not exist leaves the stored one alone');
+      const name = await postJson(harness, '/api/j-log/settings', owner.cookie, { bot_display_name: 5 });
+      assert.equal(name.status, 200, 'a number where a name belongs is not a crash');
+
+      const config = await postJson(harness, '/api/huddles/config', owner.cookie, {
+        channelId: { $ne: 1 },
+        enabled: 1,
+      });
+      assert.equal(config.status, 403, 'a channel id has to be a channel id');
+      assert.equal(store.getHuddleChannel('[object Object]'), null, 'and no row was made for it');
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  it('will not sign in over Slack when either side cannot say which workspace it is', async () => {
+    const realFetch = globalThis.fetch;
+    const token = (claims) => `x.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.x`;
+    const exchange = async (claims, expectedTeamId) => {
+      globalThis.fetch = async () =>
+        new Response(JSON.stringify({ ok: true, access_token: 'xoxp-test', id_token: token(claims) }), {
+          headers: { 'content-type': 'application/json' },
+        });
+      const auth = createDashboardAuth({
+        store: await createTestStore(),
+        slackClientId: 'CLIENT',
+        slackClientSecret: 'SECRET',
+      });
+      try {
+        const req = { headers: { host: 'orbit.example.com' }, socket: {} };
+        return await auth.exchangeSlackCode(req, 'code', 'nonce-1', expectedTeamId);
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+    };
+    const claims = { nonce: 'nonce-1', aud: 'CLIENT', sub: 'U0AEYDUCLKF', 'https://slack.com/team_id': 'T0266FRGM' };
+
+    await assert.rejects(() => exchange(claims, ''), /different Slack workspace/, 'the bot does not know its team');
+    const { 'https://slack.com/team_id': _dropped, ...noTeam } = claims;
+    await assert.rejects(() => exchange(noTeam, 'T0266FRGM'), /different Slack workspace/, 'the token names no team');
+    await assert.rejects(() => exchange({ ...claims, 'https://slack.com/team_id': 'TELSEWHERE' }, 'T0266FRGM'));
+    const user = await exchange(claims, 'T0266FRGM');
+    assert.equal(user.id, 'U0AEYDUCLKF', 'the right workspace still signs in');
   });
 });

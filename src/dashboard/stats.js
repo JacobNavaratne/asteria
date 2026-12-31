@@ -28,7 +28,7 @@ export async function buildDashboardStats({
   // counting it would inflate the aggregates with data that can never exist.
   const botChannelSet = new Set(channelIds);
 
-  const allHuddles = store.listHuddles().filter((h) => botChannelSet.has(h.channel_id));
+  const allHuddles = store.listHuddleStatRows().filter((h) => botChannelSet.has(h.channel_id));
   const trackedChannels = store.listTrackedHuddleChannels().filter((c) => botChannelSet.has(c.channel_id));
   // Every channel the bot is in should have a card, not just the ones that have
   // already seen a huddle or were configured by hand. Otherwise a channel the bot
@@ -55,8 +55,11 @@ export async function buildDashboardStats({
         }))
     : [];
   const channels = [...trackedChannels, ...untrackedChannels];
-  const visibleHuddles =
-    isOwner || !isManager ? allHuddles : allHuddles.filter((h) => permissions.managedChannelIds.includes(h.channel_id));
+  // Everyone counts the same huddles. A manager used to be narrowed to the
+  // channels they run, which meant being made a manager zeroed the numbers on
+  // every public channel they could see perfectly well the day before. What a
+  // private channel reveals is decided per card, further down.
+  const visibleHuddles = allHuddles;
 
   const active = visibleHuddles.filter((h) => h.status === 'active');
   const ended = visibleHuddles.filter((h) => h.status === 'ended');
@@ -68,18 +71,34 @@ export async function buildDashboardStats({
     // Rows that still carry it have no usable end time, and one of them was
     // making the site claim a twelve hour huddle.
     .filter((seconds) => Number.isFinite(seconds) && seconds > 0 && Math.round(seconds) !== 43_200);
-  // participant_json is only filled on a few old rows, so counting it said
-  // "12 people seen" next to a leaderboard with 251. The member table is the
-  // real record.
+  // The member table is the record of who was in a huddle. This is one query
+  // for all of them; it used to be one per huddle, which made a single page
+  // load block the bot for seconds once there was any history.
   const membersSeen = new Set();
-  for (const huddle of visibleHuddles) {
-    for (const member of parseJsonArray(huddle.participant_json)) {
-      membersSeen.add(member);
+  const membersByChannel = new Map();
+  const sawMember = (channelId, userId) => {
+    if (!userId || !botChannelSet.has(channelId)) {
+      return;
     }
-    for (const member of store.listHuddleMembers(huddle.call_id)) {
-      if (member.user_id) {
-        membersSeen.add(member.user_id);
-      }
+    membersSeen.add(userId);
+    if (!membersByChannel.has(channelId)) {
+      membersByChannel.set(channelId, new Set());
+    }
+    membersByChannel.get(channelId).add(userId);
+  };
+  for (const row of store.listHuddleChannelMembers()) {
+    sawMember(row.channel_id, row.user_id);
+  }
+  const huddlesByChannel = new Map();
+  for (const huddle of visibleHuddles) {
+    if (!huddlesByChannel.has(huddle.channel_id)) {
+      huddlesByChannel.set(huddle.channel_id, []);
+    }
+    huddlesByChannel.get(huddle.channel_id).push(huddle);
+    // Slack's own roster for the call, kept on the huddle row. It names people
+    // the member table missed when a join event never arrived.
+    for (const userId of parseJsonArray(huddle.participant_json)) {
+      sawMember(huddle.channel_id, userId);
     }
   }
 
@@ -102,7 +121,6 @@ export async function buildDashboardStats({
       points: Number(row.points) || 0,
     })),
     cachet,
-    store,
   });
 
   // The board is public. Every row is named, subject to the person's own
@@ -127,6 +145,21 @@ export async function buildDashboardStats({
   // app wrote it, so every channel sat at unknown forever and the dashboard
   // published all of them by accident. Ask Slack once per channel that is still
   // unknown, remember the answer, and let the privacy rules below do the rest.
+  // What Slack says now beats what was stored. A channel that was public when
+  // its row was written and has since been made private would otherwise stay
+  // published here for good. The bot's channel list carries the answer and is
+  // refreshed every few minutes, so this costs nothing.
+  if (typeof botChannels.privacy === 'function') {
+    for (const channel of channels) {
+      const live = botChannels.privacy(channel.channel_id);
+      if ((live === 0 || live === 1) && Number(channel.is_private) !== live) {
+        channel.is_private = live;
+        if (channel.configured !== false && typeof store.setHuddleChannelPrivacy === 'function') {
+          store.setHuddleChannelPrivacy(channel.channel_id, live);
+        }
+      }
+    }
+  }
   if (slack?.channelPrivacy) {
     await Promise.all(
       channels
@@ -188,10 +221,10 @@ export async function buildDashboardStats({
   //
   // The owner list lives in `huddle_channels.owner_ids` and is the single source
   // of truth shared with the App Home settings block, so a CM added or removed
-  // there shows up here unchanged. Flaron only seeds a channel that has no
-  // owners at all, with the creator Flaron already made the owner of, and
-  // `seedHuddleChannelOwner` is a no-op once a channel has an owner, so a later
-  // sync can never undo a hand edit.
+  // there shows up here unchanged. Flaron seeds a channel once, with the creator
+  // it already knows runs it. After that one seed, or after anybody has set the
+  // list by hand, `seedHuddleChannelOwner` does nothing, so removing the last
+  // manager stays removed.
   if (typeof store.seedHuddleChannelOwner === 'function') {
     for (const channel of channels) {
       const record = flaronRecords[channel.channel_id];
@@ -205,7 +238,7 @@ export async function buildDashboardStats({
   const managerProfiles = cachet && managerIds.length ? await cachet.list(managerIds) : {};
   const managerSet = new Set(managerIds);
 
-  const channelCards = await Promise.all(
+  const everyCard = await Promise.all(
     channels.map(async (channel) => {
       const record = flaronRecords[channel.channel_id] || null;
       const fromSlack = slackSizes.has(channel.channel_id);
@@ -255,8 +288,9 @@ export async function buildDashboardStats({
           : { known: false, source: 'none', members: null, humans: null, bots: null },
         stats: detailed
           ? summariseHuddles(
-              visibleHuddles.filter((huddle) => huddle.channel_id === channel.channel_id),
+              huddlesByChannel.get(channel.channel_id) || [],
               now,
+              membersByChannel.get(channel.channel_id)?.size || 0,
             )
           : null,
         managers: detailed
@@ -280,6 +314,10 @@ export async function buildDashboardStats({
       };
     }),
   );
+  // A private channel is not listed at all for somebody who is not in it.
+  // Its name used to be shown, on the grounds that names are public. They are
+  // not: Slack itself never shows a private channel to a non-member.
+  const channelCards = everyCard.filter((card) => !card.locked);
 
   return {
     generatedAt: new Date(now).toISOString(),
@@ -318,9 +356,12 @@ export async function buildDashboardStats({
   };
 }
 
-/** Leaderboard rows with Cachet profiles attached and opt-out honoured. */
-async function withProfiles({ rows, cachet, store }) {
-  const visible = rows.filter((row) => (store.isLeaderboardOptIn ? store.isLeaderboardOptIn(row.userId) : true));
+/**
+ * Leaderboard rows with Cachet profiles attached. Anyone who opted out of the
+ * board is already left out by the query that produced the rows.
+ */
+async function withProfiles({ rows, cachet }) {
+  const visible = rows;
   const profiles = cachet ? await cachet.list(visible.map((row) => row.userId)) : {};
   return visible.map((row) => {
     const profile = profiles[row.userId] || {};
@@ -336,17 +377,11 @@ async function withProfiles({ rows, cachet, store }) {
 }
 
 /** Huddle totals for one channel, for the channel popup. */
-function summariseHuddles(huddles, now) {
+function summariseHuddles(huddles, now, memberCount) {
   const ended = huddles.filter((huddle) => huddle.status === 'ended');
   const durations = ended
     .map((huddle) => (toMillis(huddle.ended_at) - toMillis(huddle.started_at)) / 1000)
     .filter((seconds) => Number.isFinite(seconds) && seconds > 0 && Math.round(seconds) !== 43_200);
-  const members = new Set();
-  for (const huddle of huddles) {
-    for (const member of parseJsonArray(huddle.participant_json)) {
-      members.add(member);
-    }
-  }
   return {
     total: huddles.length,
     active: huddles.filter((huddle) => huddle.status === 'active').length,
@@ -358,7 +393,9 @@ function summariseHuddles(huddles, now) {
       ? Math.round(durations.reduce((total, value) => total + value, 0) / durations.length)
       : 0,
     totalSeconds: Math.round(durations.reduce((total, value) => total + value, 0)),
-    members: members.size,
+    // Counted from the member table. This used to read participant_json, which
+    // is empty on almost every row, so the People column said 0 everywhere.
+    members: memberCount,
   };
 }
 

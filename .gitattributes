@@ -1,0 +1,7 @@
+# Biome formats with LF. Without this a Windows checkout (core.autocrlf=true)
+# gets CRLF working files and `npm run lint` fails on every one of them.
+* text=auto eol=lf
+
+*.png binary
+*.woff2 binary
+*.sqlite binary

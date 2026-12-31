@@ -936,8 +936,10 @@ const SCRIPT = `
       const from = audio.volume;
       const at = performance.now();
       const step = (now) => {
-        const t = Math.min(1, (now - at) / ms);
-        audio.volume = from + (target - from) * t;
+        // The first frame can be stamped a hair before the start, which made t
+        // negative and the volume a number the browser throws on.
+        const t = Math.max(0, Math.min(1, (now - at) / Math.max(1, ms)));
+        audio.volume = Math.max(0, Math.min(1, from + (target - from) * t));
         if (t < 1) fade = requestAnimationFrame(step);
       };
       fade = requestAnimationFrame(step);
@@ -995,6 +997,17 @@ const SCRIPT = `
 
   // ---- navigation --------------------------------------------------------
   const rect = () => frame.getBoundingClientRect();
+  // The two edge buttons are the same tap zones for a keyboard or a screen
+  // reader. They were in the page with nothing attached, and because the tap
+  // handler below skips buttons, they also swallowed taps on both edges.
+  for (const edge of frame.querySelectorAll('[data-nav]')) {
+    edge.addEventListener('click', (event) => {
+      event.stopPropagation();
+      advance(Number(edge.dataset.nav) < 0 ? -1 : 1);
+      if (!music.running) music.start();
+    });
+  }
+
   frame.addEventListener('click', (event) => {
     if (event.target.closest('button,a')) return;
     const x = event.clientX - rect().left;

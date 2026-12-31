@@ -7,6 +7,10 @@ import { sleep } from './util.js';
 
 const DEFAULT_MAX_RETRIES = 4;
 const DEFAULT_RETRY_BASE_MS = 500;
+/** One hung request must not hold the whole sync, and every later one, forever. */
+const REQUEST_TIMEOUT_MS = 20_000;
+/** However long Todoist asks us to wait, a poll does not sleep longer than this. */
+const MAX_RATE_LIMIT_WAIT_MS = 30_000;
 
 /**
  * @param {TodoistClientDeps} deps
@@ -39,11 +43,15 @@ export function createTodoistClient({ apiToken, baseUrl, logger, maxRetries = DE
           method,
           headers,
           body: body ? JSON.stringify(body) : undefined,
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
       } catch (error) {
         logger?.warn('Todoist request network failure', { path, error: String(error) });
         attempt += 1;
-        if (attempt >= maxRetries) {
+        // Only a read is sent again. A write that timed out may well have
+        // gone through, and sending "add this task" a second time is how one
+        // list item became two Todoist tasks. The next sync picks it up.
+        if (method !== 'GET' || attempt >= maxRetries) {
           throw error;
         }
         const delay = DEFAULT_RETRY_BASE_MS * 2 ** attempt + Math.floor(Math.random() * 250);
@@ -53,7 +61,8 @@ export function createTodoistClient({ apiToken, baseUrl, logger, maxRetries = DE
 
       if (response.status === 429 && attempt < maxRetries) {
         const retryAfterMs = Number(response.headers.get('retry-after')) * 1000;
-        const delay = Number.isFinite(retryAfterMs) && retryAfterMs > 0 ? retryAfterMs : 1000;
+        const delay =
+          Number.isFinite(retryAfterMs) && retryAfterMs > 0 ? Math.min(retryAfterMs, MAX_RATE_LIMIT_WAIT_MS) : 1000;
         logger?.warn('Todoist rate limited, backing off', { path, retryAfterMs: delay });
         attempt += 1;
         await sleep(delay);

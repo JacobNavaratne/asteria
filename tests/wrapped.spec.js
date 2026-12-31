@@ -3,9 +3,17 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
+import { DateTime } from 'luxon';
 import { resolvePermissions } from '../src/dashboard/permissions.js';
 import { createDashboardServer } from '../src/dashboard/server.js';
-import { buildWrappedReport, longestDailyStreak, mergeSpans, provenSpansFor } from '../src/dashboard/wrapped-data.js';
+import {
+  buildWrappedReport,
+  longestDailyStreak,
+  mergeSpans,
+  provenSpansFor,
+  wrappedYear,
+  wrappedYearBounds,
+} from '../src/dashboard/wrapped-data.js';
 import { createStore } from '../src/database/store.js';
 
 const OWNER = 'U0AEYDUCLKF';
@@ -77,15 +85,7 @@ function fixture() {
       ],
     },
   ];
-  const recaps = [
-    {
-      body: '  The shortbread incident.  ',
-      channel_id: CHANNEL,
-      channel_name: 'pub',
-      created_at: '2026-03-11 21:00:00',
-    },
-  ];
-  return { huddles, members, attendance, awards, recaps };
+  return { huddles, members, attendance, awards };
 }
 
 describe('wrapped data', () => {
@@ -196,6 +196,64 @@ describe('wrapped data', () => {
     assert.equal(report.months.peakMonthName, 'May');
   });
 
+  it('is about the year in its title and no other', () => {
+    const { huddles, members, attendance, awards } = fixture();
+    const lastYear = Math.floor(Date.parse('2025-11-02T20:00:00Z') / 1000);
+    const report = buildWrappedReport({
+      userId: OWNER,
+      huddles: [
+        ...huddles,
+        {
+          call_id: 'OLD',
+          channel_id: CHANNEL,
+          channel_name: 'pub',
+          created_by: OWNER,
+          started_at: lastYear,
+          ended_at: lastYear + 7200,
+        },
+      ],
+      members: [...members, { call_id: 'OLD', user_id: OWNER, first_seen_at: lastYear, last_seen_at: lastYear + 7200 }],
+      attendance: [
+        ...attendance,
+        { call_id: 'OLD', user_id: OWNER, joined_at: lastYear, left_at: lastYear + 7200, inferred: 0 },
+      ],
+      awards: [...awards, { huddle_id: 'OLD', user_id: OWNER, points: 500, reasons: [] }],
+      timezone: 'UTC',
+      year: 2026,
+    });
+    assert.equal(report.totals.huddles, 3);
+    assert.equal(report.totals.seconds, 4800);
+    assert.equal(report.points.total, 35);
+
+    const before = buildWrappedReport({
+      userId: OWNER,
+      huddles: [
+        { call_id: 'OLD', channel_id: CHANNEL, created_by: OWNER, started_at: lastYear, ended_at: lastYear + 7200 },
+      ],
+      attendance: [{ call_id: 'OLD', user_id: OWNER, joined_at: lastYear, left_at: lastYear + 7200, inferred: 0 }],
+      timezone: 'UTC',
+      year: 2025,
+    });
+    assert.equal(before.totals.huddles, 1);
+  });
+
+  it('keeps showing the year that just ended through January', () => {
+    const at = (iso, zone = 'UTC') => wrappedYear(DateTime.fromISO(iso, { zone: 'utc' }), zone);
+    assert.equal(at('2026-12-31T23:59:00Z'), 2026);
+    assert.equal(at('2027-01-01T00:01:00Z'), 2026);
+    assert.equal(at('2027-01-31T23:00:00Z'), 2026);
+    assert.equal(at('2027-02-01T00:01:00Z'), 2027);
+    // Still New Year's Eve in Los Angeles, already January in Auckland.
+    assert.equal(at('2027-02-01T03:00:00Z', 'America/Los_Angeles'), 2026);
+    assert.equal(at('2026-12-31T12:00:00Z', 'Pacific/Auckland'), 2026);
+    assert.equal(at('2026-06-15T12:00:00Z'), 2026);
+    assert.equal(at('2027-01-01T00:01:00Z', 'not/a-zone'), 2026);
+
+    const bounds = wrappedYearBounds(2026, 'UTC');
+    assert.equal(bounds.from, Date.parse('2026-01-01T00:00:00Z') / 1000);
+    assert.equal(bounds.to, Date.parse('2027-01-01T00:00:00Z') / 1000);
+  });
+
   it('handles a year with nothing in it', () => {
     const report = buildWrappedReport({
       userId: QUIET,
@@ -203,7 +261,6 @@ describe('wrapped data', () => {
       members: [],
       attendance: [],
       awards: [],
-      recaps: [],
       timezone: 'UTC',
       year: 2026,
     });
@@ -212,6 +269,70 @@ describe('wrapped data', () => {
     assert.equal(report.longest, null);
     assert.equal(report.rank, null);
     assert.deepEqual(report.clock.streak, { length: 0, from: '', to: '' });
+  });
+
+  it("keeps a New Year's Eve huddle in December, not January of the same story", () => {
+    const start = Math.floor(Date.parse('2026-12-31T23:30:00Z') / 1000);
+    const report = buildWrappedReport({
+      userId: OWNER,
+      year: 2026,
+      timezone: 'UTC',
+      huddles: [
+        {
+          call_id: 'NYE',
+          channel_id: CHANNEL,
+          channel_name: 'pub',
+          created_by: OWNER,
+          started_at: start,
+          ended_at: start + 5400,
+        },
+      ],
+      members: [{ call_id: 'NYE', user_id: OWNER, first_seen_at: start, last_seen_at: start + 5400 }],
+      attendance: [{ call_id: 'NYE', user_id: OWNER, joined_at: start, left_at: start + 5400, inferred: 0 }],
+    });
+    assert.equal(report.months.seconds[11], 5400, 'the whole huddle is December');
+    assert.equal(report.months.seconds[0], 0, 'none of it is January');
+  });
+
+  it('ranks on the year in the title, not on all time', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-wrapped-rank-'));
+    const store = await createStore(path.join(dir, 'asteria.sqlite'));
+    try {
+      const award = (callId, userId, points, startedAt) => {
+        store.upsertHuddle({
+          callId,
+          channelId: CHANNEL,
+          createdBy: userId,
+          startedAt,
+          endedAt: startedAt + 600,
+          status: 'ended',
+        });
+        store.upsertHuddleMember({ callId, userId, firstSeenAt: startedAt, lastSeenAt: startedAt + 600, isIn: false });
+        store.saveHuddleAwards(
+          callId,
+          CHANNEL,
+          new Map([[userId, { points, reasons: [{ kind: 'minutes', label: 'time', points }] }]]),
+        );
+      };
+      const in2025 = Math.floor(Date.parse('2025-06-01T12:00:00Z') / 1000);
+      const in2026 = Math.floor(Date.parse('2026-06-01T12:00:00Z') / 1000);
+      // OWNER won 2025 by a mile and barely turned up in 2026.
+      award('A25', OWNER, 500, in2025);
+      award('A26', OWNER, 10, in2026);
+      award('B26', FRIEND, 340, in2026);
+
+      const bounds = wrappedYearBounds(2026, 'UTC');
+      assert.deepEqual(store.getWrappedData(OWNER, bounds).rank, { rank: 2, ranked: 2, points: 10 });
+      assert.deepEqual(store.getWrappedData(FRIEND, bounds).rank, { rank: 1, ranked: 2, points: 340 });
+      assert.deepEqual(store.getWrappedData(OWNER, wrappedYearBounds(2025, 'UTC')).rank, {
+        rank: 1,
+        ranked: 1,
+        points: 500,
+      });
+    } finally {
+      store.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('measures a streak across a month boundary', () => {
@@ -226,6 +347,9 @@ describe('wrapped data', () => {
 });
 
 describe('wrapped page', () => {
+  // The page shows the current Wrapped year, so its huddles are seeded in
+  // that year, whenever this happens to be run.
+  const base = Math.floor(Date.UTC(wrappedYear(), 2, 10, 20) / 1000);
   let store;
   let server;
   let baseUrl;
@@ -316,6 +440,7 @@ describe('wrapped page', () => {
       ]),
     );
     // The board is how rank is decided; without a row the rank is 1 of 1.
+
     store.setLeaderboardTotals(OWNER, 35, CHANNEL);
     store.setLeaderboardTotals(FRIEND, 20, CHANNEL);
     store.setLeaderboardTotals(SECOND, 10, CHANNEL);

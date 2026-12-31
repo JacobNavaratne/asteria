@@ -12,6 +12,7 @@ import {
   THEME_BOOT,
   TOKENS,
 } from './ui.js';
+import { wrappedYear } from './wrapped-data.js';
 
 /**
  * Asteria's public website and signed-in app, styled with the Hack Club design
@@ -515,6 +516,8 @@ export const LANDING_NOTICES = {
   'hackclub-slack':
     'Your Hack Club account is not linked to a Hack Club Slack account yet. Sign in to Slack once, then try again.',
   banned: 'That account cannot sign in to Asteria right now.',
+  slack: 'Slack did not finish the sign in. Try again, or DM Asteria for a sign in link.',
+  'dm-link': 'Sign in is not set up on this copy of Asteria. DM the bot and it will send you a link.',
   'slack-removed': 'Slack sign in has been replaced by Sign in with Hack Club.',
   expired: 'That sign in link has expired. Ask Asteria for a new one in Slack.',
 };
@@ -860,7 +863,7 @@ const VIEWS = {
   <a class="wrapped-callout${features.wrapped === false ? ' hidden' : ''}" href="/wrapped">
     <span class="mark">${ORBIT_MARK_SVG}</span>
     <div>
-      <h2>Your ${new Date().getFullYear()} Wrapped is ready</h2>
+      <h2>Your ${wrappedYear()} Wrapped is ready</h2>
       <p>Every huddle, hour and person, as a story. Sound on.</p>
     </div>
     <span class="btn">Open Wrapped</span>
@@ -1741,6 +1744,7 @@ async function initChannels(){
   });
 }
 
+let usersBound = false;
 async function initUsers(){
   let data = await api('/api/admin/users');
   function setCounts(){
