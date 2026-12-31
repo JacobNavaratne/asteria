@@ -80,6 +80,19 @@ td.num,th.num{text-align:right;font-family:var(--font-mono);font-size:13.5px;whi
 tr.longest .reason{color:var(--gold)}
 .foot{color:var(--muted);font-size:13.5px;margin-top:34px;padding-top:16px;border-top:1px solid var(--line);line-height:1.7}
 .foot a{color:inherit}
+.hfm-facts{margin:0 0 16px}
+.hfm-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.hfm-card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.hfm-card h3{font-family:var(--font-heading);font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:0 0 10px;font-weight:600}
+.hfm-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.hfm-list li{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:14.5px}
+.hfm-list .hfm-person{display:flex;align-items:center;gap:8px;min-width:0}
+.hfm-list .hfm-person span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hfm-list .hfm-num{font-family:var(--font-mono);font-size:12.5px;color:var(--ink-2);white-space:nowrap}
+.hfm-list .hfm-songs{color:var(--muted);font-weight:400}
+.hfm-empty{font-size:13.5px;color:var(--muted);margin:0}
+.hfm-subhead{font-family:var(--font-heading);font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:22px 0 10px;font-weight:600}
+@media (max-width:680px){.hfm-grid{grid-template-columns:1fr}}
 `;
 
 function escapeHtml(value) {
@@ -155,6 +168,119 @@ function timeLabel(participant) {
   return participant.partial ? 'unknown' : '0m';
 }
 
+function formatFmDuration(seconds) {
+  const total = Math.max(0, Math.round(Number(seconds) || 0));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  if (hours) {
+    return `${hours}h ${minutes}m ${secs}s`;
+  }
+  if (minutes) {
+    return `${minutes}m ${secs}s`;
+  }
+  return `${secs}s`;
+}
+
+function renderHuddleFmSection(huddlefm) {
+  if (!huddlefm || !huddlefm.totals?.sessionCount) {
+    return '';
+  }
+  const { totals, sessions = [], requesters = [], topArtists = [], topSongs = [], hosts = [] } = huddlefm;
+  const requesterRows = requesters.slice(0, 8).map(
+    (row) => `<li>
+<span class="hfm-person">${row.avatarUrl ? `<img class="avatar" src="${escapeHtml(row.avatarUrl)}" alt="">` : '<span class="avatar"></span>'}<span>${escapeHtml(row.name || row.userId)}</span></span>
+<span class="hfm-num">${row.songs} ${row.songs === 1 ? 'song' : 'songs'}${row.artists ? ` <span class="hfm-songs">· ${row.artists} ${row.artists === 1 ? 'artist' : 'artists'}</span>` : ''}</span>
+</li>`,
+  );
+  const artistRows = topArtists.slice(0, 8).map(
+    (row) => `<li>
+<span class="hfm-person"><span>${escapeHtml(row.artist)}</span></span>
+<span class="hfm-num">${row.songs} ${row.songs === 1 ? 'play' : 'plays'}${row.autoplay ? ` <span class="hfm-songs">· ${row.autoplay} autoplay</span>` : ''}</span>
+</li>`,
+  );
+  const songRows = topSongs.slice(0, 8).map(
+    (row) => `<li>
+<span class="hfm-person"><span>${escapeHtml(row.title || 'Unknown song')}${row.artist ? ` · ${escapeHtml(row.artist)}` : ''}</span></span>
+<span class="hfm-num">${row.plays} ${row.plays === 1 ? 'play' : 'plays'}</span>
+</li>`,
+  );
+  const hostNames = hosts.map((host) => host.name || host.hostLabel || host.hostUserId).filter(Boolean);
+  const highlights = [];
+  if (totals.longestSong?.title) {
+    highlights.push({
+      label: 'Longest song',
+      value: `${totals.longestSong.title}${totals.longestSong.artist ? ` · ${totals.longestSong.artist}` : ''} (${formatFmDuration(totals.longestSong.seconds)})`,
+    });
+  }
+  if (totals.averageSongSeconds) {
+    highlights.push({ label: 'Average song length', value: formatFmDuration(totals.averageSongSeconds) });
+  }
+  if (hostNames.length) {
+    highlights.push({ label: hostNames.length === 1 ? 'Session host' : 'Session hosts', value: hostNames.join(', ') });
+  }
+  if (totals.autoplayPercent || totals.autoplaySongs) {
+    highlights.push({
+      label: 'Autoplay',
+      value: `${totals.autoplayPercent}% · ${totals.autoplaySongs} of ${totals.songsPlayed} songs`,
+    });
+  }
+  const highlightRows = highlights
+    .map(
+      (item) =>
+        `<li><span class="hfm-person"><span>${escapeHtml(item.label)}</span></span><span class="hfm-num">${escapeHtml(item.value)}</span></li>`,
+    )
+    .join('\n');
+  const sessionRows = sessions
+    .map(
+      (session, index) => `<tr>
+<td class="rank">${index + 1}</td>
+<td>${escapeHtml(session.endedLabel || '')}<div class="muted" style="font-size:12px">${escapeHtml(session.reason || 'session ended')}</div></td>
+<td>${escapeHtml(session.hostName || session.hostLabel || 'unknown')}</td>
+<td class="num">${session.songsPlayed}${session.requestedSongs || session.autoplaySongs ? ` <span class="muted">(${session.requestedSongs} added)</span>` : ''}</td>
+<td class="num">${escapeHtml(formatFmDuration(session.listeningSeconds))}</td>
+</tr>`,
+    )
+    .join('\n');
+
+  return `
+  <h2>HuddleFM</h2>
+  <p class="note">${totals.sessionCount === 1 ? 'One HuddleFM session' : `${totals.sessionCount} HuddleFM sessions`} were recorded in this huddle's thread. The stats below are combined from every recap.</p>
+  <dl class="facts hfm-facts">
+    <div class="fact"><dt>Listening time</dt><dd>${escapeHtml(formatFmDuration(totals.listeningSeconds))}</dd></div>
+    <div class="fact"><dt>Songs played</dt><dd>${totals.songsPlayed}</dd></div>
+    <div class="fact"><dt>Songs added</dt><dd>${totals.requestedSongs}<small> ${totals.autoplaySongs} autoplay</small></dd></div>
+    <div class="fact"><dt>Unique artists</dt><dd>${totals.uniqueArtists}</dd></div>
+  </dl>
+  <div class="hfm-grid">
+    <div class="hfm-card">
+      <h3>Most songs added</h3>
+      ${requesterRows.length ? `<ul class="hfm-list">${requesterRows.join('\n')}</ul>` : '<p class="hfm-empty">No requested songs were recorded.</p>'}
+    </div>
+    <div class="hfm-card">
+      <h3>Top artists</h3>
+      ${artistRows.length ? `<ul class="hfm-list">${artistRows.join('\n')}</ul>` : '<p class="hfm-empty">No artists were recorded.</p>'}
+    </div>
+    <div class="hfm-card">
+      <h3>Most played songs</h3>
+      ${songRows.length ? `<ul class="hfm-list">${songRows.join('\n')}</ul>` : '<p class="hfm-empty">No songs were recorded.</p>'}
+    </div>
+    <div class="hfm-card">
+      <h3>Session highlights</h3>
+      ${highlightRows ? `<ul class="hfm-list">${highlightRows}</ul>` : '<p class="hfm-empty">No extra highlights were recorded.</p>'}
+    </div>
+  </div>
+  ${
+    sessions.length > 1
+      ? `<h3 class="hfm-subhead">Sessions</h3>
+  <div class="table-wrap"><table>
+<thead><tr><th class="rank">#</th><th>Ended</th><th>Host</th><th class="num">Songs</th><th class="num">Listening</th></tr></thead>
+<tbody>${sessionRows}</tbody>
+</table></div>`
+      : ''
+  }`;
+}
+
 export function renderHuddlePage(view) {
   const {
     huddle,
@@ -168,6 +294,7 @@ export function renderHuddlePage(view) {
     reconstructed = false,
     attendancePartial = false,
     target = null,
+    huddlefm = null,
   } = view;
 
   const targetWinners = Array.isArray(target?.winners)
@@ -314,6 +441,7 @@ ${rows}
 </table></div>`
       : '<div class="empty">Nobody was recorded in this huddle.</div>'
   }
+  ${renderHuddleFmSection(huddlefm)}
 
   <p class="foot">This page is only visible to Asteria's owner and to people who were in this huddle. It is not
   listed anywhere. Huddle data is Asteria's own; where a channel is private, the numbers here are only ever shown

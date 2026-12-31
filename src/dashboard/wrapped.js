@@ -258,6 +258,25 @@ function renderSlides({ report, viewer }) {
   </div>`,
   });
 
+  // HuddleFM: songs you added through the music bot.
+  if (report.huddlefm?.requestedSongs > 0) {
+    const fm = report.huddlefm;
+    slides.push({
+      id: 'huddlefm',
+      ms: 9000,
+      html: `
+  <p class="kicker anim" style="--i:0">HuddleFM</p>
+  ${bigRow(numberLabel(fm.requestedSongs), fm.requestedSongs === 1 ? 'song added' : 'songs added')}
+  <p class="lede anim" style="--i:2">You added ${escapeHtml(numberLabel(fm.requestedSongs))} ${fm.requestedSongs === 1 ? 'song' : 'songs'} across ${escapeHtml(numberLabel(fm.huddles))} ${fm.huddles === 1 ? 'huddle' : 'huddles'}, with ${escapeHtml(numberLabel(fm.uniqueArtists))} different ${fm.uniqueArtists === 1 ? 'artist' : 'artists'}.</p>
+  <div class="spacer"></div>
+  <div class="fact-row anim" style="--i:3">
+    <div class="fact"><span class="fk">Top artist you added</span><span class="fv">${escapeHtml(fm.topArtist?.name || 'unknown')}</span></div>
+    <div class="fact"><span class="fk">Most played pick</span><span class="fv">${escapeHtml(fm.topSong?.title || 'unknown')}</span></div>
+  </div>
+  <p class="fine anim" style="--i:4">From HuddleFM's session recaps in your huddles.</p>`,
+    });
+  }
+
   // 4. Huddles started
   if (report.totals.started > 0) {
     const startedRows = report.started
@@ -498,6 +517,10 @@ function renderSlides({ report, viewer }) {
     { label: 'Time', value: compactDuration(report.totals.seconds) },
     report.totals.people && { label: 'People', value: numberLabel(report.totals.people) },
     report.totals.started && { label: 'Started', value: numberLabel(report.totals.started) },
+    report.huddlefm?.requestedSongs && {
+      label: 'Songs added',
+      value: numberLabel(report.huddlefm.requestedSongs),
+    },
     report.average.seconds && { label: 'Average', value: compactDuration(report.average.seconds) },
     report.clock.streak.length >= 2 && { label: 'Streak', value: `${report.clock.streak.length}d` },
   ].filter(Boolean);
@@ -605,7 +628,7 @@ a{color:inherit;text-decoration:none}
     radial-gradient(60% 45% at 8% 106%,rgba(var(--accent,203,166,247),.08),transparent 72%)}
 .slide[data-id="huddles"],.slide[data-id="week"],.slide[data-id="longest"],.slide[data-id="share"]{--accent:250,179,135}
 .slide[data-id="started"],.slide[data-id="people"],.slide[data-id="averages"]{--accent:245,194,231}
-.slide[data-id="months"]{--accent:166,227,161}
+.slide[data-id="months"],.slide[data-id="huddlefm"]{--accent:166,227,161}
 .slide[data-id="streak"],.slide[data-id="points"]{--accent:249,226,175}
 .slide.on{opacity:1;visibility:visible;transform:none;z-index:3}
 .slide.out{transform:scale(1.006)}

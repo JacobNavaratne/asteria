@@ -1,6 +1,7 @@
 import { createChannelMembers } from '../services/channel-members.js';
 import { resolveDisplayNames, sendDirectMessage } from '../services/slack.js';
 import { neutralizeMentions } from '../utils/messages.js';
+import { parseHuddleFmRecap } from './huddlefm.js';
 import { computeHuddlePoints, parseParticipantHistory } from './points.js';
 import {
   computeHuddleStats,
@@ -50,6 +51,13 @@ const MENTIONS_PER_NOTIFICATION = 25;
 const MAX_CUSTOM_NOTIFICATIONS = 5;
 const NOTIFICATION_MESSAGE_LIMIT = 300;
 const NOTIFICATION_DMS_AT_ONCE = 4;
+// HuddleFM recaps live inside huddle threads, not channel history. The backfill
+// checks a bounded batch of older ended huddles once each, on boot and then
+// slowly, so importing history never floods Slack's conversations.replies tier.
+const HUDDLEFM_BACKFILL_LIMIT = 20;
+const HUDDLEFM_BACKFILL_SPACING_MS = 500;
+const HUDDLEFM_BACKFILL_INTERVAL_MS = 15 * 60 * 1000;
+const HUDDLEFM_MAX_THREAD_PAGES = 10;
 
 function parseJsonArray(value) {
   try {
@@ -571,6 +579,139 @@ export function createHuddleTracker({
     return channelIds.includes(huddle.channel_id) ? 'yes' : 'no';
   }
 
+  /** Store one HuddleFM recap message against the huddle it belongs to. */
+  function recordHuddleFmRecap(huddle, message, parsed = null) {
+    if (!huddle?.call_id) {
+      return false;
+    }
+    const recap = parsed || parseHuddleFmRecap(message);
+    if (!recap) {
+      return false;
+    }
+    const channelId = huddle.channel_id || message.channel || '';
+    const rules = channelRules(channelId);
+    if (rules.banned || !rules.tracking || huddle.status === 'opted_out') {
+      return false;
+    }
+    const messageTs = recap.messageTs || String(message.ts || '');
+    const sessionId = `${huddle.call_id}:${messageTs || recap.endedAt || ''}`;
+    store.saveHuddleFmSession({
+      ...recap,
+      huddleId: huddle.call_id,
+      channelId,
+      sessionId,
+      messageTs,
+    });
+    return true;
+  }
+
+  async function handleHuddleFmMessage(message, channelId = '') {
+    if (!message || message.subtype || !message.thread_ts) {
+      return false;
+    }
+    const parsed = parseHuddleFmRecap(message);
+    if (!parsed) {
+      return false;
+    }
+    const huddle = store.getHuddleByThreadRoot(message.thread_ts);
+    if (!huddle) {
+      return false;
+    }
+    if (channelId && huddle.channel_id && channelId !== huddle.channel_id) {
+      return false;
+    }
+    return recordHuddleFmRecap(huddle, message, parsed);
+  }
+
+  async function syncHuddleFmForHuddle(huddle, { markSynced = false } = {}) {
+    if (!huddle?.call_id || !huddle.channel_id || !huddle.thread_root_ts) {
+      if (markSynced && huddle?.call_id) {
+        store.markHuddleFmSynced?.(huddle.call_id, 0);
+      }
+      return 0;
+    }
+    const rules = channelRules(huddle.channel_id);
+    if (rules.banned || !rules.tracking || huddle.status === 'opted_out') {
+      if (markSynced) {
+        store.markHuddleFmSynced?.(huddle.call_id, 0);
+      }
+      return 0;
+    }
+    if (typeof client?.conversations?.replies !== 'function') {
+      return 0;
+    }
+    const messages = [];
+    try {
+      let cursor = '';
+      for (let page = 0; page < HUDDLEFM_MAX_THREAD_PAGES; page += 1) {
+        const replay = await client.conversations.replies({
+          channel: huddle.channel_id,
+          ts: huddle.thread_root_ts,
+          limit: 200,
+          ...(cursor ? { cursor } : {}),
+        });
+        messages.push(...(replay?.messages ?? []));
+        cursor = replay?.has_more ? replay?.response_metadata?.next_cursor || '' : '';
+        if (!cursor) {
+          break;
+        }
+      }
+    } catch (error) {
+      logger.warn?.(`Could not sync HuddleFM recaps for ${huddle.call_id}: ${error.message}`);
+      const code = String(error?.data?.error || error?.message || '');
+      if (markSynced && /channel_not_found|thread_not_found|is_archived|not_in_channel/i.test(code)) {
+        store.markHuddleFmSynced?.(huddle.call_id, 0);
+      }
+      return 0;
+    }
+    let found = 0;
+    const seen = new Set();
+    for (const message of messages) {
+      const parsed = parseHuddleFmRecap(message);
+      if (!parsed) {
+        continue;
+      }
+      const messageTs = parsed.messageTs || String(message.ts || '');
+      const key = messageTs || String(found);
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      if (recordHuddleFmRecap(huddle, message, parsed)) {
+        found += 1;
+      }
+    }
+    if (markSynced) {
+      store.markHuddleFmSynced?.(huddle.call_id, found);
+    }
+    return found;
+  }
+
+  async function syncMissingHuddleFmHistory() {
+    if (typeof store.listHuddlesMissingHuddleFm !== 'function') {
+      return;
+    }
+    let channelSet = null;
+    if (typeof botChannels?.list === 'function') {
+      try {
+        channelSet = new Set(await botChannels.list({ includeDms: true }));
+      } catch {
+        channelSet = null;
+      }
+    }
+    const huddles = store.listHuddlesMissingHuddleFm(HUDDLEFM_BACKFILL_LIMIT);
+    for (const huddle of huddles) {
+      if (channelSet && channelSet.size > 0 && !channelSet.has(huddle.channel_id)) {
+        store.markHuddleFmSynced?.(huddle.call_id, 0);
+        continue;
+      }
+      await syncHuddleFmForHuddle(huddle, { markSynced: true });
+      await new Promise((resolve) => {
+        setTimeout(resolve, HUDDLEFM_BACKFILL_SPACING_MS);
+      });
+    }
+  }
+
   async function finalizeHuddle(callId, endedAt) {
     const existing = store.getHuddle(callId);
     if (!existing) {
@@ -632,6 +773,13 @@ export function createHuddleTracker({
       return;
     }
     const awards = await awardHuddlePoints(huddle);
+    // HuddleFM can leave several times during one huddle. Whatever was missed
+    // live is still sitting in the thread, so read all recaps at the close.
+    try {
+      await syncHuddleFmForHuddle(huddle);
+    } catch (error) {
+      logger.error(`Failed to sync HuddleFM recaps for ${callId}`, error);
+    }
     const members = store.listHuddleMembers(callId);
     const duration = huddle.started_at && endedAt ? Math.max(0, endedAt - huddle.started_at) : 0;
 
@@ -2544,6 +2692,14 @@ export function createHuddleTracker({
         logger.error('Handle huddle_thread message', error);
       }
     }
+    // HuddleFM posts a recap each time it leaves a huddle, sometimes several
+    // times in one call. Read it before the trigger machinery drops bot
+    // messages, so every session is stored as it arrives.
+    try {
+      await handleHuddleFmMessage(message, payload.channel);
+    } catch (error) {
+      logger.error('Handle HuddleFM recap', error);
+    }
     // Configurable triggers run first, so the admin can override a built-in
     // word simply by configuring it. One matched trigger means one reply.
     let customTriggerMatched = false;
@@ -2625,6 +2781,7 @@ export function createHuddleTracker({
   const sweepTick = oneAtATime(sweepStaleHuddles);
   const sampleTick = oneAtATime(sampleActiveHuddles);
   const reconcileTick = oneAtATime(reconcileEndedHuddles);
+  const huddleFmBackfillTick = oneAtATime(syncMissingHuddleFmHistory);
 
   const sweepTimer = setInterval(() => {
     void sweepTick().catch((error) => {
@@ -2670,16 +2827,33 @@ export function createHuddleTracker({
     logger.error('Reconcile ended huddles', error);
   });
 
+  const huddleFmBackfillTimer = setInterval(() => {
+    void huddleFmBackfillTick().catch((error) => {
+      logger.warn?.('Could not backfill HuddleFM recaps', error);
+    });
+  }, HUDDLEFM_BACKFILL_INTERVAL_MS);
+  huddleFmBackfillTimer.unref?.();
+  if (bootBackfill) {
+    // Small delay so the socket and huddle catch-up are running first.
+    setTimeout(() => {
+      void huddleFmBackfillTick().catch((error) => {
+        logger.warn?.('Could not backfill HuddleFM recaps', error);
+      });
+    }, 5_000).unref?.();
+  }
+
   return {
     GENERATE_REVIEW_ACTION_ID,
     OPT_OUT_ACTION_ID,
     TRACK_AGAIN_ACTION_ID,
     reconcileEndedHuddles,
     sampleActiveHuddles,
+    syncMissingHuddleFmHistory,
     stop() {
       clearInterval(sweepTimer);
       clearInterval(reconcileTimer);
       clearInterval(sampleTimer);
+      clearInterval(huddleFmBackfillTimer);
     },
   };
 }

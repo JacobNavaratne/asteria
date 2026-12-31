@@ -251,6 +251,7 @@ export function buildWrappedReport({
   members = [],
   attendance = [],
   awards: everyAward = [],
+  huddlefmSongs = [],
   timezone = 'UTC',
   year = new Date().getUTCFullYear(),
   rank = null,
@@ -461,6 +462,46 @@ export function buildWrappedReport({
 
   const messageAwards = pointGroups.get('message')?.count || 0;
 
+  // Songs this person added through HuddleFM, limited to the huddles in this
+  // story. A song requested in a huddle that is not part of the year cannot
+  // appear on a share card about the year.
+  const myFmSongs = (Array.isArray(huddlefmSongs) ? huddlefmSongs : []).filter((song) =>
+    yearCalls.has(song.huddleId ?? song.huddle_id),
+  );
+  const fmArtists = new Map();
+  const fmTitles = new Map();
+  for (const song of myFmSongs) {
+    const artist = String(song.artist || '').trim();
+    if (artist) {
+      const key = artist.toLowerCase();
+      const entry = fmArtists.get(key) || { name: artist, count: 0 };
+      entry.count += 1;
+      fmArtists.set(key, entry);
+    }
+    const title = String(song.title || '').trim();
+    if (title) {
+      const key = `${title.toLowerCase()}\u0000${artist.toLowerCase()}`;
+      const entry = fmTitles.get(key) || { title, artist, count: 0 };
+      entry.count += 1;
+      fmTitles.set(key, entry);
+    }
+  }
+  const topFmArtist =
+    [...fmArtists.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))[0] || null;
+  const topFmSong =
+    [...fmTitles.values()].sort(
+      (a, b) => b.count - a.count || a.title.localeCompare(b.title) || a.artist.localeCompare(b.artist),
+    )[0] || null;
+  const huddlefm = myFmSongs.length
+    ? {
+        requestedSongs: myFmSongs.length,
+        huddles: new Set(myFmSongs.map((song) => song.huddleId ?? song.huddle_id)).size,
+        uniqueArtists: fmArtists.size,
+        topArtist: topFmArtist,
+        topSong: topFmSong,
+      }
+    : null;
+
   return {
     userId,
     year: Number(year) || new Date().getUTCFullYear(),
@@ -522,6 +563,7 @@ export function buildWrappedReport({
     buddies: buddyList,
     channels: [...channels.values()].sort((a, b) => b.huddles - a.huddles || b.seconds - a.seconds).slice(0, 5),
     points: { total: pointTotal, breakdown, messageAwards },
+    huddlefm,
     weekdayNames: WEEKDAYS,
   };
 }

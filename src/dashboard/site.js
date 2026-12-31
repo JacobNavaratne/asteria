@@ -830,6 +830,10 @@ const APP_STYLES = `
   .modal-actions .btn{min-height:44px}
   .theme-opt{min-height:44px;padding:9px}
 }
+.hfm-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.hfm-grid .panel{padding:14px 16px}
+.hfm-grid h3{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);margin:0 0 8px;font-weight:600}
+@media (max-width:800px){.hfm-grid{grid-template-columns:1fr}}
 @media (max-width:700px){
   .kv-list{grid-template-columns:1fr}
   .kv-list>div{padding:6px 0;border-top:1px solid var(--border-default)}
@@ -887,6 +891,22 @@ const VIEWS = {
       </div>
     </aside>
   </div>
+
+  <section class="section" id="huddlefm-section">
+    <div class="section-head"><h2>HuddleFM</h2><span class="tag" id="hfm-tag">from session recaps</span></div>
+    <div class="kpis four">
+      <div class="kpi"><div class="k">Listening time</div><div class="v" id="hfm-listening">0m</div><div class="h">HuddleFM sessions</div></div>
+      <div class="kpi"><div class="k">Songs played</div><div class="v" id="hfm-songs-played">0</div><div class="h">from recaps</div></div>
+      <div class="kpi"><div class="k">Songs added</div><div class="v" id="hfm-songs-added">0</div><div class="h">requested by people</div></div>
+      <div class="kpi"><div class="k">Unique artists</div><div class="v" id="hfm-artists-count">0</div><div class="h">different artists</div></div>
+    </div>
+    <div class="hfm-grid">
+      <div class="panel"><h3>Most songs added</h3><ol class="lead" id="hfm-requesters"><li><span class="skel" style="width:100%"></span></li></ol></div>
+      <div class="panel"><h3>Top artists</h3><ol class="lead" id="hfm-artists"><li><span class="skel" style="width:100%"></span></li></ol></div>
+      <div class="panel"><h3>Most played songs</h3><ol class="lead" id="hfm-top-songs"><li><span class="skel" style="width:100%"></span></li></ol></div>
+      <div class="panel"><h3>Session hosts</h3><ol class="lead" id="hfm-hosts"><li><span class="skel" style="width:100%"></span></li></ol></div>
+    </div>
+  </section>
 
   <section class="section">
     <div class="section-head"><h2>Channels</h2><span class="tag" id="channels-tag">bot membership</span></div>
@@ -1606,8 +1626,48 @@ async function initDashboard(){
     }).catch(function () { fail('board', 0, 'Could not load the leaderboard.'); });
   }
 
+  function loadHuddleFm(){
+    return api('/api/huddlefm').then(function (data) {
+      const section = $('huddlefm-section');
+      const totals = data.totals || {};
+      if (!totals.sessions) {
+        if (section) section.classList.add('hidden');
+        return;
+      }
+      set('hfm-tag', totals.sessions + ' sessions · ' + totals.songsPlayed + ' songs');
+      set('hfm-listening', dur(totals.listeningSeconds || 0));
+      set('hfm-songs-played', num.format(totals.songsPlayed || 0));
+      set('hfm-songs-added', num.format(totals.requestedSongs || 0));
+      set('hfm-artists-count', num.format(totals.uniqueArtists || 0));
+      function list(id, rows, rowHtml) {
+        const el = $(id);
+        if (!el) return;
+        el.innerHTML = rows.length
+          ? rows.map(function (row, index) { return '<li><span class="r">' + (row.rank || index + 1) + '</span>' + rowHtml(row) + '</li>'; }).join('')
+          : '<li><span class="empty">No data yet.</span></li>';
+      }
+      list('hfm-requesters', data.requesters || [], function (row) {
+        return personCell(row.name, row.avatarUrl, row.userId) + '<span class="p">' + num.format(row.songs) + ' songs</span>';
+      });
+      list('hfm-artists', data.artists || [], function (row) {
+        return '<span class="n">' + esc(row.artist) + '</span><span class="p">' + num.format(row.songs) + '</span>';
+      });
+      list('hfm-top-songs', data.songs || [], function (row) {
+        const label = row.title ? row.title + (row.artist ? ' · ' + row.artist : '') : row.artist;
+        return '<span class="n">' + esc(label) + '</span><span class="p">' + num.format(row.plays) + '</span>';
+      });
+      list('hfm-hosts', data.hosts || [], function (row) {
+        return personCell(row.name, row.avatarUrl, row.hostUserId) + '<span class="p">' + num.format(row.sessions) + ' sessions</span>';
+      });
+    }).catch(function () {
+      const section = $('huddlefm-section');
+      if (section) section.classList.add('hidden');
+    });
+  }
+
   loadOverview();
   loadBoard();
+  loadHuddleFm();
 
   api('/api/huddles?limit=8').then(function (data) {
     $('recent-body').innerHTML = huddleRows(data.huddles);
