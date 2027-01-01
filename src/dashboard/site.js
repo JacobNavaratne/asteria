@@ -588,7 +588,7 @@ function navItems(view, { role, isAdminViewer, grants = [], features = {} }) {
   const owner = role === 'owner';
   const manager = role === 'manager' || owner || grants.includes('manage_channels');
   const admin = owner || isAdminViewer;
-  const fullAdmin = owner || role === 'fake_admin' || grants.includes('view_admin');
+  const fullAdmin = owner || grants.includes('view_admin');
   const usersAccess = fullAdmin || grants.includes('manage_users');
   const groups = [
     {
@@ -612,7 +612,7 @@ function navItems(view, { role, isAdminViewer, grants = [], features = {} }) {
         ['admin', 'Admin', admin],
         ['users', 'Users', usersAccess],
         ['messages', 'Messages', fullAdmin],
-        ['j-log', 'Daily update', owner || role === 'fake_admin'],
+        ['j-log', 'Daily update', owner],
         ['opencode', 'OpenCode', fullAdmin],
       ],
     },
@@ -1814,7 +1814,6 @@ async function initUsers(){
     const tags = [];
     if (user.banned) tags.push('<span class="tag bad">banned</span>');
     if (user.isBot) tags.push('<span class="tag warn">user bot</span>');
-    if (user.fakeAdmin) tags.push('<span class="tag">admin</span>');
     if (!tags.length) tags.push('<span class="tag">active</span>');
     return tags.join(' ');
   }

@@ -1250,26 +1250,27 @@ describe('dashboard: holes a second review found', () => {
     const harness = await startDashboard();
     try {
       const owner = await signIn(harness);
-      const body = { userId: 'U0ATTACKER', enabled: true };
+      const before = harness.store.getFeatureFlags().wrapped;
+      const body = { features: { wrapped: !before } };
 
       for (const site of ['cross-site', 'same-site']) {
-        const refused = await postJson(harness, '/api/admin/fake-admins', owner.cookie, body, {
+        const refused = await postJson(harness, '/api/admin/features', owner.cookie, body, {
           'sec-fetch-site': site,
         });
         assert.equal(refused.status, 403, `${site} is refused`);
       }
       // What a form on another origin can send without the browser asking first.
-      const plain = await postJson(harness, '/api/admin/fake-admins', owner.cookie, body, {
+      const plain = await postJson(harness, '/api/admin/features', owner.cookie, body, {
         'content-type': 'text/plain',
       });
       assert.equal(plain.status, 400, 'a text/plain body is not read');
-      assert.deepEqual(harness.store.getFakeAdminIds(), [], 'and nothing was changed by any of them');
+      assert.equal(harness.store.getFeatureFlags().wrapped, before, 'and nothing was changed by any of them');
 
-      const own = await postJson(harness, '/api/admin/fake-admins', owner.cookie, body, {
+      const own = await postJson(harness, '/api/admin/features', owner.cookie, body, {
         'sec-fetch-site': 'same-origin',
       });
       assert.equal(own.status, 200, 'the dashboard itself still can');
-      assert.deepEqual(harness.store.getFakeAdminIds(), ['U0ATTACKER']);
+      assert.equal((await own.json()).features.wrapped, !before);
     } finally {
       await harness.stop();
     }

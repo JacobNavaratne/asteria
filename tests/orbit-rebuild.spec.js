@@ -663,22 +663,6 @@ describe('manual points and admin huddle timeline', () => {
     });
     try {
       const owner = harness.cookieFor('UOWNER');
-      const fakeId = 'UFAKEADM1';
-      harness.store.setFakeAdminIds([fakeId]);
-      const fake = harness.cookieFor(fakeId);
-      assert.equal(
-        (await post(harness, '/api/admin/points', { userId: 'UUSER0001', points: 5, reason: 'helped test' }, fake))
-          .status,
-        403,
-      );
-      const blocked = await post(
-        harness,
-        '/api/admin/points',
-        { userId: 'UUSER0001', points: 5, reason: 'helped test' },
-        fake,
-      );
-      assert.equal((await blocked.json()).readOnly, true);
-
       const missing = await post(harness, '/api/admin/points', { userId: 'UUSER0001', points: 5 }, owner);
       assert.equal(missing.status, 400, 'a reason is required');
       const added = await post(
@@ -811,11 +795,6 @@ describe('admin points panel and feature toggles', () => {
       const current = await (await get(harness, '/api/admin/features', owner)).json();
       assert(current.features.wrapped && current.features.feedback && current.features.publicLeaderboard);
 
-      harness.store.setFakeAdminIds(['UFAKEADM1']);
-      const fake = harness.cookieFor('UFAKEADM1');
-      const blocked = await post(harness, '/api/admin/features', { features: { wrapped: false } }, fake);
-      assert.equal((await blocked.json()).readOnly, true);
-
       const res = await post(
         harness,
         '/api/admin/features',
@@ -862,7 +841,7 @@ describe('admin points panel and feature toggles', () => {
 });
 
 describe('AI mention replies', () => {
-  it('exposes AI settings in admin, validates access and blocks fake admins', async () => {
+  it('exposes AI settings in admin and validates access', async () => {
     const harness = await createHarness({
       seedStore(store) {
         store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
@@ -874,11 +853,6 @@ describe('AI mention replies', () => {
       assert.equal(initial.settings.enabled, true);
       assert.equal(initial.settings.model, 'qwen/qwen4-35b-a3b');
       assert(initial.models.some((model) => model.id === 'qwen/qwen4-35b-a3b'));
-
-      harness.store.setFakeAdminIds(['UFAKEADM1']);
-      const fake = harness.cookieFor('UFAKEADM1');
-      const blocked = await post(harness, '/api/admin/ai', { enabled: false }, fake);
-      assert.equal((await blocked.json()).readOnly, true);
 
       const saved = await post(
         harness,

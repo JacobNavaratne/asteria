@@ -18,7 +18,6 @@ export function resolvePermissions({ store, slackUserId, settings = null }) {
       role: ROLES.OWNER,
       isOwner: true,
       isManager: true,
-      fakeAdmin: false,
       managedChannelIds: null,
       grants: [...DASHBOARD_PERMISSION_IDS],
     };

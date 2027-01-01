@@ -13,11 +13,11 @@
  *  - user     anyone else with a Slack account, whether signed in or anonymous.
  *             Aggregate stats only.
  */
-export const ROLES = { OWNER: 'owner', MANAGER: 'manager', USER: 'user', FAKE_ADMIN: 'fake_admin' };
+export const ROLES = { OWNER: 'owner', MANAGER: 'manager', USER: 'user' };
 
 /**
  * Extra dashboard powers the super admin can hand to an individual account.
- * Owner always has all of them; fake admins can only look, never write.
+ * Owner always has all of them.
  */
 export const DASHBOARD_PERMISSIONS = [
   { id: 'view_admin', label: 'View admin', description: 'Open the admin sections and read everything in them.' },
@@ -121,7 +121,6 @@ export function createPermissions({ store }) {
         role: null,
         isOwner: false,
         isManager: false,
-        fakeAdmin: false,
         managedChannelIds: [],
         grants: [],
       };
@@ -131,21 +130,8 @@ export function createPermissions({ store }) {
         role: ROLES.OWNER,
         isOwner: true,
         isManager: true,
-        fakeAdmin: false,
         managedChannelIds: null,
         grants: [...DASHBOARD_PERMISSION_IDS],
-      };
-    }
-    if (isFakeAdmin(slackUserId)) {
-      // isManager so the channel and admin tabs open, but no managed ids, so no
-      // channel is actually theirs to change.
-      return {
-        role: ROLES.FAKE_ADMIN,
-        isOwner: false,
-        isManager: true,
-        fakeAdmin: true,
-        managedChannelIds: [],
-        grants: [],
       };
     }
     const grants = storedGrants(slackUserId);
@@ -155,7 +141,6 @@ export function createPermissions({ store }) {
         role: ids.length > 0 ? ROLES.MANAGER : ROLES.USER,
         isOwner: false,
         isManager: ids.length > 0 || grants.includes('manage_channels'),
-        fakeAdmin: false,
         managedChannelIds: ids,
         grants,
       };
@@ -164,7 +149,6 @@ export function createPermissions({ store }) {
       role: ROLES.USER,
       isOwner: false,
       isManager: false,
-      fakeAdmin: false,
       managedChannelIds: [],
       grants: [],
     };
@@ -178,18 +162,6 @@ export function createPermissions({ store }) {
     return isOwner(userId) || channelOwners(channelId).includes(userId);
   }
 
-  /**
-   * A "fake admin": they can open every admin surface and read it, but every
-   * write is refused. Deliberately separate from isOwner so no existing check
-   * accidentally grants them anything.
-   */
-  function isFakeAdmin(userId) {
-    if (!userId || isOwner(userId)) {
-      return false;
-    }
-    return store.getFakeAdminIds().includes(userId);
-  }
-
   function isChannelOwner(userId) {
     if (!userId) {
       return false;
@@ -199,7 +171,6 @@ export function createPermissions({ store }) {
 
   return {
     isOwner,
-    isFakeAdmin,
     isChannelOwner,
     channelOwners,
     managedChannelIds,

@@ -398,8 +398,6 @@ export async function createStore(databasePath, options = {}) {
       personal_channel_id TEXT NOT NULL DEFAULT '',
       timezone TEXT NOT NULL DEFAULT 'UTC',
       bot_display_name TEXT NOT NULL DEFAULT 'Asteria',
-      -- People who can look at the admin surfaces but cannot change anything.
-      fake_admin_ids TEXT NOT NULL DEFAULT '[]',
       -- Target ids the super admin has switched off. Empty means every target
       -- in the pool is eligible when a huddle draws one.
       disabled_targets TEXT NOT NULL DEFAULT '[]',
@@ -895,8 +893,12 @@ export async function createStore(databasePath, options = {}) {
   if (!existingSettingColumns.includes('bot_display_name')) {
     bindAndRun(database, "ALTER TABLE app_settings ADD COLUMN bot_display_name TEXT NOT NULL DEFAULT 'Asteria'");
   }
-  if (!existingSettingColumns.includes('fake_admin_ids')) {
-    bindAndRun(database, "ALTER TABLE app_settings ADD COLUMN fake_admin_ids TEXT NOT NULL DEFAULT '[]'");
+  if (existingSettingColumns.includes('fake_admin_ids')) {
+    try {
+      bindAndRun(database, 'ALTER TABLE app_settings DROP COLUMN fake_admin_ids');
+    } catch {
+      bindAndRun(database, "UPDATE app_settings SET fake_admin_ids = '[]'");
+    }
   }
   if (!existingSettingColumns.includes('daily_question_prompt')) {
     bindAndRun(database, "ALTER TABLE app_settings ADD COLUMN daily_question_prompt TEXT NOT NULL DEFAULT ''");
@@ -1518,31 +1520,6 @@ export async function createStore(databasePath, options = {}) {
         daily_update_thread_enabled: parseBoolean(settingsRow.daily_update_thread_enabled),
         daily_update_reminder_enabled: parseBoolean(settingsRow.daily_update_reminder_enabled),
       };
-    },
-
-    /**
-     * Slack ids allowed to view the admin surfaces without changing anything.
-     *
-     * Read from the settings row and from ORBIT_FAKE_ADMINS, unioned. The env
-     * list is the safety net: the settings row lives in a database the bot holds
-     * in memory, and a process that started before the row was written has
-     * silently overwritten it once already.
-     */
-    getFakeAdminIds() {
-      const stored = parseOwnerIds(this.getSettings().fake_admin_ids);
-      const fromEnv = String(process.env.ASTERIA_FAKE_ADMINS || process.env.ORBIT_FAKE_ADMINS || '')
-        .split(/[,\s]+/)
-        .filter((id) => /^[UW][A-Z0-9]+$/.test(id));
-      return [...new Set([...stored, ...fromEnv])];
-    },
-
-    setFakeAdminIds(ids) {
-      const clean = [...new Set((ids || []).filter((id) => typeof id === 'string' && /^[UW][A-Z0-9]+$/.test(id)))];
-      bindAndRun(database, 'UPDATE app_settings SET fake_admin_ids = $ids WHERE id = 1', {
-        $ids: JSON.stringify(clean),
-      });
-      persist();
-      return clean;
     },
 
     getAiSettings() {
