@@ -13,6 +13,7 @@ import { createHuddleTracker } from './huddles/tracker.js';
 import { registerPassthrough } from './passthrough/requests.js';
 import { createScheduler } from './scheduler.js';
 import { createHackClubAiService } from './services/ai.js';
+import { createBackstage } from './services/backstage.js';
 import { createBotChannelDirectory } from './services/bot-channels.js';
 import { createChannelMembers } from './services/channel-members.js';
 import { createTodoistSync } from './sync/todoist-sync.js';
@@ -85,6 +86,16 @@ export async function createAsteriaRuntime() {
   const permissions = createChannelPermissions({ store });
   const daily = createDailyService({ store, client: app.client, aiService, permissions, logger });
 
+  const backstage = createBackstage({
+    app,
+    client: app.client,
+    store,
+    permissions,
+    channelMembers,
+    channelId: environment.backstageChannelId,
+    logger,
+  });
+
   // Attribute the per-huddle points that predate huddle_channel_points before
   // anything can read a channel-scoped leaderboard. Cheap and self-healing: it
   // is a no-op once the attributed copy has rows. A failure here must not stop
@@ -128,6 +139,7 @@ export async function createAsteriaRuntime() {
     permissions,
     channelMembers,
     daily,
+    backstage,
   });
 
   registerDmDeleteByLink({
@@ -274,6 +286,7 @@ export async function createAsteriaRuntime() {
     todoistWebhook: webhookServer.handleTodoistWebhook,
     channelMembers,
     daily,
+    backstage,
   });
 
   // "dashboard" in a DM gets a one-time sign in link back in the same DM. Slack's

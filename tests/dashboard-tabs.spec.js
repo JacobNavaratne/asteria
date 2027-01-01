@@ -16,6 +16,7 @@ let server;
 let base;
 let ownerCookie;
 let managerCookie;
+const asked = [];
 const paths = [];
 
 const nowSec = () => Math.floor(Date.now() / 1000);
@@ -41,6 +42,8 @@ before(async () => {
       // `names.get is not a function` that 500'd both tabs in production.
       names: async (ids) => Object.fromEntries((ids || []).map((id) => [id, id === CHANNEL ? 'managed' : 'loose'])),
     },
+    backstage: { ask: async (request) => asked.push(request) },
+    people: { search: async (query) => ({ people: [{ id: 'U1', name: query, handle: '' }], loading: false }) },
     logger: { info() {}, warn() {}, error() {} },
   });
   await server.listen(0, '127.0.0.1');
@@ -344,6 +347,25 @@ describe('tabbed pages', () => {
     const data = await (await get('/api/daily', ownerCookie)).json();
     assert.deepEqual(data.groups, [{ id: 'S1', name: 'daily', title: 'Daily Crew' }]);
     assert.match(await (await get('/daily', ownerCookie)).text(), /id="d-group-search"/);
+  });
+
+  it('lets managers search for people, and nobody else', async () => {
+    const found = await get('/api/people?q=sam', managerCookie);
+    assert.equal((await found.json()).people[0].name, 'sam');
+    const member = `asteria_session=${server.auth.completeLogin({
+      slackUserId: 'U0MEMBER01',
+      displayName: 'm',
+      permissions: resolvePermissions({ store, slackUserId: 'U0MEMBER01' }),
+    })}`;
+    assert.equal((await get('/api/people?q=sam', member)).status, 403);
+  });
+
+  it('asks a new manager about backstage, but not one who was already there', async () => {
+    asked.length = 0;
+    await send('/api/huddles/owners', { channelId: CHANNEL, add: 'U0NEWMAN09' }, managerCookie);
+    await send('/api/huddles/owners', { channelId: CHANNEL, add: 'U0NEWMAN09' }, managerCookie);
+    await send('/api/huddles/owners', { channelId: CHANNEL, remove: 'U0NEWMAN09' }, managerCookie);
+    assert.deepEqual(asked, [{ userId: 'U0NEWMAN09', managedChannelId: CHANNEL, addedBy: MANAGER }]);
   });
 
   it('has no fake admin role or endpoint', async () => {

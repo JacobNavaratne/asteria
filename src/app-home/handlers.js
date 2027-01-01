@@ -10,7 +10,7 @@ import {
   sendWelcomeMessage,
 } from '../services/slack.js';
 import { parseMessageLink } from '../utils/messages.js';
-import { isValidTimeZone } from '../utils/time.js';
+import { isValidTimeZone, searchTimeZones } from '../utils/time.js';
 import {
   buildDailyQuestionModal,
   buildDailyUpdateModal,
@@ -30,9 +30,16 @@ import {
   buildThreadMessageModal,
   buildWelcomeMessageModal,
   HUDDLE_PAUSE_KEEP,
+  timezoneOption,
 } from './modals.js';
 import { createChannelPermissions, parseOwnerIdList } from './permissions.js';
 import { buildHomeView, resolveHomeTab } from './views.js';
+
+/** A Slack List id, from the id itself or from the link to the list. */
+function listIdFrom(text) {
+  const typed = String(text || '').trim();
+  return /\/lists\/[^/\s]+\/(F[A-Z0-9]+)/.exec(typed)?.[1] || typed;
+}
 
 function getInputValue(viewState, blockId, actionId) {
   return viewState?.[blockId]?.[actionId]?.value ?? '';
@@ -90,6 +97,8 @@ export function createHomeHandlers({
   // without an environment should get no links rather than a crash.
   environment = {},
   botChannels,
+  // Asks new channel managers whether they want to join the backstage channel.
+  backstage = null,
   permissions = createChannelPermissions({ store }),
   // Shared with the dashboard, so a channel's member list is read once for both.
   channelMembers: injectedChannelMembers = null,
@@ -553,6 +562,9 @@ export function createHomeHandlers({
     });
     const after = currentChannelState(channelId);
     logChannelConfigChange(body.user.id, channelId, before, after);
+    for (const userId of after.ownerIds.filter((id) => !before.ownerIds.includes(id))) {
+      void backstage?.ask({ userId, managedChannelId: channelId, addedBy: body.user.id });
+    }
     await publishChannel(client, body.user.id, 'huddles', channelId, ':white_check_mark: Saved.');
   }
 
@@ -628,7 +640,7 @@ export function createHomeHandlers({
   }));
 
   const handleReminderSubmit = savesDailyForm((values) => {
-    const timezone = getInputValue(values, 'timezone_block', 'timezone').trim();
+    const timezone = getSelectValue(values, 'timezone_block', 'timezone');
     if (!isValidTimeZone(timezone)) {
       return { errors: { timezone_block: 'Use a name like Europe/London or America/New_York.' } };
     }
@@ -719,6 +731,10 @@ export function createHomeHandlers({
         value: group.id,
       })),
     });
+  }
+
+  async function handleTimezoneOptions({ ack, payload }) {
+    await ack({ options: searchTimeZones(payload.value).map(timezoneOption) });
   }
 
   async function handleComposeDailyUpdateSubmit({ ack, body, view, client }) {
@@ -844,7 +860,7 @@ export function createHomeHandlers({
       return;
     }
     const values = view?.state?.values || {};
-    const timezone = getInputValue(values, 'timezone_block', 'timezone').trim();
+    const timezone = getSelectValue(values, 'timezone_block', 'timezone');
     if (!isValidTimeZone(timezone)) {
       await ack({
         response_action: 'errors',
@@ -884,13 +900,10 @@ export function createHomeHandlers({
     const viewState = body?.view?.state?.values || {};
     const patch = {
       enabled: getCheckboxEnabled(viewState, 'sync_enabled_block', 'sync_enabled'),
-      slack_list_id: getInputValue(viewState, 'sync_slack_list_id_block', 'sync_slack_list_id'),
+      slack_list_id: listIdFrom(getInputValue(viewState, 'sync_slack_list_id_block', 'sync_slack_list_id')),
       todoist_project_name: getInputValue(viewState, 'sync_todoist_project_name_block', 'sync_todoist_project_name'),
-      notification_channel_id: getInputValue(
-        viewState,
-        'sync_notification_channel_id_block',
-        'sync_notification_channel_id',
-      ),
+      notification_channel_id:
+        viewState?.sync_notification_channel_id_block?.sync_notification_channel_id?.selected_conversation || '',
       poll_interval_seconds: getInputValue(viewState, 'sync_poll_interval_block', 'sync_poll_interval'),
     };
     // Secrets are not shown back on the form, so an empty box means "leave
@@ -1481,6 +1494,7 @@ export function createHomeHandlers({
   app.action('open_home_assistant_modal', handleOpenHomeAssistantModal);
   app.action('open_ping_group_modal', handleOpenPingGroupModal);
   app.options('select_ping_user_group', handlePingGroupOptions);
+  app.options('timezone', handleTimezoneOptions);
   app.action('send_daily_update', handleSendDailyUpdate);
   app.action('open_huddle_notification_modal', handleOpenHuddleNotificationModal);
   app.action(/^huddle_sub_edit_/, handleOpenHuddleNotificationModal);

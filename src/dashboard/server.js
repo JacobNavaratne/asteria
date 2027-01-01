@@ -11,6 +11,7 @@ import { awardItems, POINT_RULES } from '../huddles/points.js';
 import { TARGETS } from '../huddles/targets.js';
 import { createPermissions, isSlackUserId, parseOwnerIds } from '../permissions.js';
 import { createChannelMembers } from '../services/channel-members.js';
+import { createPeopleDirectory } from '../services/people.js';
 import { fetchUserGroups } from '../services/slack.js';
 import { buildStatusRss, readStatusEvents } from '../status/status-core.js';
 import { contentToMrkdwn } from '../utils/messages.js';
@@ -124,10 +125,14 @@ export function createDashboardServer({
   channelMembers: injectedChannelMembers = null,
   // Shared with the App Home, so one channel cannot be sent to from both at once.
   daily: injectedDaily = null,
+  // Asks new channel managers whether they want to join the backstage channel.
+  backstage = null,
+  people: injectedPeople = null,
 }) {
   let requestCount = 0;
   const eventsFilePath = process.env.ASTERIA_STATUS_FILE || path.join(repoRoot, 'data', 'status-events.json');
   const cachet = injectedCachet || createCachetDirectory({ logger });
+  const people = injectedPeople || createPeopleDirectory({ client, store, cachet, logger });
   const flaron = injectedFlaron || createFlaronDirectory({ logger });
   // Flaron will not describe a private channel, so Slack supplies the headcount
   // for those. This has to be the SDK's own method: the equivalent
@@ -2736,6 +2741,13 @@ export function createDashboardServer({
       return;
     }
 
+    // Find somebody by name. With no query it only gets the list ready.
+    if (route === '/api/people' && method === 'GET') {
+      if (!requireManager(res, auth_)) return;
+      sendJson(res, 200, await people.search((url.searchParams.get('q') || '').slice(0, 100)));
+      return;
+    }
+
     if (route === '/api/huddles/owners' && method === 'POST') {
       if (!requireManager(res, auth_)) return;
       const body = await readJsonBody(req);
@@ -2761,6 +2773,10 @@ export function createDashboardServer({
       // toggle just because somebody added a manager.
       store.setHuddleChannelOwners(channelId, next);
       invalidateStats();
+      if (!remove && add && !current.includes(add)) {
+        // Not waited for: the manager is added whether or not the DM arrives.
+        void backstage?.ask({ userId: add, managedChannelId: channelId, addedBy: auth_.session.slack_user_id });
+      }
       sendJson(res, 200, { ok: true, ownerIds: next });
       return;
     }
