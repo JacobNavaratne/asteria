@@ -1,63 +1,30 @@
 import { DateTime } from 'luxon';
 import { huddlePageUrl } from '../huddles/urls.js';
-import { DEFAULT_QUESTION_PROMPT } from '../services/ai.js';
 import { contentToMrkdwn } from '../utils/messages.js';
-import { normalizeTimeValue } from '../utils/time.js';
 
-function toBooleanString(value) {
-  return value ? 'ON' : 'OFF';
-}
-
-const CHANNELS_CATEGORY = 'channels';
-const HUDDLES_CATEGORY = 'huddles';
-
-const CATEGORY_TABS = [
-  { id: CHANNELS_CATEGORY, label: 'Asteria Channel Management', appOwnerOnly: true },
-  { id: HUDDLES_CATEGORY, label: 'Asteria Huddles' },
+// Names, order and icons follow the website's menu, so the two read as one thing.
+const TABS = [
+  { id: 'home', label: '📊 Home' },
+  { id: 'channels', label: '#️⃣ Channels', managerOnly: true },
+  { id: 'notifications', label: '🔔 Notifications' },
+  { id: 'more', label: '⚙️ More', adminOnly: true },
 ];
 
-export const SUB_TABS = {
-  [CHANNELS_CATEGORY]: [
-    { id: 'daily-update', label: 'Daily Update' },
-    { id: 'daily-question', label: 'Daily Question' },
-    { id: 'welcomer', label: 'Welcomer' },
-    { id: 'home-assistant', label: 'Home Assistant' },
-    { id: 'sync', label: 'Sync' },
-    { id: 'passthrough', label: 'Pass-through' },
-    { id: 'settings', label: 'Settings' },
-    { id: 'delete', label: 'Delete' },
-  ],
-  [HUDDLES_CATEGORY]: [
-    { id: 'huddle-channels', label: 'Channels', managerOnly: true },
-    // The list covers every channel, so it is the owner's. It was offered to
-    // channel managers too, who pressed it and got the leaderboard.
-    { id: 'huddles', label: 'Huddles', appOwnerOnly: true },
-    { id: 'leaderboard', label: 'Leaderboard' },
-    { id: 'notifications', label: 'Notifications' },
-    { id: 'logs', label: 'Logs', appOwnerOnly: true },
-  ],
-};
+const CHANNEL_PAGES = [
+  { id: 'huddles', label: '🎧 Huddles' },
+  { id: 'daily', label: '📣 Daily update' },
+];
 
-/**
- * The action id a sub-tab button carries. Slack action ids cannot contain
- * hyphens, so the hyphenated sub ids are underscored here, and the handlers
- * register through this same function: when the two drifted apart the Daily
- * Update, Daily Question and Home Assistant tabs silently did nothing.
- */
-export function subNavigationActionId(subId) {
-  return `navigate_sub_${subId.replace(/-/g, '_')}`;
-}
-
-export function defaultCategoryFor(isAppOwner) {
-  return isAppOwner ? CHANNELS_CATEGORY : HUDDLES_CATEGORY;
-}
-
-export function defaultSubFor(category, isAppOwner) {
-  if (category === HUDDLES_CATEGORY) {
-    return 'huddle-channels';
-  }
-  return isAppOwner ? 'daily-update' : 'leaderboard';
-}
+export const MORE_PAGES = [
+  { id: 'general', label: 'General', about: "Asteria's name, the default timezone and the owner's channel." },
+  { id: 'passthrough', label: 'Pass-through', about: 'Channels people can ask to be let into.' },
+  { id: 'recent', label: 'Recent huddles', about: 'The last ten huddles in every channel.' },
+  { id: 'logs', label: 'Logs', about: 'Who changed or triggered what.' },
+  { id: 'delete', label: 'Delete a message', about: 'Remove something Asteria posted.' },
+  // These two hold passwords for the owner's own accounts.
+  { id: 'sync', label: 'Todoist sync', about: 'Keep a Slack List and Todoist in step.', ownerOnly: true },
+  { id: 'home-assistant', label: 'Home Assistant', about: 'Your step count in the Daily Update.', ownerOnly: true },
+];
 
 function buildActionRow(buttons, blockId) {
   return {
@@ -67,51 +34,53 @@ function buildActionRow(buttons, blockId) {
   };
 }
 
-/**
- * Two category tabs, each with its own row of sub-category tabs. Channel owners
- * who are not the app owner only ever see the huddle category.
- */
-export function buildNavigationBlocks({ category, sub, isAppOwner, isChannelOwner = false }) {
-  const isManager = isAppOwner || isChannelOwner;
-  const activeCategory =
-    SUB_TABS[category] && (isManager || category !== CHANNELS_CATEGORY) ? category : defaultCategoryFor(isAppOwner);
-  const categories = CATEGORY_TABS.filter((entry) => isAppOwner || !entry.appOwnerOnly);
-  const subs = SUB_TABS[activeCategory].filter((entry) => {
-    if (entry.appOwnerOnly && !isAppOwner) {
-      return false;
-    }
-    if (entry.managerOnly && !isManager) {
-      return false;
-    }
-    return true;
-  });
-  const blocks = [
+function button(actionId, label, { value = '', primary = false, ...extra } = {}) {
+  return {
+    type: 'button',
+    action_id: actionId,
+    text: { type: 'plain_text', text: label },
+    ...(value ? { value } : {}),
+    ...(primary ? { style: 'primary' } : {}),
+    ...extra,
+  };
+}
+
+function text(value) {
+  return { type: 'section', text: { type: 'mrkdwn', text: value } };
+}
+
+function context(value) {
+  return { type: 'context', elements: [{ type: 'mrkdwn', text: value }] };
+}
+
+/** Every navigation button carries where it goes as `tab/page`. */
+function navButton(tab, page, label, options = {}) {
+  const id = ['navigate', tab, page].filter(Boolean).join('_').replace(/-/g, '_');
+  return button(id, label, { ...options, value: `${tab}/${page}` });
+}
+
+export function buildNavigationBlocks({ tab, isAdmin = false, isManager = false }) {
+  const shown = TABS.filter((entry) => (!entry.adminOnly || isAdmin) && (!entry.managerOnly || isManager));
+  return [
     buildActionRow(
-      categories.map((entry) => ({
-        type: 'button',
-        action_id: `navigate_category_${entry.id}`,
-        text: { type: 'plain_text', text: entry.label },
-        value: entry.id,
-        ...(entry.id === activeCategory ? { style: 'primary' } : {}),
-      })),
-      'navigation_categories',
+      shown.map((entry) => navButton(entry.id, '', entry.label, { primary: entry.id === tab })),
+      'navigation',
     ),
   ];
-  if (subs.length > 1) {
-    blocks.push(
-      buildActionRow(
-        subs.map((entry) => ({
-          type: 'button',
-          action_id: subNavigationActionId(entry.id),
-          text: { type: 'plain_text', text: entry.label },
-          value: `${activeCategory}/${entry.id}`,
-          ...(entry.id === sub ? { style: 'primary' } : {}),
-        })),
-        'navigation_subs',
-      ),
-    );
-  }
-  return blocks;
+}
+
+/** Title, any message about what just happened, the tabs, then the page itself. */
+function page({ name, title, notice, navigation, blocks }) {
+  return {
+    type: 'home',
+    callback_id: `asteria_home_${name}`,
+    blocks: [
+      { type: 'header', text: { type: 'plain_text', text: title } },
+      ...buildBanner(notice),
+      ...(navigation ?? []),
+      ...blocks,
+    ],
+  };
 }
 
 function buildBanner(notice) {
@@ -159,861 +128,301 @@ function mrkdwnSections(lines, emptyText) {
   return chunks.slice(0, 80).map((text) => ({ type: 'section', text: { type: 'mrkdwn', text } }));
 }
 
-function buildTopSummary(settings) {
-  const summaryLines = [
-    `Timezone: *${settings.timezone}*`,
-    `Daily Question: *${toBooleanString(settings.daily_question_enabled)}*`,
-    `Welcomer: *${toBooleanString(settings.welcomer_enabled)}*`,
-    `Reminder: *${toBooleanString(settings.daily_update_reminder_enabled)}*`,
+export function buildStartView({
+  standing = {},
+  leaderboard = [],
+  notice,
+  navigation,
+  isManager = false,
+  baseUrl = '',
+}) {
+  const points = Number(standing.points) || 0;
+  const ranked = leaderboard.map((row, index) => `${index + 1}. <@${row.user_id}> · *${row.points}*`);
+  return page({
+    name: 'home',
+    title: 'Home',
+    notice,
+    navigation,
+    blocks: [
+      text(
+        points > 0 && standing.rank > 0
+          ? `*You have ${points} points*\nYou are number ${standing.rank} of ${standing.ranked}.`
+          : '*You have no points yet*\nJoin a huddle in a channel Asteria is in to start scoring.',
+      ),
+      buildActionRow(
+        [
+          ...(isManager ? [navButton('channels', 'daily', 'Write a daily update', { primary: true })] : []),
+          button('open_huddle_notification_modal', 'Tell me about huddles', { primary: !isManager }),
+          ...(baseUrl ? [button('open_dashboard', 'Open the dashboard', { url: `${baseUrl}/dashboard` })] : []),
+        ],
+        'home_actions',
+      ),
+      { type: 'divider' },
+      text('*Leaderboard*'),
+      ...mrkdwnSections(ranked, '_No points yet._'),
+      context('1 point a minute in a huddle, 5 for starting one, and 5, 3 and 1 for the longest stays.'),
+    ],
+  });
+}
+
+const PICKER_GROUP_SIZE = 100;
+
+/** Slack takes 100 options in a menu, or 100 groups of 100. */
+function buildChannelPicker(channels, selectedId) {
+  const options = channels.map((channel) => ({
+    text: { type: 'plain_text', text: clipText(`#${channel.name || channel.channelId}`, 75) },
+    value: channel.channelId,
+  }));
+  const groups = [];
+  for (let index = 0; index < options.length; index += PICKER_GROUP_SIZE) {
+    const part = options.slice(index, index + PICKER_GROUP_SIZE);
+    groups.push({
+      label: { type: 'plain_text', text: clipText(`${part[0].text.text} to ${part.at(-1).text.text}`, 75) },
+      options: part,
+    });
+  }
+  return {
+    type: 'static_select',
+    action_id: 'select_channel',
+    placeholder: { type: 'plain_text', text: 'Pick a channel' },
+    initial_option: options.find((option) => option.value === selectedId),
+    ...(groups.length > 1 ? { option_groups: groups } : { options }),
+  };
+}
+
+function onOff(value) {
+  return value ? 'On' : 'Off';
+}
+
+function buildChannelHuddleBlocks(channel, now) {
+  const value = channel.channelId;
+  const pausedUntil = Number(channel.pausedUntil) || 0;
+  const paused = pausedUntil > now;
+  const managers = (channel.ownerIds || []).map((id) => `<@${id}>`).join(' ') || '_nobody yet_';
+  const status = paused
+    ? `:double_vertical_bar: *Paused* until <!date^${pausedUntil}^{date_short_pretty} at {time}|later>`
+    : channel.enabled
+      ? ':large_green_circle: *Tracking huddles*'
+      : ':red_circle: *Not tracking huddles*';
+  return [
+    text(
+      [
+        status,
+        `Bot replies: *${onOff(channel.autoReplies)}*`,
+        `Managers only: *${onOff(channel.restrictTriggers)}*`,
+        `Condensed review: *${onOff(channel.condensed)}*`,
+        `Managers: ${managers}`,
+      ].join('\n'),
+    ),
+    buildActionRow(
+      [
+        button(`huddle_channel_configure_${value}`, 'Change settings', { value, primary: true }),
+        ...(paused ? [button(`huddle_channel_resume_${value}`, 'Resume now', { value })] : []),
+        button(`huddle_channel_toggle_tracking_${value}`, channel.enabled ? 'Turn tracking off' : 'Turn tracking on', {
+          value,
+        }),
+      ],
+      'huddle_channel_actions',
+    ),
   ];
-
-  return {
-    type: 'section',
-    text: {
-      type: 'mrkdwn',
-      text: summaryLines.join('  ·  '),
-    },
-  };
 }
 
-function buildDailyUpdateView({ settings, draft, questionPreview, notice, navigation }) {
-  const draftPreview = draft?.main_update_text ? contentToMrkdwn(draft.main_update_text) : '';
+function settingRow(title, detail, actionId, value) {
+  return { ...text(`*${title}*\n${detail}`), accessory: button(actionId, 'Change', { value }) };
+}
 
-  return {
-    type: 'home',
-    callback_id: 'asteria_home_daily_update',
-    blocks: [
-      { type: 'header', text: { type: 'plain_text', text: 'Asteria' } },
-      ...buildBanner(notice),
-      ...(navigation ?? []),
-      buildTopSummary(settings),
-      {
-        type: 'section',
-        text: {
-          type: 'mrkdwn',
-          text: "Compose today's update with full Slack formatting, then press *Send Daily Update*.",
-        },
-      },
-      ...(questionPreview
+function buildChannelDailyBlocks({ settings, draft, isAdmin }) {
+  const value = settings.channel_id;
+  const written = contentToMrkdwn(draft?.main_update_text).trim();
+  const extras = [
+    draft?.song_text ? `*Song:* ${contentToMrkdwn(draft.song_text)}` : '',
+    draft?.event_text ? `*Event:* ${contentToMrkdwn(draft.event_text)}` : '',
+  ].filter(Boolean);
+  const group = settings.daily_update_ping_user_group_id;
+  return [
+    text(
+      written
+        ? ['*Your draft*', clipText(written, 2000), ...extras].join('\n')
+        : "*Today's update*\nNothing written yet.",
+    ),
+    buildActionRow(
+      written
         ? [
-            {
-              type: 'section',
-              text: {
-                type: 'mrkdwn',
-                text: `*Daily Question preview*\n${questionPreview}`,
+            button('send_daily_update', 'Send update', {
+              value,
+              primary: true,
+              confirm: {
+                title: { type: 'plain_text', text: 'Send this update?' },
+                text: {
+                  type: 'mrkdwn',
+                  text: `It goes to <#${value}> now, under your name${group ? `, and pings <!subteam^${group}>` : ''}.`,
+                },
+                confirm: { type: 'plain_text', text: 'Send' },
+                deny: { type: 'plain_text', text: 'Not yet' },
               },
-            },
+            }),
+            button('open_daily_update_modal', 'Edit', { value }),
           ]
-        : []),
-      {
-        type: 'section',
-        text: {
-          type: 'mrkdwn',
-          text: draftPreview
-            ? `*Current draft*\n${draftPreview}`
-            : 'No draft composed yet. Use *Compose Daily Update* to write today’s update.',
-        },
-      },
-      {
-        type: 'actions',
-        block_id: 'daily_update_compose_actions',
-        elements: [
-          {
-            type: 'button',
-            action_id: 'open_daily_update_modal',
-            text: {
-              type: 'plain_text',
-              text: 'Compose Daily Update',
-            },
-            style: 'primary',
-          },
-        ],
-      },
-      {
-        type: 'section',
-        text: {
-          type: 'mrkdwn',
-          text: `*Follow-up message*\n${settings.daily_update_thread_enabled ? 'Enabled' : 'Disabled'}`,
-        },
-      },
-      {
-        type: 'input',
-        block_id: 'daily_update_thread_toggle_block',
-        label: {
-          type: 'plain_text',
-          text: 'Send a follow-up message after the Daily Update',
-        },
-        element: {
-          type: 'checkboxes',
-          action_id: 'daily_update_thread_enabled',
-          options: [
-            {
-              text: {
-                type: 'plain_text',
-                text: 'Send a follow-up message after the Daily Update',
-              },
-              value: 'enabled',
-            },
-          ],
-          initial_options: settings.daily_update_thread_enabled
-            ? [
-                {
-                  text: {
-                    type: 'plain_text',
-                    text: 'Send a follow-up message after the Daily Update',
-                  },
-                  value: 'enabled',
-                },
-              ]
-            : [],
-        },
-      },
-      {
-        type: 'section',
-        text: {
-          type: 'mrkdwn',
-          text: `*Follow-up message*\n${
-            settings.daily_update_thread_message ? contentToMrkdwn(settings.daily_update_thread_message) : '_not set_'
-          }`,
-        },
-      },
-      {
-        type: 'actions',
-        block_id: 'daily_update_thread_actions',
-        elements: [
-          {
-            type: 'button',
-            action_id: 'open_thread_message_modal',
-            text: {
-              type: 'plain_text',
-              text: 'Edit follow-up message',
-            },
-          },
-        ],
-      },
-      {
-        type: 'actions',
-        block_id: 'daily_update_actions',
-        elements: [
-          {
-            type: 'button',
-            action_id: 'send_daily_update',
-            text: {
-              type: 'plain_text',
-              text: 'Send Daily Update',
-            },
-            style: 'primary',
-          },
-        ],
-      },
-    ],
-  };
+        : [button('open_daily_update_modal', 'Write update', { value, primary: true })],
+      'daily_update_actions',
+    ),
+    { type: 'divider' },
+    settingRow(
+      'Daily question',
+      settings.daily_question_enabled
+        ? settings.daily_question_include_in_daily_update
+          ? 'On, inside the daily update'
+          : `On, every day at ${settings.daily_question_send_time}`
+        : 'Off',
+      'open_daily_question_modal',
+      value,
+    ),
+    settingRow(
+      'Welcome message',
+      settings.welcomer_enabled ? 'On, for everyone who joins' : 'Off',
+      'open_welcome_message_modal',
+      value,
+    ),
+    settingRow(
+      'Reminder',
+      `${
+        settings.daily_update_reminder_enabled
+          ? `On, at ${settings.daily_update_reminder_time}${settings.contact_user_id ? ` to <@${settings.contact_user_id}>` : ''}`
+          : 'Off'
+      } · times are ${settings.timezone}`,
+      'open_reminder_modal',
+      value,
+    ),
+    settingRow(
+      'Follow-up message',
+      settings.daily_update_thread_enabled ? 'On, straight after the update' : 'Off',
+      'open_thread_message_modal',
+      value,
+    ),
+    ...(isAdmin
+      ? [settingRow('Ping group', group ? `<!subteam^${group}>` : 'Nobody is pinged', 'open_ping_group_modal', value)]
+      : []),
+    buildActionRow([button('open_question_test_modal', 'Try a daily question', { value })], 'daily_question_actions'),
+  ];
 }
 
-function buildDailyQuestionView({ settings, notice, recentQuestions, navigation }) {
-  return {
-    type: 'home',
-    callback_id: 'asteria_home_daily_question',
+export function buildChannelsView({
+  channels = [],
+  channel = null,
+  channelPage = 'huddles',
+  daily = null,
+  draft = null,
+  notice,
+  navigation,
+  isAdmin = false,
+}) {
+  if (!channel) {
+    return page({
+      name: 'channels',
+      title: 'Channels',
+      notice,
+      navigation,
+      blocks: [text('_No channels yet. Add Asteria to a channel you manage and it will show up here._')],
+    });
+  }
+  const now = Math.floor(Date.now() / 1000);
+  return page({
+    name: `channels_${channelPage}`,
+    title: 'Channels',
+    notice,
+    navigation,
     blocks: [
-      { type: 'header', text: { type: 'plain_text', text: 'Asteria' } },
-      ...buildBanner(notice),
-      ...(navigation ?? []),
-      {
-        type: 'section',
-        text: {
-          type: 'mrkdwn',
-          text: 'Write the AI prompt and configure when Asteria posts a Daily Question each day.',
-        },
-      },
-      {
-        type: 'input',
-        block_id: 'daily_question_enabled_block',
-        label: {
-          type: 'plain_text',
-          text: 'Enable Daily Question',
-        },
-        element: {
-          type: 'checkboxes',
-          action_id: 'daily_question_enabled',
-          options: [
-            {
-              text: {
-                type: 'plain_text',
-                text: 'Generate and post a Daily Question every day',
-              },
-              value: 'enabled',
-            },
-          ],
-          initial_options: settings.daily_question_enabled
-            ? [
-                {
-                  text: {
-                    type: 'plain_text',
-                    text: 'Generate and post a Daily Question every day',
-                  },
-                  value: 'enabled',
-                },
-              ]
-            : [],
-        },
-      },
-      {
-        type: 'input',
-        block_id: 'daily_question_prompt_block',
-        label: {
-          type: 'plain_text',
-          text: 'AI prompt',
-        },
-        element: {
-          type: 'plain_text_input',
-          action_id: 'daily_question_prompt',
-          multiline: true,
-          initial_value: settings.daily_question_prompt || DEFAULT_QUESTION_PROMPT,
-          placeholder: {
-            type: 'plain_text',
-            text: 'Write the full prompt that is sent to the AI',
-          },
-        },
-      },
-      {
-        type: 'context',
-        elements: [
-          {
-            type: 'mrkdwn',
-            text: 'This prompt is sent to the AI exactly as you write it — no tags or variables are inserted.',
-          },
+      buildActionRow(
+        [
+          buildChannelPicker(channels, channel.channelId),
+          ...CHANNEL_PAGES.map((entry) =>
+            navButton('channels', entry.id, entry.label, { primary: entry.id === channelPage }),
+          ),
         ],
-      },
-      {
-        type: 'input',
-        block_id: 'daily_question_include_block',
-        label: {
-          type: 'plain_text',
-          text: 'Include in Daily Update',
-        },
-        element: {
-          type: 'checkboxes',
-          action_id: 'daily_question_include_in_update',
-          options: [
-            {
-              text: {
-                type: 'plain_text',
-                text: 'Also include the Daily Question text inside the Daily Update',
-              },
-              value: 'enabled',
-            },
-          ],
-          initial_options: settings.daily_question_include_in_daily_update
-            ? [
-                {
-                  text: {
-                    type: 'plain_text',
-                    text: 'Also include the Daily Question text inside the Daily Update',
-                  },
-                  value: 'enabled',
-                },
-              ]
-            : [],
-        },
-      },
-      {
-        type: 'input',
-        block_id: 'daily_question_send_time_block',
-        label: {
-          type: 'plain_text',
-          text: 'Daily Question time',
-        },
-        element: {
-          type: 'plain_text_input',
-          action_id: 'daily_question_send_time',
-          initial_value: normalizeTimeValue(settings.daily_question_send_time, '09:00'),
-          placeholder: {
-            type: 'plain_text',
-            text: 'HH:MM in the configured timezone',
-          },
-        },
-      },
-      {
-        type: 'section',
-        text: {
-          type: 'mrkdwn',
-          text:
-            recentQuestions.length > 0
-              ? `*Recent questions*\n${recentQuestions
-                  .slice(0, 3)
-                  .map((question) => `• ${question}`)
-                  .join('\n')}`
-              : '*Recent questions*\nNo Daily Questions have been generated yet.',
-        },
-      },
-      {
-        type: 'actions',
-        block_id: 'daily_question_actions',
-        elements: [
-          {
-            type: 'button',
-            action_id: 'save_daily_question_settings',
-            text: { type: 'plain_text', text: 'Save Daily Question Settings' },
-            style: 'primary',
-          },
-          {
-            type: 'button',
-            action_id: 'open_question_test_modal',
-            text: { type: 'plain_text', text: 'Test Daily Question' },
-          },
-        ],
-      },
+        // The picker keeps what was last chosen in it for as long as its block
+        // keeps its name, so the name follows the channel being shown.
+        `channel_picker_${channel.channelId}`,
+      ),
+      text(`*<#${channel.channelId}>*`),
+      ...(channel.banned ? [text(':no_entry: An admin has switched Asteria off in this channel.')] : []),
+      ...(channelPage === 'daily'
+        ? buildChannelDailyBlocks({ settings: daily, draft, isAdmin })
+        : buildChannelHuddleBlocks(channel, now)),
     ],
-  };
+  });
 }
 
-function buildWelcomerView({ settings, notice, navigation }) {
-  return {
-    type: 'home',
-    callback_id: 'asteria_home_welcomer',
+function buildMoreView({ notice, navigation, isOwner }) {
+  return page({
+    name: 'more',
+    title: 'More',
+    notice,
+    navigation,
+    blocks: MORE_PAGES.filter((entry) => isOwner || !entry.ownerOnly).map((entry) => ({
+      ...text(`*${entry.label}*\n${entry.about}`),
+      accessory: navButton('more', entry.id, 'Open'),
+    })),
+  });
+}
+
+function buildGeneralView({ settings, notice, navigation }) {
+  const channelId = settings.personal_channel_id;
+  return page({
+    name: 'general',
+    title: 'General',
+    notice,
+    navigation,
     blocks: [
-      { type: 'header', text: { type: 'plain_text', text: 'Asteria' } },
-      ...buildBanner(notice),
-      ...(navigation ?? []),
-      {
-        type: 'section',
-        text: {
-          type: 'mrkdwn',
-          text: 'Configure the welcome message that Asteria sends when someone joins the personal channel.',
-        },
-      },
-      {
-        type: 'input',
-        block_id: 'welcomer_enabled_block',
-        label: {
-          type: 'plain_text',
-          text: 'Enable Welcomer',
-        },
-        element: {
-          type: 'checkboxes',
-          action_id: 'welcomer_enabled',
-          options: [
-            {
-              text: {
-                type: 'plain_text',
-                text: 'Send a welcome message when a user joins the channel',
-              },
-              value: 'enabled',
-            },
-          ],
-          initial_options: settings.welcomer_enabled
-            ? [
-                {
-                  text: {
-                    type: 'plain_text',
-                    text: 'Send a welcome message when a user joins the channel',
-                  },
-                  value: 'enabled',
-                },
-              ]
-            : [],
-        },
-      },
-      {
-        type: 'section',
-        text: {
-          type: 'mrkdwn',
-          text: `*Welcome message*\n${
-            settings.welcome_message_content
-              ? contentToMrkdwn(settings.welcome_message_content)
-              : '_not set — a default welcome will be used_'
-          }`,
-        },
-      },
-      {
-        type: 'actions',
-        block_id: 'welcome_message_actions',
-        elements: [
-          {
-            type: 'button',
-            action_id: 'open_welcome_message_modal',
-            text: { type: 'plain_text', text: 'Edit welcome message' },
-            style: 'primary',
-          },
-        ],
-      },
-      {
-        type: 'input',
-        block_id: 'rules_canvas_block',
-        optional: true,
-        label: {
-          type: 'plain_text',
-          text: 'Rules Canvas URL',
-        },
-        element: {
-          type: 'plain_text_input',
-          action_id: 'rules_canvas_url',
-          initial_value: settings.rules_canvas_url || '',
-          placeholder: {
-            type: 'plain_text',
-            text: 'Optional https://... canvas URL',
-          },
-        },
-      },
-      {
-        type: 'context',
-        elements: [
-          {
-            type: 'mrkdwn',
-            text: 'Placeholder reference: `{user}` becomes the new Slack member mention.',
-          },
-        ],
-      },
-      {
-        type: 'actions',
-        block_id: 'welcomer_actions',
-        elements: [
-          {
-            type: 'button',
-            action_id: 'save_welcomer_settings',
-            text: { type: 'plain_text', text: 'Save Welcomer Settings' },
-            style: 'primary',
-          },
-        ],
-      },
+      text(
+        [
+          `*Name:* ${settings.bot_display_name || 'Asteria'}`,
+          `*Default timezone:* ${settings.timezone}`,
+          `*Owner:* ${settings.personal_channel_owner_id ? `<@${settings.personal_channel_owner_id}>` : '_not set_'}`,
+          `*Owner's channel:* ${channelId ? `<#${channelId}>` : '_not set_'}`,
+        ].join('\n'),
+      ),
+      context("The owner's channel also gets their steps, OpenCode spend and status changes."),
+      buildActionRow([button('open_general_modal', 'Change settings', { primary: true })], 'general_actions'),
     ],
-  };
+  });
 }
 
-function buildSyncView({ settings, notice, isOwner, navigation }) {
+function buildSyncView({ settings, notice, navigation }) {
   const configured = Boolean(settings.todoist_api_token && settings.slack_list_id);
-
-  return {
-    type: 'home',
-    callback_id: 'asteria_home_sync',
+  return page({
+    name: 'sync',
+    title: 'Todoist sync',
+    notice,
+    navigation,
     blocks: [
-      { type: 'header', text: { type: 'plain_text', text: 'Asteria' } },
-      ...buildBanner(notice),
-      ...(navigation ?? []),
-      {
-        type: 'section',
-        text: {
-          type: 'mrkdwn',
-          text: 'Two-way sync between a Slack List and Todoist. Items added to the list are created as Todoist tasks; completing a Todoist task marks the list item complete and posts a message.',
-        },
-      },
-      ...(!isOwner
-        ? [
-            {
-              type: 'section',
-              text: {
-                type: 'mrkdwn',
-                text: 'Only the configured personal channel owner can change sync settings.',
-              },
-            },
-          ]
-        : [
-            {
-              type: 'context',
-              elements: [
-                {
-                  type: 'mrkdwn',
-                  text: configured ? '*Status:* Configured' : '*Status:* Not configured',
-                },
-              ],
-            },
-            {
-              type: 'input',
-              block_id: 'sync_enabled_block',
-              label: { type: 'plain_text', text: 'Enable Two-way Sync' },
-              element: {
-                type: 'checkboxes',
-                action_id: 'sync_enabled',
-                options: [
-                  {
-                    text: { type: 'plain_text', text: 'Enable sync between Slack List and Todoist' },
-                    value: 'enabled',
-                  },
-                ],
-                initial_options: settings.enabled
-                  ? [
-                      {
-                        text: { type: 'plain_text', text: 'Enable sync between Slack List and Todoist' },
-                        value: 'enabled',
-                      },
-                    ]
-                  : [],
-              },
-            },
-            {
-              type: 'input',
-              block_id: 'sync_todoist_api_token_block',
-              label: { type: 'plain_text', text: 'Todoist API token' },
-              element: {
-                type: 'plain_text_input',
-                action_id: 'sync_todoist_api_token',
-                // Never sent back to the screen once saved. Blank keeps it.
-                placeholder: {
-                  type: 'plain_text',
-                  text: settings.todoist_api_token
-                    ? 'Saved. Leave blank to keep it, or paste a new one.'
-                    : 'Create one in Todoist App Management (read/write scopes)',
-                },
-              },
-            },
-            {
-              type: 'input',
-              block_id: 'sync_slack_list_id_block',
-              label: { type: 'plain_text', text: 'Slack List ID' },
-              element: {
-                type: 'plain_text_input',
-                action_id: 'sync_slack_list_id',
-                initial_value: settings.slack_list_id || '',
-                placeholder: { type: 'plain_text', text: 'List ID from the list URL, e.g. F0C37D72NNM' },
-              },
-            },
-            {
-              type: 'input',
-              block_id: 'sync_todoist_project_name_block',
-              label: { type: 'plain_text', text: 'Todoist project name' },
-              element: {
-                type: 'plain_text_input',
-                action_id: 'sync_todoist_project_name',
-                initial_value: settings.todoist_project_name || 'Public Slack To Do List',
-                placeholder: { type: 'plain_text', text: 'Project that tasks are created in' },
-              },
-            },
-            {
-              type: 'input',
-              block_id: 'sync_notification_channel_id_block',
-              label: { type: 'plain_text', text: 'Notification channel ID' },
-              element: {
-                type: 'plain_text_input',
-                action_id: 'sync_notification_channel_id',
-                initial_value: settings.notification_channel_id || '',
-                placeholder: { type: 'plain_text', text: 'Channel that receives Task Completed messages' },
-              },
-            },
-            {
-              type: 'input',
-              block_id: 'sync_poll_interval_block',
-              label: { type: 'plain_text', text: 'Poll interval (seconds)' },
-              element: {
-                type: 'plain_text_input',
-                action_id: 'sync_poll_interval',
-                initial_value: String(settings.poll_interval_seconds || 300),
-                placeholder: { type: 'plain_text', text: 'How often Slack is checked for new items' },
-              },
-            },
-            {
-              type: 'input',
-              block_id: 'sync_webhook_secret_block',
-              label: { type: 'plain_text', text: 'Webhook secret' },
-              element: {
-                type: 'plain_text_input',
-                action_id: 'sync_webhook_secret',
-                placeholder: {
-                  type: 'plain_text',
-                  text: settings.webhook_secret
-                    ? 'Saved. Leave blank to keep it, or paste a new one.'
-                    : 'Shared secret used to verify Todoist webhooks (HMAC)',
-                },
-              },
-            },
-            {
-              type: 'context',
-              elements: [
-                {
-                  type: 'mrkdwn',
-                  text: 'For instant updates, create a Todoist webhook pointing at `{public base URL}/webhooks/todoist` with the secret above as the HMAC key.',
-                },
-              ],
-            },
-            {
-              type: 'actions',
-              block_id: 'sync_actions',
-              elements: [
-                {
-                  type: 'button',
-                  action_id: 'save_sync_settings',
-                  text: { type: 'plain_text', text: 'Save Sync Settings' },
-                  style: 'primary',
-                },
-              ],
-            },
-          ]),
+      text('New items in the Slack List become Todoist tasks. Finishing a task ticks it off in the list.'),
+      text(`*Status:* ${configured ? onOff(settings.enabled) : 'Not set up'}`),
+      buildActionRow([button('open_sync_modal', 'Change settings', { primary: true })], 'sync_actions'),
     ],
-  };
+  });
 }
 
-function buildHomeAssistantView({ settings, notice, isOwner, stepsSummary, navigation }) {
+function buildHomeAssistantView({ settings, notice, navigation }) {
   const configured = Boolean(
     settings.home_assistant_url && settings.home_assistant_token && settings.home_assistant_steps_entity,
   );
-
-  return {
-    type: 'home',
-    callback_id: 'asteria_home_home_assistant',
+  return page({
+    name: 'home_assistant',
+    title: 'Home Assistant',
+    notice,
+    navigation,
     blocks: [
-      { type: 'header', text: { type: 'plain_text', text: 'Asteria' } },
-      ...buildBanner(notice),
-      ...(navigation ?? []),
-      {
-        type: 'section',
-        text: {
-          type: 'mrkdwn',
-          text: 'Pull your daily step count from Home Assistant and include it in the Daily Update.',
-        },
-      },
-      ...(!isOwner
-        ? [
-            {
-              type: 'section',
-              text: {
-                type: 'mrkdwn',
-                text: 'Only the configured personal channel owner can change Home Assistant settings.',
-              },
-            },
-          ]
-        : [
-            {
-              type: 'context',
-              elements: [
-                {
-                  type: 'mrkdwn',
-                  text: configured ? '*Status:* Configured' : '*Status:* Not configured',
-                },
-              ],
-            },
-            ...(stepsSummary
-              ? [
-                  {
-                    type: 'section',
-                    text: {
-                      type: 'mrkdwn',
-                      text: stepsSummary,
-                    },
-                  },
-                ]
-              : []),
-            {
-              type: 'input',
-              block_id: 'home_assistant_url_block',
-              label: { type: 'plain_text', text: 'Home Assistant URL' },
-              element: {
-                type: 'plain_text_input',
-                action_id: 'home_assistant_url',
-                initial_value: settings.home_assistant_url || '',
-                placeholder: { type: 'plain_text', text: 'https://home.example.com' },
-              },
-            },
-            {
-              type: 'input',
-              block_id: 'home_assistant_token_block',
-              label: { type: 'plain_text', text: 'Long-lived access token' },
-              element: {
-                type: 'plain_text_input',
-                action_id: 'home_assistant_token',
-                // Never sent back to the screen once saved. Blank keeps it.
-                placeholder: {
-                  type: 'plain_text',
-                  text: settings.home_assistant_token
-                    ? 'Saved. Leave blank to keep it, or paste a new one.'
-                    : 'Long-lived access token',
-                },
-              },
-            },
-            {
-              type: 'input',
-              block_id: 'home_assistant_steps_entity_block',
-              label: { type: 'plain_text', text: 'Steps counter entity ID' },
-              element: {
-                type: 'plain_text_input',
-                action_id: 'home_assistant_steps_entity',
-                initial_value: settings.home_assistant_steps_entity || '',
-                placeholder: { type: 'plain_text', text: 'sensor.step_counter' },
-              },
-            },
-            {
-              type: 'actions',
-              block_id: 'home_assistant_actions',
-              elements: [
-                {
-                  type: 'button',
-                  action_id: 'save_home_assistant_settings',
-                  text: { type: 'plain_text', text: 'Save Home Assistant Settings' },
-                  style: 'primary',
-                },
-              ],
-            },
-            ...(configured
-              ? [
-                  {
-                    type: 'actions',
-                    block_id: 'home_assistant_test_actions',
-                    elements: [
-                      {
-                        type: 'button',
-                        action_id: 'test_home_assistant_steps',
-                        text: { type: 'plain_text', text: ':mag: Test steps fetch' },
-                      },
-                    ],
-                  },
-                ]
-              : []),
-          ]),
-    ],
-  };
-}
-
-function buildSettingsView({ settings, notice, navigation }) {
-  return {
-    type: 'home',
-    callback_id: 'asteria_home_settings',
-    blocks: [
-      { type: 'header', text: { type: 'plain_text', text: 'Asteria' } },
-      ...buildBanner(notice),
-      ...(navigation ?? []),
-      {
-        type: 'section',
-        text: {
-          type: 'mrkdwn',
-          text: 'General settings for Asteria, including timezone, reminder timing, the personal channel, and the Daily Update ping group.',
-        },
-      },
-      {
-        type: 'section',
-        text: {
-          type: 'mrkdwn',
-          text: `*Configured owner*\n<@${settings.personal_channel_owner_id}>`,
-        },
-      },
-      {
-        type: 'input',
-        block_id: 'bot_name_block',
-        label: { type: 'plain_text', text: 'Bot name' },
-        element: {
-          type: 'plain_text_input',
-          action_id: 'bot_display_name',
-          initial_value: settings.bot_display_name || 'Asteria',
-          placeholder: {
-            type: 'plain_text',
-            text: 'Name shown when Asteria posts as the bot',
-          },
-        },
-      },
-      {
-        type: 'input',
-        block_id: 'timezone_block',
-        label: { type: 'plain_text', text: 'Timezone' },
-        element: {
-          type: 'plain_text_input',
-          action_id: 'timezone',
-          initial_value: settings.timezone || 'UTC',
-          placeholder: {
-            type: 'plain_text',
-            text: 'Use an IANA timezone like Europe/London',
-          },
-        },
-      },
-      {
-        type: 'input',
-        block_id: 'daily_update_reminder_enabled_block',
-        label: {
-          type: 'plain_text',
-          text: 'Daily Update reminder',
-        },
-        element: {
-          type: 'checkboxes',
-          action_id: 'daily_update_reminder_enabled',
-          options: [
-            {
-              text: {
-                type: 'plain_text',
-                text: 'Send a DM reminder if no Daily Update has been sent by the deadline',
-              },
-              value: 'enabled',
-            },
-          ],
-          initial_options: settings.daily_update_reminder_enabled
-            ? [
-                {
-                  text: {
-                    type: 'plain_text',
-                    text: 'Send a DM reminder if no Daily Update has been sent by the deadline',
-                  },
-                  value: 'enabled',
-                },
-              ]
-            : [],
-        },
-      },
-      {
-        type: 'input',
-        block_id: 'daily_update_reminder_time_block',
-        label: { type: 'plain_text', text: 'Reminder deadline' },
-        element: {
-          type: 'plain_text_input',
-          action_id: 'daily_update_reminder_time',
-          initial_value: normalizeTimeValue(settings.daily_update_reminder_time, '17:00'),
-          placeholder: {
-            type: 'plain_text',
-            text: 'HH:MM in the configured timezone',
-          },
-        },
-      },
-      {
-        type: 'section',
-        text: {
-          type: 'mrkdwn',
-          text: `*Personal channel*\n${
-            settings.personal_channel_id ? `\`${settings.personal_channel_id}\`` : '_not set_'
-          }`,
-        },
-        accessory: {
-          type: 'button',
-          action_id: 'open_personal_channel_modal',
-          text: {
-            type: 'plain_text',
-            text: 'Change channel',
-          },
-        },
-      },
-      {
-        type: 'section',
-        text: {
-          type: 'mrkdwn',
-          text: `*Daily Update ping group*\n${
-            settings.daily_update_ping_user_group_id
-              ? `<!subteam^${settings.daily_update_ping_user_group_id}>`
-              : '_not set_'
-          }`,
-        },
-        accessory: {
-          type: 'button',
-          action_id: 'open_ping_group_modal',
-          text: {
-            type: 'plain_text',
-            text: 'Change group',
-          },
-        },
-      },
-      {
-        type: 'section',
-        text: {
-          type: 'mrkdwn',
-          text: `Configured personal channel: \`${settings.personal_channel_id || 'not set'}\`\nDaily update ping group: ${settings.daily_update_ping_user_group_id ? `<!subteam^${settings.daily_update_ping_user_group_id}>` : '_not set_'}`,
-        },
-      },
-      {
-        type: 'actions',
-        block_id: 'settings_actions',
-        elements: [
-          {
-            type: 'button',
-            action_id: 'save_general_settings',
-            text: { type: 'plain_text', text: 'Save Settings' },
-            style: 'primary',
-          },
+      text('Adds your step count to the Daily Update in your own channel.'),
+      text(`*Status:* ${configured ? 'Set up' : 'Not set up'}`),
+      buildActionRow(
+        [
+          button('open_home_assistant_modal', 'Change settings', { primary: true }),
+          ...(configured ? [button('test_home_assistant_steps', 'Test it')] : []),
         ],
-      },
+        'home_assistant_actions',
+      ),
     ],
-  };
+  });
 }
 
 function formatHuddleSummary(huddle, timezone, baseUrl = '') {
@@ -1045,7 +454,7 @@ export function buildHuddlesView({ huddles, notice, timezone, navigation, baseUr
     type: 'home',
     callback_id: 'asteria_home_huddles',
     blocks: [
-      { type: 'header', text: { type: 'plain_text', text: 'Asteria' } },
+      { type: 'header', text: { type: 'plain_text', text: 'Recent huddles' } },
       ...buildBanner(notice),
       ...(navigation ?? []),
       {
@@ -1062,28 +471,6 @@ export function buildHuddlesView({ huddles, notice, timezone, navigation, baseUr
         huddles.map((huddle) => formatHuddleSummary(huddle, timezone, baseUrl)),
         '_No huddles recorded yet._',
       ),
-    ],
-  };
-}
-
-export function buildLeaderboardView({ leaderboard, notice, navigation }) {
-  const ranked = (leaderboard || []).map((row) => `• <@${row.user_id}> · *${row.points} pts*`);
-
-  return {
-    type: 'home',
-    callback_id: 'asteria_home_leaderboard',
-    blocks: [
-      { type: 'header', text: { type: 'plain_text', text: 'Asteria' } },
-      ...buildBanner(notice),
-      ...(navigation ?? []),
-      {
-        type: 'section',
-        text: {
-          type: 'mrkdwn',
-          text: 'Huddle points: 1 a minute for the time you are actually in the call, 5 for opening a huddle, and the top three by time get 5, 3 and 1.',
-        },
-      },
-      ...mrkdwnSections(ranked, '_No huddle points awarded yet._'),
     ],
   };
 }
@@ -1135,7 +522,7 @@ export function buildNotificationsView({ subscriptions = [], channels = [], noti
     type: 'home',
     callback_id: 'asteria_home_notifications',
     blocks: [
-      { type: 'header', text: { type: 'plain_text', text: 'Huddle notifications' } },
+      { type: 'header', text: { type: 'plain_text', text: 'Notifications' } },
       ...buildBanner(notice),
       ...(navigation ?? []),
       {
@@ -1189,171 +576,6 @@ function formatTriggerLogEntry(entry, timezone) {
   return `• ${timeLabel} · ${actor} · *${entry.action}*${channel}${detail}`;
 }
 
-const HuddleChannelActionPrefix = 'huddle_channel_';
-
-function describeHuddleChannel(channel, now) {
-  const pausedUntil = Number(channel.pausedUntil) || 0;
-  const paused = pausedUntil > now;
-  const owners = (channel.ownerIds || []).map((id) => `<@${id}>`).join(' ') || '_nobody yet_';
-  const status = paused
-    ? `:pause_button: *paused* until <!date^${pausedUntil}^{date_short_pretty} at {time}|later>`
-    : channel.enabled
-      ? ':green_circle: *tracking on*'
-      : ':red_circle: *tracking off*';
-  return [
-    status,
-    `auto replies: ${channel.autoReplies ? ':white_check_mark: on' : ':no_entry: off'}`,
-    `only owners can trigger: ${channel.restrictTriggers ? ':white_check_mark: on' : ':no_entry: off'}`,
-    `channel owner(s): ${owners}`,
-  ].join('\n');
-}
-
-function buildHuddleChannelBlocks(channel, now) {
-  const paused = (Number(channel.pausedUntil) || 0) > now;
-  const value = channel.channelId;
-  // action_ids must be unique across the whole view, so every control is suffixed
-  // with the channel it belongs to. The channel itself travels in `value`.
-  const mainButtons = [
-    {
-      type: 'button',
-      action_id: `${HuddleChannelActionPrefix}configure_${value}`,
-      text: { type: 'plain_text', text: 'Configure' },
-      value,
-    },
-    {
-      type: 'button',
-      action_id: `${HuddleChannelActionPrefix}toggle_tracking_${value}`,
-      text: { type: 'plain_text', text: channel.enabled ? 'Tracking: on' : 'Tracking: off' },
-      value,
-    },
-    {
-      type: 'button',
-      action_id: `${HuddleChannelActionPrefix}toggle_auto_replies_${value}`,
-      text: { type: 'plain_text', text: channel.autoReplies ? 'Replies: on' : 'Replies: off' },
-      value,
-    },
-    {
-      type: 'button',
-      action_id: `${HuddleChannelActionPrefix}toggle_restrict_${value}`,
-      // This is about the bot's own banter and the track-again button, not the
-      // review button, which anyone in the thread can now press.
-      text: {
-        type: 'plain_text',
-        text: channel.restrictTriggers ? 'Owner-only replies: on' : 'Owner-only replies: off',
-      },
-      value,
-    },
-    {
-      type: 'button',
-      action_id: `${HuddleChannelActionPrefix}toggle_condensed_${value}`,
-      text: { type: 'plain_text', text: channel.condensed ? 'Condensed: on' : 'Condensed: off' },
-      value,
-    },
-  ];
-  const pauseButtons = paused
-    ? [
-        {
-          type: 'button',
-          action_id: `${HuddleChannelActionPrefix}resume_${value}`,
-          text: { type: 'plain_text', text: 'Resume now' },
-          value,
-          style: 'primary',
-        },
-      ]
-    : [15, 60, 240, 1440].map((minutes) => ({
-        type: 'button',
-        action_id: `${HuddleChannelActionPrefix}pause_${value}_${minutes}`,
-        text: {
-          type: 'plain_text',
-          text: minutes >= 1440 ? 'Pause 1 day' : `Pause ${minutes >= 60 ? `${minutes / 60}h` : `${minutes}m`}`,
-        },
-        value: `${value}:${minutes}`,
-      }));
-  return [
-    {
-      type: 'section',
-      text: {
-        type: 'mrkdwn',
-        text: `*<#${channel.channelId}>*${channel.name ? ` · _${channel.name}_` : ''}\n${describeHuddleChannel(channel, now)}`,
-      },
-    },
-    buildActionRow(mainButtons, `huddle_channel_actions_${channel.channelId}`),
-    buildActionRow(pauseButtons, `huddle_channel_pause_${channel.channelId}`),
-  ];
-}
-
-export function buildHuddleChannelsView({ channels, available = [], notice, navigation, canConfigureAll = false }) {
-  const now = Math.floor(Date.now() / 1000);
-  const visible = (channels || []).slice(0, 25);
-  const loose = (available || []).slice(0, 20);
-
-  return {
-    type: 'home',
-    callback_id: 'asteria_home_huddle_channels',
-    blocks: [
-      { type: 'header', text: { type: 'plain_text', text: 'Asteria Huddle channels' } },
-      ...buildBanner(notice),
-      ...(navigation ?? []),
-      {
-        type: 'section',
-        text: {
-          type: 'mrkdwn',
-          text: canConfigureAll
-            ? 'Every channel I track huddles in. Turn tracking on or off, pause me for a while, silence my replies, or limit who can trigger me — channel owners can do the same for their own channel from here.'
-            : 'The channels you are the owner of. You can turn tracking on or off, pause me, silence my replies, or limit who can trigger me here.',
-        },
-      },
-      ...(visible.length > 0
-        ? visible.flatMap((channel) => buildHuddleChannelBlocks(channel, now))
-        : [
-            {
-              type: 'section',
-              text: {
-                type: 'mrkdwn',
-                text: '_No huddle channels yet — I will show up here once I am in a channel with a huddle._',
-              },
-            },
-          ]),
-      ...((channels || []).length > visible.length
-        ? [
-            {
-              type: 'context',
-              elements: [
-                {
-                  type: 'mrkdwn',
-                  text: `_showing the first ${visible.length} of ${channels.length} channels_`,
-                },
-              ],
-            },
-          ]
-        : []),
-      ...(loose.length > 0
-        ? [
-            { type: 'divider' },
-            {
-              type: 'section',
-              text: {
-                type: 'mrkdwn',
-                text:
-                  "*I'm in these channels but have no settings for them yet:* " +
-                  loose.map((c) => `<#${c.channelId}>`).join(', '),
-              },
-            },
-            {
-              type: 'context',
-              elements: [
-                {
-                  type: 'mrkdwn',
-                  text: 'They still track with the defaults. Track one to give it a card on the dashboard, which shows the same list as this screen.',
-                },
-              ],
-            },
-          ]
-        : []),
-    ],
-  };
-}
-
 export function buildLogsView({ logs, notice, timezone, navigation }) {
   const lines = (logs || []).map((entry) => formatTriggerLogEntry(entry, timezone));
 
@@ -1361,7 +583,7 @@ export function buildLogsView({ logs, notice, timezone, navigation }) {
     type: 'home',
     callback_id: 'asteria_home_logs',
     blocks: [
-      { type: 'header', text: { type: 'plain_text', text: 'Asteria' } },
+      { type: 'header', text: { type: 'plain_text', text: 'Logs' } },
       ...buildBanner(notice),
       ...(navigation ?? []),
       {
@@ -1381,7 +603,7 @@ export function buildDeleteView({ notice, navigation }) {
     type: 'home',
     callback_id: 'asteria_home_delete',
     blocks: [
-      { type: 'header', text: { type: 'plain_text', text: 'Asteria' } },
+      { type: 'header', text: { type: 'plain_text', text: 'Delete a message' } },
       ...buildBanner(notice),
       ...(navigation ?? []),
       {
@@ -1476,7 +698,7 @@ export function buildPassthroughView({ channels = [], requests = [], notice, nav
     type: 'home',
     callback_id: 'asteria_home_passthrough',
     blocks: [
-      { type: 'header', text: { type: 'plain_text', text: 'Asteria Pass-through' } },
+      { type: 'header', text: { type: 'plain_text', text: 'Pass-through' } },
       ...buildBanner(notice),
       ...(navigation ?? []),
       {
@@ -1593,135 +815,61 @@ export function buildHomeView(options) {
 }
 
 /**
- * The tab that will actually be drawn for a request for (category, sub).
+ * The page that will actually be drawn for a request.
  *
- * A tab that does not exist, or a category that is not this person's, falls
- * back to a default. Whoever loads the data for a tab has to ask this first:
- * loading for the tab that was asked for and drawing a different one left the
- * drawn one with nothing in it.
+ * A page that does not exist, or is not this person's, falls back to a default.
+ * Whoever loads the data for a page has to ask this first: loading for the one
+ * that was asked for and drawing a different one left it with nothing in it.
  */
-export function resolveHomeTab({ category, sub, isOwner }) {
-  const activeCategory =
-    SUB_TABS[category] && (isOwner || category !== CHANNELS_CATEGORY) ? category : defaultCategoryFor(isOwner);
-  const activeSub = SUB_TABS[activeCategory].some((entry) => entry.id === sub)
-    ? sub
-    : defaultSubFor(activeCategory, isOwner);
-  return { category: activeCategory, sub: activeSub };
+export function resolveHomeTab({ tab, page: requested = '', isOwner = false, isAdmin = false, isManager = false }) {
+  if (tab === 'channels' && isManager) {
+    return { tab, page: CHANNEL_PAGES.some((entry) => entry.id === requested) ? requested : 'huddles' };
+  }
+  if (tab === 'more' && isAdmin) {
+    const entry = MORE_PAGES.find((candidate) => candidate.id === requested);
+    return { tab, page: entry && (isOwner || !entry.ownerOnly) ? requested : '' };
+  }
+  return { tab: tab === 'notifications' ? tab : 'home', page: '' };
 }
 
-function selectHomeView({
-  category,
-  sub,
-  settings,
-  draft,
-  questionPreview,
-  recentQuestions,
-  notice,
-  isOwner,
-  isChannelOwner = false,
-  syncSettings,
-  huddles,
-  huddleChannels,
-  availableChannels,
-  passthroughChannels,
-  passthroughRequests,
-  notificationSubscriptions = [],
-  notificationChannels = [],
-  leaderboard,
-  logs,
-  baseUrl = '',
-}) {
-  const { category: activeCategory, sub: activeSub } = resolveHomeTab({ category, sub, isOwner });
-  const navigation = buildNavigationBlocks({
-    category: activeCategory,
-    sub: activeSub,
-    isAppOwner: isOwner,
-    isChannelOwner,
-  });
-  const canConfigureHuddleChannels = isOwner || isChannelOwner;
-
-  if (!isOwner && !isChannelOwner) {
-    if (activeSub === 'notifications') {
-      return buildNotificationsView({
-        subscriptions: notificationSubscriptions || [],
-        channels: notificationChannels || [],
-        notice,
-        navigation,
-      });
-    }
-    return buildLeaderboardView({ leaderboard: leaderboard || [], notice, navigation });
+function selectHomeView({ tab, page: requested, isOwner = false, isAdmin = false, isManager = false, ...data }) {
+  const active = resolveHomeTab({ tab, page: requested, isOwner, isAdmin, isManager });
+  const navigation = buildNavigationBlocks({ tab: active.tab, isAdmin, isManager });
+  const { settings = {}, notice, baseUrl = '' } = data;
+  const common = { notice, navigation };
+  if (active.tab === 'channels') {
+    return buildChannelsView({ ...common, ...data.channelData, channelPage: active.page, isAdmin });
   }
-
-  if (activeCategory === HUDDLES_CATEGORY) {
-    if (activeSub === 'huddle-channels') {
-      if (!canConfigureHuddleChannels) {
-        return buildLeaderboardView({ leaderboard: leaderboard || [], notice, navigation });
-      }
-      return buildHuddleChannelsView({
-        channels: huddleChannels || [],
-        available: availableChannels || [],
-        notice,
-        navigation,
-        canConfigureAll: isOwner,
-      });
-    }
-    if (activeSub === 'huddles') {
-      if (!isOwner) {
-        return buildLeaderboardView({ leaderboard: leaderboard || [], notice, navigation });
-      }
-      return buildHuddlesView({ huddles: huddles || [], notice, timezone: settings.timezone, navigation, baseUrl });
-    }
-    if (activeSub === 'leaderboard') {
-      return buildLeaderboardView({ leaderboard: leaderboard || [], notice, navigation });
-    }
-    if (activeSub === 'notifications') {
-      return buildNotificationsView({
-        subscriptions: notificationSubscriptions || [],
-        channels: notificationChannels || [],
-        notice,
-        navigation,
-      });
-    }
-    if (activeSub === 'logs') {
-      if (!isOwner) {
-        return buildLeaderboardView({ leaderboard: leaderboard || [], notice, navigation });
-      }
-      return buildLogsView({ logs: logs || [], notice, timezone: settings.timezone, navigation });
+  if (active.tab === 'notifications') {
+    return buildNotificationsView({
+      ...common,
+      subscriptions: data.notificationSubscriptions,
+      channels: data.notificationChannels,
+    });
+  }
+  if (active.tab === 'more') {
+    switch (active.page) {
+      case 'general':
+        return buildGeneralView({ ...common, settings });
+      case 'passthrough':
+        return buildPassthroughView({
+          ...common,
+          channels: data.passthroughChannels,
+          requests: data.passthroughRequests,
+        });
+      case 'recent':
+        return buildHuddlesView({ ...common, huddles: data.huddles || [], timezone: settings.timezone, baseUrl });
+      case 'logs':
+        return buildLogsView({ ...common, logs: data.logs, timezone: settings.timezone });
+      case 'delete':
+        return buildDeleteView(common);
+      case 'sync':
+        return buildSyncView({ ...common, settings: data.syncSettings || {} });
+      case 'home-assistant':
+        return buildHomeAssistantView({ ...common, settings });
+      default:
+        return buildMoreView({ ...common, isOwner });
     }
   }
-
-  if (activeCategory === CHANNELS_CATEGORY) {
-    if (activeSub === 'daily-question') {
-      return buildDailyQuestionView({ settings, notice, recentQuestions: recentQuestions || [], navigation });
-    }
-    if (activeSub === 'welcomer') {
-      return buildWelcomerView({ settings, notice, navigation });
-    }
-    if (activeSub === 'home-assistant') {
-      return buildHomeAssistantView({ settings, notice, isOwner, navigation });
-    }
-    if (activeSub === 'sync') {
-      return buildSyncView({ settings: syncSettings || {}, notice, isOwner, navigation });
-    }
-    if (activeSub === 'passthrough') {
-      if (!isOwner) {
-        return buildLeaderboardView({ leaderboard: leaderboard || [], notice, navigation });
-      }
-      return buildPassthroughView({
-        channels: passthroughChannels || [],
-        requests: passthroughRequests || [],
-        notice,
-        navigation,
-      });
-    }
-    if (activeSub === 'settings') {
-      return buildSettingsView({ settings, notice, navigation });
-    }
-    if (activeSub === 'delete') {
-      return buildDeleteView({ notice, navigation });
-    }
-    return buildDailyUpdateView({ settings, draft, questionPreview, notice, navigation });
-  }
-
-  return buildLeaderboardView({ leaderboard: leaderboard || [], notice, navigation });
+  return buildStartView({ ...common, standing: data.standing, leaderboard: data.leaderboard, isManager, baseUrl });
 }

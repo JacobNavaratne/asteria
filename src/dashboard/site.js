@@ -562,7 +562,7 @@ const TITLES = {
   huddles: 'Huddles',
   channels: 'Channels',
   feedback: 'Feedback',
-  'j-log': 'Daily update',
+  daily: 'Daily update',
   users: 'Users',
   messages: 'Messages',
   opencode: 'OpenCode',
@@ -576,7 +576,7 @@ const NAV_ICONS = {
   huddles: '🎧',
   channels: '#️⃣',
   feedback: '💬',
-  'j-log': '📣',
+  daily: '📣',
   opencode: '🪙',
   users: '👥',
   messages: '✉️',
@@ -584,12 +584,9 @@ const NAV_ICONS = {
   settings: '🎨',
 };
 
-function navItems(view, { role, isAdminViewer, grants = [], features = {} }) {
-  const owner = role === 'owner';
-  const manager = role === 'manager' || owner || grants.includes('manage_channels');
-  const admin = owner || isAdminViewer;
-  const fullAdmin = owner || grants.includes('view_admin');
-  const usersAccess = fullAdmin || grants.includes('manage_users');
+function navItems(view, { role, features = {} }) {
+  const admin = role === 'owner' || role === 'admin';
+  const manager = admin || role === 'manager';
   const groups = [
     {
       label: 'Asteria',
@@ -600,20 +597,20 @@ function navItems(view, { role, isAdminViewer, grants = [], features = {} }) {
       ],
     },
     {
-      label: 'Huddles',
+      label: 'Channels',
       items: [
-        ['huddles', 'Huddles', manager],
         ['channels', 'Channels', manager],
+        ['huddles', 'Huddles', manager],
+        ['daily', 'Daily update', manager],
       ],
     },
     {
       label: 'Admin',
       items: [
         ['admin', 'Admin', admin],
-        ['users', 'Users', usersAccess],
-        ['messages', 'Messages', fullAdmin],
-        ['j-log', 'Daily update', owner],
-        ['opencode', 'OpenCode', fullAdmin],
+        ['users', 'Users', admin],
+        ['messages', 'Messages', admin],
+        ['opencode', 'OpenCode', admin],
       ],
     },
     {
@@ -644,21 +641,18 @@ function navItems(view, { role, isAdminViewer, grants = [], features = {} }) {
 export function renderApp({
   signedIn = false,
   role = null,
-  displayRole = null,
   displayName = '',
   userProfile = null,
   theme = 'gruvbox',
   joinPrompt = null,
-  isAdminViewer = false,
-  grants = [],
   features = {},
   view = 'dashboard',
 } = {}) {
-  const body = VIEWS[view] ? VIEWS[view]({ role, isAdminViewer, features }) : VIEWS.dashboard({ features });
+  const body = VIEWS[view] ? VIEWS[view]({ role, features }) : VIEWS.dashboard({ features });
   const themeId = ORBIT_THEMES.some((entry) => entry.id === theme) ? theme : 'gruvbox';
   const themeAttr = ` data-theme="${escapeAttr(themeId)}"`;
-  const who = userProfile?.displayName || userProfile?.realName || displayName || displayRole || role || 'member';
-  const roleLabel = displayRole || role || 'member';
+  const who = userProfile?.displayName || userProfile?.realName || displayName || role || 'member';
+  const roleLabel = role || 'member';
   const avatarHtml = userProfile?.imageUrl
     ? `<img class="avatar-dot" src="${escapeAttr(userProfile.imageUrl)}" alt="" style="object-fit:cover">`
     : `<span class="avatar-dot">${ORBIT_MARK_SVG}</span>`;
@@ -678,7 +672,7 @@ export function renderApp({
 </div>`
     : '';
   return `<!doctype html>
-<html lang="en" data-view="${escapeAttr(view)}"${themeAttr}>
+<html lang="en" data-view="${escapeAttr(view)}" data-role="${escapeAttr(role || '')}"${themeAttr}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -694,7 +688,7 @@ ${THEME_BOOT}
   <aside class="sidebar">
     <a class="brand" href="/dashboard"><span class="brand-mark">${ORBIT_MARK_SVG}</span><span>Asteria</span></a>
     <div class="sidebar-label">Asteria</div>
-    <nav class="side-nav" aria-label="Sections">${navItems(view, { role, isAdminViewer, grants, features })}</nav>
+    <nav class="side-nav" aria-label="Sections">${navItems(view, { role, features })}</nav>
     <div class="sidebar-foot">
       <div class="user-chip">
         ${avatarHtml}
@@ -815,6 +809,11 @@ const APP_STYLES = `
 .channel-card .cc-id{font-family:var(--font-mono);font-size:11.5px;color:var(--text-muted);margin-top:2px}
 .channel-card .cc-flags{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
 .channel-card .cc-flag{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--border-default);border-radius:12px;background:var(--bg-sheet);font-size:12.5px}
+#d-body .cc-flag{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px}
+#d-body textarea{min-height:110px}
+#d-questions li{display:block}
+#d-questions .n{white-space:normal;font-weight:400}
+#d-contact:empty{display:none}
 .channel-card .cc-flag.danger{border-color:color-mix(in oklab,var(--crimson) 40%,transparent)}
 .channel-card .cc-managers{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
 .channel-card .cc-managers-label{font-size:11.5px;color:var(--text-muted);font-weight:500}
@@ -845,7 +844,7 @@ const APP_STYLES = `
 
 const VIEWS = {
   dashboard: ({ role, features = {} } = {}) => {
-    const manager = role === 'manager' || role === 'owner';
+    const manager = ['manager', 'admin', 'owner'].includes(role);
     return `  <div class="page-head">
     <div>
       <p class="kicker">dashboard</p>
@@ -1007,7 +1006,7 @@ const VIEWS = {
     <div>
       <p class="kicker">messages</p>
       <h1>Messages</h1>
-      <div class="desc">Send a DM as Asteria. Every message ends with <b>from @jacob</b>.</div>
+      <div class="desc">Send a DM as Asteria. Every message ends with your name.</div>
     </div>
   </div>
   <div class="split">
@@ -1027,7 +1026,7 @@ const VIEWS = {
       <p class="label" style="margin-bottom:8px">Preview</p>
       <p class="small muted" style="margin-bottom:10px">It arrives as a DM from Asteria.</p>
       <div style="border:1px solid var(--line);border-radius:8px;padding:12px;background:var(--bg-2)">
-        <p class="small" id="m-preview" style="white-space:pre-wrap">Your message<br><br><span class="muted">from @jacob</span></p>
+        <p class="small" id="m-preview" style="white-space:pre-wrap">Your message<br><br><span class="muted">from you</span></p>
       </div>
     </div>
   </div>`,
@@ -1062,6 +1061,13 @@ const VIEWS = {
       </div>
       <div class="panel"><div class="kv-list" id="orchard-details"></div>
         <div class="panel-actions"><button class="btn ghost tiny" type="button" onclick="initAdmin()">Refresh stats</button></div>
+      </div>
+    </div>
+    <div class="section"><div class="section-head"><h2>General</h2><span class="saved" id="general-status" role="status"></span></div>
+      <div class="panel" style="padding:16px;display:grid;gap:12px">
+        <div class="field"><label for="general-name">Name</label><input class="input" id="general-name" maxlength="80"></div>
+        <div class="field"><label for="general-timezone">Default timezone</label><input class="input" id="general-timezone" placeholder="Europe/London"></div>
+        <div><button class="btn tiny" type="button" id="general-save">Save</button></div>
       </div>
     </div>
     <div class="section"><div class="section-head"><h2>Maintenance</h2><span class="saved" id="maint-status"></span></div>
@@ -1270,54 +1276,74 @@ const VIEWS = {
     </aside>
   </div>`,
 
-  'j-log': () => `  <div class="page-head">
+  daily: () => `  <div class="page-head">
     <div>
       <p class="kicker">daily update</p>
       <h1>Daily update</h1>
-      <div class="desc">Draft the standup, set the question, and check what has been sent.</div>
+      <div class="desc">Write the update, and choose what Asteria posts in this channel. Everything starts off.</div>
     </div>
+    <div class="actions"><div class="field"><label for="d-channel">Channel</label><select id="d-channel"></select></div></div>
   </div>
-  <div class="split">
+  <p class="small muted" id="d-message" role="status">Loading...</p>
+  <div class="split hidden" id="d-body">
     <div>
-      <div class="section"><div class="section-head"><h2>Draft</h2><span class="tag" id="draft-state">draft</span></div>
+      <div class="section"><div class="section-head"><h2>Today's update</h2></div>
         <div class="panel" style="padding:16px;display:grid;gap:12px">
-          <div class="field"><label for="j-main">Main update</label><textarea id="j-main"></textarea></div>
-          <div class="field"><label for="j-song">Song</label><textarea id="j-song" style="min-height:56px"></textarea></div>
-          <div class="field"><label for="j-event">Event</label><textarea id="j-event" style="min-height:56px"></textarea></div>
-          <div style="display:flex;gap:8px;align-items:center">
-            <button class="btn" type="button" id="j-save">Save draft</button>
-            <button class="btn ghost" type="button" id="j-clear">Clear</button>
-            <span class="saved" id="j-saved">saved</span>
+          <div class="field"><label for="d-main_update_text">Update</label><textarea id="d-main_update_text" style="min-height:150px"></textarea></div>
+          <div class="field"><label for="d-song_text">Song</label><input class="input" id="d-song_text"></div>
+          <div class="field"><label for="d-event_text">Event</label><input class="input" id="d-event_text"></div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button class="btn" type="button" id="d-send">Send update</button>
+            <button class="btn ghost" type="button" data-save="draft">Save draft</button>
+            <button class="btn ghost" type="button" id="d-clear">Clear</button>
+            <span class="saved" id="saved-draft" role="status"></span>
           </div>
         </div>
       </div>
       <div class="section"><div class="section-head"><h2>Daily question</h2></div>
         <div class="panel" style="padding:16px;display:grid;gap:12px">
-          <div class="field"><label for="q-prompt">Prompt</label><textarea id="q-prompt"></textarea></div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-            <div class="field"><label for="q-time">Send at</label><input class="input" id="q-time" type="time"></div>
-            <div class="field"><label for="q-enabled">Enabled</label><select id="q-enabled"><option value="1">Yes</option><option value="0">No</option></select></div>
-          </div>
-          <div class="field"><label for="q-reply">Reply prompt</label><input class="input" id="q-reply"></div>
-          <div><button class="btn" type="button" id="q-save">Save question</button></div>
+          <div class="cc-flag"><span>Ask a new question every day</span><label class="sw"><input type="checkbox" id="d-daily_question_enabled" aria-label="Ask a new question every day"><i></i></label></div>
+          <div class="cc-flag"><span>Put it inside the daily update</span><label class="sw"><input type="checkbox" id="d-daily_question_include_in_daily_update" aria-label="Put it inside the daily update"><i></i></label></div>
+          <div class="field"><label for="d-daily_question_send_time">Time</label><input class="input" id="d-daily_question_send_time" type="time"></div>
+          <div class="field"><label for="d-daily_question_prompt">What should the AI ask about?</label><textarea id="d-daily_question_prompt" maxlength="3000"></textarea></div>
+          <div class="field"><label for="d-daily_question_reply_text">Line under the question</label><input class="input" id="d-daily_question_reply_text"></div>
+          <div style="display:flex;gap:8px;align-items:center"><button class="btn" type="button" data-save="question">Save</button><span class="saved" id="saved-question" role="status"></span></div>
         </div>
       </div>
-      <div class="section"><div class="section-head"><h2>Personal channel</h2><span class="saved" id="p-saved"></span></div>
+      <div class="section"><div class="section-head"><h2>Welcome message</h2></div>
         <div class="panel" style="padding:16px;display:grid;gap:12px">
-          <div class="field"><label for="p-welcome">Welcome message</label><textarea id="p-welcome" placeholder="Welcome {user}!"></textarea></div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-            <div class="field"><label for="p-welcomer">Welcomer</label><select id="p-welcomer"><option value="1">On</option><option value="0">Off</option></select></div>
-            <div class="field"><label for="p-timezone">Timezone</label><input class="input" id="p-timezone" placeholder="UTC"></div>
-          </div>
-          <div class="field"><label for="p-botname">Bot display name</label><input class="input" id="p-botname" placeholder="Asteria"></div>
-          <div class="field"><label for="p-rules">Rules canvas URL</label><input class="input" id="p-rules" placeholder="https://..."></div>
-          <div><button class="btn" type="button" id="p-save">Save personal channel</button></div>
+          <div class="cc-flag"><span>Welcome everyone who joins</span><label class="sw"><input type="checkbox" id="d-welcomer_enabled" aria-label="Welcome everyone who joins"><i></i></label></div>
+          <div class="field"><label for="d-welcome_message_content">Message</label><textarea id="d-welcome_message_content"></textarea><span class="hint">{user} becomes their name.</span></div>
+          <div class="field"><label for="d-rules_canvas_url">Link to the rules</label><input class="input" id="d-rules_canvas_url" placeholder="https://..."></div>
+          <div style="display:flex;gap:8px;align-items:center"><button class="btn" type="button" data-save="welcome">Save</button><span class="saved" id="saved-welcome" role="status"></span></div>
         </div>
       </div>
     </div>
     <aside>
+      <div class="section"><div class="section-head"><h2>Reminder</h2></div>
+        <div class="panel" style="padding:16px;display:grid;gap:12px">
+          <div class="cc-flag"><span>DM me if no update was sent</span><label class="sw"><input type="checkbox" id="d-daily_update_reminder_enabled" aria-label="DM me if no update was sent"><i></i></label></div>
+          <p class="small muted" id="d-contact"></p>
+          <div class="field"><label for="d-daily_update_reminder_time">Remind me at</label><input class="input" id="d-daily_update_reminder_time" type="time"></div>
+          <div class="field"><label for="d-timezone">Timezone for this channel</label><input class="input" id="d-timezone" placeholder="Europe/London"></div>
+          <div style="display:flex;gap:8px;align-items:center"><button class="btn" type="button" data-save="reminder">Save</button><span class="saved" id="saved-reminder" role="status"></span></div>
+        </div>
+      </div>
+      <div class="section"><div class="section-head"><h2>Follow-up message</h2></div>
+        <div class="panel" style="padding:16px;display:grid;gap:12px">
+          <div class="cc-flag"><span>Post this after the update</span><label class="sw"><input type="checkbox" id="d-daily_update_thread_enabled" aria-label="Post this after the update"><i></i></label></div>
+          <div class="field"><label for="d-daily_update_thread_message">Message</label><textarea id="d-daily_update_thread_message" style="min-height:64px"></textarea></div>
+          <div style="display:flex;gap:8px;align-items:center"><button class="btn" type="button" data-save="followup">Save</button><span class="saved" id="saved-followup" role="status"></span></div>
+        </div>
+      </div>
+      <div class="section hidden" id="d-ping-section"><div class="section-head"><h2>Ping group</h2></div>
+        <div class="panel" style="padding:16px;display:grid;gap:12px">
+          <div class="field"><label for="d-daily_update_ping_user_group_id">Group</label><select id="d-daily_update_ping_user_group_id"></select><span class="hint">Pinged by the update. New members are added and can opt out.</span></div>
+          <div style="display:flex;gap:8px;align-items:center"><button class="btn" type="button" data-save="ping">Save</button><span class="saved" id="saved-ping" role="status"></span></div>
+        </div>
+      </div>
       <div class="section"><div class="section-head"><h2>Recent questions</h2></div>
-        <div class="panel"><ul class="lead" id="q-history"></ul></div>
+        <div class="panel"><ul class="lead" id="d-questions"></ul></div>
       </div>
     </aside>
   </div>`,
@@ -1357,7 +1383,7 @@ const VIEWS = {
     <div>
       <p class="kicker">no access</p>
       <h1>Not your section</h1>
-      <div class="desc">This page is for channel managers and the owner. Your own numbers are on the dashboard.</div>
+      <div class="desc">This page is for channel managers or admins. Your own numbers are on the dashboard.</div>
     </div>
     <div class="actions"><a class="btn" href="/dashboard">Back to the dashboard</a></div>
   </div>
@@ -1602,7 +1628,7 @@ async function initDashboard(){
       // The switch is on when you are on the board, so the label has to read as
       // the thing the switch does, not its opposite.
       slot.innerHTML = '<div class="optin-row">' +
-        '<span class="small muted">' + (data.viewer.isOwner ? 'You see every score' : 'Show me on the leaderboard') + '</span>' +
+        '<span class="small muted">' + (data.viewer.isAdmin ? 'You see every score' : 'Show me on the leaderboard') + '</span>' +
         '<label class="sw"><input type="checkbox" id="optin" aria-label="Show me on the leaderboard"' + (data.viewer.leaderboardOptIn ? ' checked' : '') + '><i></i></label></div>';
       const input = $('optin');
       if (input) input.addEventListener('change', function () {
@@ -1809,6 +1835,7 @@ async function initUsers(){
   const modalBody = $('user-modal-body');
   const modalTitle = $('user-modal-title');
   let activeId = '';
+  const isOwnerView = document.documentElement.dataset.role === 'owner';
   function closeModal(){ modal.classList.add('hidden'); activeId = ''; }
   function statusTags(user){
     const tags = [];
@@ -1833,7 +1860,7 @@ async function initUsers(){
       return '<tr data-user="' + esc(user.id) + '" style="cursor:pointer">' +
         '<td data-label="Person"><span class="cell-person">' + avatar + '<span class="stack"><span class="name">' + esc(user.name || user.id) + '</span><span class="sub">' + esc(user.pronouns ? user.pronouns + ' · ' : '') + esc(user.id) + '</span></span></span></td>' +
         '<td data-label="Points" class="num">' + num.format(user.points || 0) + '</td>' +
-        '<td data-label="Role"><span class="tag' + (user.role === 'owner' ? ' ok' : '') + '">' + esc(user.role) + '</span></td>' +
+        '<td data-label="Role"><span class="tag' + (user.role === 'owner' || user.role === 'admin' ? ' ok' : '') + '">' + esc(user.role) + '</span></td>' +
         '<td data-label="Status">' + statusTags(user) + '</td>' +
         '<td data-label="Profile">' + profile + '</td>' +
         '<td data-label="Last sign in" class="nowrap small muted">' + (user.lastLoginAt ? esc(String(user.lastLoginAt).slice(0, 16)) : 'never') + '</td>' +
@@ -1842,11 +1869,6 @@ async function initUsers(){
     }).join('') || '<tr><td colspan="7" class="empty-cell">No people found.</td></tr>';
   }
   function renderDetail(u){
-    const perms = (u.permissionChoices || data.permissionChoices || []).map(function (perm) {
-      const checked = (u.permissions || []).includes(perm.id) ? ' checked' : '';
-      return '<label class="check-item"><input type="checkbox" data-ud-perm value="' + esc(perm.id) + '"' + checked + '>' +
-        '<span><span class="ci-name">' + esc(perm.label) + '</span><span class="ci-desc">' + esc(perm.description || '') + '</span></span></label>';
-    }).join('');
     const channels = (u.channels || []).map(function (c) {
       return '<div class="ud-huddle"><span>#' + esc(c.channelName) + '</span><span class="muted">' + num.format(c.huddles) + ' huddles · ' + num.format(c.points) + ' pts · ' + dur(c.seconds) + '</span></div>';
     }).join('') || '<p class="small muted">No huddles recorded.</p>';
@@ -1896,10 +1918,10 @@ async function initUsers(){
         '</div>' +
         '<div class="ud-actions"><button class="btn tiny" type="button" id="ud-save-flags">Save moderation</button><span class="saved" id="ud-flags-status"></span></div>' +
       '</div>' +
-      '<div class="ud-block"><h3>Access</h3><p class="small muted" style="margin-bottom:8px">Give this person access to specific parts of Asteria.</p>' +
-        '<div class="ud-perms">' + perms + '</div>' +
-        '<div class="ud-actions" style="margin-top:10px"><button class="btn tiny" type="button" id="ud-save-perms">Save access</button><span class="saved" id="ud-perms-status"></span></div>' +
-      '</div>' +
+      (isOwnerView && u.role !== 'owner'
+        ? '<div class="ud-block"><h3>Admin</h3><p class="small muted" style="margin-bottom:8px">Admins can do everything except choose other admins and change stored tokens.</p>' +
+          '<div class="ud-actions"><button class="btn tiny' + (u.role === 'admin' ? ' ghost' : '') + '" type="button" id="ud-admin">' + (u.role === 'admin' ? 'Remove admin' : 'Make admin') + '</button><span class="saved" id="ud-admin-status"></span></div></div>'
+        : '') +
       '<div class="ud-block"><h3>Public profile</h3>' +
         '<div class="split" style="align-items:end">' +
           '<div class="field"><label for="ud-username">Username</label><input class="input" id="ud-username" maxlength="30" value="' + esc(u.username || '') + '" placeholder="username"></div>' +
@@ -1927,10 +1949,18 @@ async function initUsers(){
     if (flagsBtn) flagsBtn.onclick = function () {
       save({ banned: Boolean($('ud-banned').checked), isBot: Boolean($('ud-isbot').checked) }, 'ud-flags-status');
     };
-    const permsBtn = $('ud-save-perms');
-    if (permsBtn) permsBtn.onclick = function () {
-      const chosen = Array.from(modalBody.querySelectorAll('[data-ud-perm]')).filter(function (el) { return el.checked; }).map(function (el) { return el.value; });
-      save({ permissions: chosen }, 'ud-perms-status');
+    const adminBtn = $('ud-admin');
+    if (adminBtn) adminBtn.onclick = function () {
+      const enabled = u.role !== 'admin';
+      if (!window.confirm((enabled ? 'Make ' : 'Stop ') + (u.name || u.id) + (enabled ? ' an admin?' : ' being an admin?'))) return;
+      adminBtn.disabled = true;
+      api('/api/admin/admins', { method: 'POST', body: JSON.stringify({ userId: u.id, enabled: enabled }) })
+        .then(function () { refreshList(); return openUser(u.id); })
+        .catch(function (error) {
+          const statusEl = $('ud-admin-status');
+          if (statusEl) { statusEl.textContent = (error && error.message) || 'failed'; statusEl.classList.add('on'); }
+          adminBtn.disabled = false;
+        });
     };
     const profileBtn = $('ud-save-profile');
     if (profileBtn) profileBtn.onclick = function () {
@@ -1991,7 +2021,7 @@ async function initMessages(){
 
   const preview = function () {
     const text = $('m-text').value.trim();
-    $('m-preview').innerHTML = esc(text || 'Your message') + '<br><br><span class="muted">from @jacob</span>';
+    $('m-preview').innerHTML = esc(text || 'Your message') + '<br><br><span class="muted">from you</span>';
   };
   $('m-text').addEventListener('input', preview);
   $('m-send').addEventListener('click', function () {
@@ -2012,6 +2042,13 @@ let maintenanceBound = false;
 function bindMaintenance(){
   if (maintenanceBound) return;
   maintenanceBound = true;
+  $('general-save').addEventListener('click', function () {
+    const status = $('general-status');
+    api('/api/admin/general', { method: 'POST', body: JSON.stringify({ bot_display_name: $('general-name').value, timezone: $('general-timezone').value }) })
+      .then(function () { status.textContent = 'saved'; })
+      .catch(function (error) { status.textContent = error.message; })
+      .finally(function () { status.classList.add('on'); });
+  });
   document.addEventListener('click', function (event) {
     const button = event.target.closest('button[data-maint]');
     if (!button) return;
@@ -2053,6 +2090,8 @@ async function initAdmin(){
   bindMaintenance();
   bindAdminTabs();
   const data = await api('/api/admin');
+  $('general-name').value = data.general.bot_display_name;
+  $('general-timezone').value = data.general.timezone;
   const orc = data.orchard || {};
   const statusEl = $('orchard-status');
   if (statusEl) {
@@ -2566,55 +2605,132 @@ async function initSettings(){
   }).catch(function () {});
 }
 
-async function initJLog(){
-  const data = await api('/api/j-log');
-  const s = data.settings;
-  $('j-main').value = data.draft ? data.draft.main_update_text : '';
-  $('j-song').value = data.draft ? data.draft.song_text : '';
-  $('j-event').value = data.draft ? data.draft.event_text : '';
-  $('q-prompt').value = s.daily_question_prompt || '';
-  $('q-time').value = s.daily_question_send_time || '09:00';
-  $('q-enabled').value = Number(s.daily_question_enabled) ? '1' : '0';
-  $('q-reply').value = s.daily_question_reply_text || '';
-  $('p-welcome').value = s.welcome_message_content || '';
-  $('p-welcomer').value = Number(s.welcomer_enabled) ? '1' : '0';
-  $('p-timezone').value = s.timezone || 'UTC';
-  $('p-botname').value = s.bot_display_name || '';
-  $('p-rules').value = s.rules_canvas_url || '';
-  $('q-history').innerHTML = (data.recentQuestions || []).map(function (q) {
-    return '<li><span class="n">' + esc(q) + '</span></li>';
-  }).join('') || '<li><span class="empty">Nothing yet.</span></li>';
+async function initDaily(){
+  const GROUPS = {
+    draft: ['main_update_text', 'song_text', 'event_text'],
+    question: ['daily_question_enabled', 'daily_question_include_in_daily_update', 'daily_question_send_time', 'daily_question_prompt', 'daily_question_reply_text'],
+    welcome: ['welcomer_enabled', 'welcome_message_content', 'rules_canvas_url'],
+    reminder: ['daily_update_reminder_enabled', 'daily_update_reminder_time', 'timezone'],
+    followup: ['daily_update_thread_enabled', 'daily_update_thread_message'],
+    ping: ['daily_update_ping_user_group_id'],
+  };
+  let channelId = new URLSearchParams(window.location.search).get('channel') || '';
+  let loaded = {};
+  let loadNumber = 0;
 
-  $('j-save').addEventListener('click', function () {
-    api('/api/j-log/draft', { method: 'POST', body: JSON.stringify({ main_update_text: $('j-main').value, song_text: $('j-song').value, event_text: $('j-event').value }) })
-      .then(function () { $('j-saved').classList.add('on'); setTimeout(function () { $('j-saved').classList.remove('on'); }, 1200); })
-      .catch(function () {});
+  function read(key){ const el = $('d-' + key); return el.type === 'checkbox' ? el.checked : el.value; }
+  function write(key, value){
+    const el = $('d-' + key);
+    if (el.type === 'checkbox') el.checked = Boolean(value); else el.value = value == null ? '' : value;
+    // Read back, because a text box tidies line endings and that is not an edit.
+    loaded[key] = read(key);
+  }
+  function say(group, text){
+    const el = $('saved-' + group);
+    el.textContent = text;
+    el.classList.add('on');
+  }
+  function edited(group){ return GROUPS[group].filter(function (key) { return read(key) !== loaded[key]; }); }
+  function unsaved(){ return Object.keys(GROUPS).some(function (group) { return edited(group).length > 0; }); }
+
+  function save(group){
+    const target = channelId;
+    const body = { channelId: target };
+    const keys = edited(group);
+    keys.forEach(function (key) { body[key] = read(key); });
+    if (!keys.length) { say(group, 'saved'); return Promise.resolve(); }
+    return api(group === 'draft' ? '/api/daily/draft' : '/api/daily/settings', { method: 'POST', body: JSON.stringify(body) })
+      .then(function (res) {
+        if (target !== channelId) return;
+        keys.forEach(function (key) { loaded[key] = body[key]; });
+        if (res.settings) contact(res.settings);
+        say(group, res.startsTomorrow ? 'saved, starts tomorrow' : 'saved');
+      })
+      .catch(function (error) { say(group, error.message); throw error; });
+  }
+
+  function contact(settings){
+    const mention = settings.daily_update_reminder_enabled && settings.contact_name;
+    $('d-contact').textContent = mention ? 'Goes to ' + settings.contact_name + ', who switched it on.' : '';
+  }
+
+  async function load(){
+    const mine = ++loadNumber;
+    const data = await api('/api/daily' + (channelId ? '?channel=' + encodeURIComponent(channelId) : ''));
+    if (mine !== loadNumber) return;
+    if (!data.channelId) {
+      $('d-message').textContent = 'No channels yet. Add Asteria to a channel you manage and it will show up here.';
+      return;
+    }
+    channelId = data.channelId;
+    $('d-channel').innerHTML = data.channels.map(function (c) {
+      return '<option value="' + esc(c.id) + '">#' + esc(c.name) + '</option>';
+    }).join('');
+    $('d-channel').value = channelId;
+    window.history.replaceState(null, '', '/daily?channel=' + encodeURIComponent(channelId));
+    if (data.groups) {
+      const current = data.settings.daily_update_ping_user_group_id;
+      const groups = data.groups.slice();
+      if (current && !groups.some(function (g) { return g.id === current; })) groups.push({ id: current, name: current });
+      $('d-daily_update_ping_user_group_id').innerHTML = '<option value="">Nobody</option>' + groups.map(function (g) {
+        return '<option value="' + esc(g.id) + '">@' + esc(g.name) + '</option>';
+      }).join('');
+      $('d-ping-section').classList.remove('hidden');
+    }
+    loaded = {};
+    Object.keys(GROUPS).forEach(function (group) {
+      GROUPS[group].forEach(function (key) { write(key, group === 'draft' ? data.draft[key] : data.settings[key]); });
+      $('saved-' + group).classList.remove('on');
+    });
+    contact(data.settings);
+    $('d-questions').innerHTML = (data.recentQuestions || []).map(function (q) {
+      return '<li><span class="n">' + esc(q) + '</span></li>';
+    }).join('') || '<li><span class="empty">Nothing yet.</span></li>';
+    $('d-message').textContent = data.banned ? 'An admin has switched Asteria off in this channel, so nothing is posted.' : '';
+    $('d-body').classList.remove('hidden');
+  }
+  function show(){
+    return load().catch(function () { $('d-message').textContent = 'Could not load this channel. Reload to try again.'; });
+  }
+
+  $('d-channel').addEventListener('change', function () {
+    if (unsaved() && !window.confirm('Leave without saving your changes?')) { $('d-channel').value = channelId; return; }
+    channelId = $('d-channel').value;
+    $('d-body').classList.add('hidden');
+    show();
   });
-  $('j-clear').addEventListener('click', function () {
-    api('/api/j-log/draft', { method: 'POST', body: JSON.stringify({ clear: true }) })
-      .then(function () { $('j-main').value = ''; $('j-song').value = ''; $('j-event').value = ''; })
-      .catch(function () {});
+  document.querySelectorAll('button[data-save]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      button.disabled = true;
+      save(button.dataset.save).catch(function () {}).finally(function () { button.disabled = false; });
+    });
   });
-  $('q-save').addEventListener('click', function () {
-    api('/api/j-log/settings', { method: 'POST', body: JSON.stringify({
-      daily_question_prompt: $('q-prompt').value,
-      daily_question_send_time: $('q-time').value,
-      daily_question_enabled: Number($('q-enabled').value),
-      daily_question_reply_text: $('q-reply').value,
-    }) }).catch(function () {});
+  $('d-clear').addEventListener('click', function () {
+    if (!window.confirm('Clear this draft?')) return;
+    api('/api/daily/draft', { method: 'POST', body: JSON.stringify({ channelId: channelId, clear: true }) })
+      .then(function () { GROUPS.draft.forEach(function (key) { write(key, ''); }); say('draft', 'cleared'); })
+      .catch(function (error) { say('draft', error.message); });
   });
-  $('p-save').addEventListener('click', function () {
-    api('/api/j-log/settings', { method: 'POST', body: JSON.stringify({
-      welcome_message_content: $('p-welcome').value,
-      welcomer_enabled: Number($('p-welcomer').value),
-      timezone: $('p-timezone').value,
-      bot_display_name: $('p-botname').value,
-      rules_canvas_url: $('p-rules').value,
-    }) }).then(function () {
-      var el = $('p-saved');
-      if (el) { el.textContent = 'saved'; el.classList.add('on'); setTimeout(function () { el.classList.remove('on'); }, 1400); }
-    }).catch(function () {});
+  $('d-send').addEventListener('click', function () {
+    const name = $('d-channel').selectedOptions[0].textContent;
+    if (!window.confirm('Post this update in ' + name + ' now?')) return;
+    const button = $('d-send');
+    const target = channelId;
+    button.disabled = true;
+    $('d-channel').disabled = true;
+    save('draft')
+      .then(function () {
+        say('draft', 'sending');
+        return api('/api/daily/send', { method: 'POST', body: JSON.stringify({ channelId: target }) });
+      })
+      .then(function (res) {
+        GROUPS.draft.forEach(function (key) { write(key, ''); });
+        say('draft', res.followUpFailed ? 'sent, but the follow-up failed' : 'sent');
+      })
+      .catch(function (error) { say('draft', error.message); })
+      .finally(function () { button.disabled = false; $('d-channel').disabled = false; });
   });
+  await show();
 }
 
 async function initOpencode(){
@@ -2661,7 +2777,7 @@ else if (view === 'users') initUsers().catch(function () {});
 else if (view === 'messages') initMessages().catch(function () {});
 else if (view === 'admin') initAdmin().catch(function () {});
 else if (view === 'settings') initSettings();
-else if (view === 'j-log') initJLog().catch(function () {});
+else if (view === 'daily') initDaily().catch(function () {});
 else if (view === 'opencode') initOpencode().catch(function () {});
 `;
 

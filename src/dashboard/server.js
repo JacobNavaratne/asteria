@@ -4,20 +4,17 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DateTime } from 'luxon';
+import { createDailyService } from '../daily/service.js';
 import { loadRemoteAsset, remoteDatabaseConfigured, remoteDatabaseStats } from '../database/remote-store.js';
 import { describeHuddleChannels } from '../huddles/channels.js';
 import { awardItems, POINT_RULES } from '../huddles/points.js';
 import { TARGETS } from '../huddles/targets.js';
-import {
-  createPermissions,
-  DASHBOARD_PERMISSION_IDS,
-  DASHBOARD_PERMISSIONS,
-  isSlackUserId,
-  parseOwnerIds,
-} from '../permissions.js';
+import { createPermissions, isSlackUserId, parseOwnerIds } from '../permissions.js';
 import { createChannelMembers } from '../services/channel-members.js';
+import { fetchUserGroups } from '../services/slack.js';
 import { buildStatusRss, readStatusEvents } from '../status/status-core.js';
-import { getLocalDateKey } from '../utils/time.js';
+import { contentToMrkdwn } from '../utils/messages.js';
+import { getLocalDateKey, isValidTimeZone } from '../utils/time.js';
 import { buildHuddleTimeline, renderAdminHuddleDetail, renderAdminHuddlesIndex } from './admin-huddles.js';
 import { createDashboardAuth } from './auth.js';
 import { createCachetDirectory } from './cachet.js';
@@ -86,7 +83,7 @@ let wrappedAudioCache = null;
 const PAGES = {
   '/dashboard': 'dashboard',
   '/settings': 'settings',
-  '/j-log': 'j-log',
+  '/daily': 'daily',
   '/huddles': 'huddles',
   '/channels': 'channels',
   '/feedback': 'feedback',
@@ -125,6 +122,8 @@ export function createDashboardServer({
   todoistWebhook = null,
   // Shared with the App Home, so a channel's member list is read once for both.
   channelMembers: injectedChannelMembers = null,
+  // Shared with the App Home, so one channel cannot be sent to from both at once.
+  daily: injectedDaily = null,
 }) {
   let requestCount = 0;
   const eventsFilePath = process.env.ASTERIA_STATUS_FILE || path.join(repoRoot, 'data', 'status-events.json');
@@ -382,6 +381,7 @@ export function createDashboardServer({
   // settings is a per channel question, so it is asked here rather than trusted
   // from whatever list happened to be in the session cookie.
   const permissions = createPermissions({ store });
+  const daily = injectedDaily || createDailyService({ store, client, permissions, logger });
 
   /**
    * Display names for a set of channels, merging what we already saved in the
@@ -557,9 +557,7 @@ export function createDashboardServer({
     if (!session) {
       return false;
     }
-    return (
-      hasGrant(session, 'manage_channels') || permissions.mayConfigureChannel(session.session.slack_user_id, channelId)
-    );
+    return permissions.mayConfigureChannel(session.session.slack_user_id, channelId);
   }
 
   function requireManager(res, session) {
@@ -574,41 +572,25 @@ export function createDashboardServer({
     return true;
   }
 
-  // An admin viewer can open the admin surfaces. The owner can change
-  // anything; a granted user can use the sections they were given.
-  function hasGrant(session, permission) {
-    return Boolean(
-      session?.permissions.isOwner ||
-        (Array.isArray(session?.permissions.grants) && session.permissions.grants.includes(permission)),
-    );
+  function isAdmin(session) {
+    return Boolean(session?.permissions.isAdmin);
   }
 
-  function isAdminViewer(session) {
-    if (!session) {
-      return false;
-    }
-    if (session.permissions.isOwner) {
-      return true;
-    }
-    const grants = Array.isArray(session.permissions.grants) ? session.permissions.grants : [];
-    return grants.length > 0;
-  }
-
-  function requireCapability(res, session, permission) {
+  // Anything global: points, people, features, AI, messages. A channel manager
+  // runs a channel and nothing more.
+  function requireAdmin(res, session) {
     if (!session) {
       sendJson(res, 401, { error: 'Sign in first' });
       return false;
     }
-    if (!hasGrant(session, permission)) {
-      sendJson(res, 403, { error: 'Not allowed' });
+    if (!isAdmin(session)) {
+      sendJson(res, 403, { error: 'Admins only' });
       return false;
     }
     return true;
   }
 
-  // Global settings belong to the owner alone. A channel manager runs a
-  // channel; they do not get to change the daily question, the timezone, or
-  // who the owner is.
+  // Choosing admins is the one thing an admin cannot do.
   function requireOwner(res, session) {
     if (!session) {
       sendJson(res, 401, { error: 'Sign in first' });
@@ -648,7 +630,7 @@ export function createDashboardServer({
     if (!auth_) {
       return false;
     }
-    if (auth_.permissions.isOwner) {
+    if (isAdmin(auth_)) {
       return true;
     }
     const userId = auth_.session.slack_user_id;
@@ -863,7 +845,7 @@ export function createDashboardServer({
    * else: only the owner, its managers, and the people Slack says are in it.
    */
   async function mayViewChannel(session, channelId) {
-    if (session.permissions.isOwner) {
+    if (isAdmin(session)) {
       return true;
     }
     const managed = session.permissions.managedChannelIds;
@@ -882,12 +864,55 @@ export function createDashboardServer({
     return typeof value === 'string' && /^[A-Za-z0-9]{1,32}$/.test(value) ? value : '';
   }
 
+  function describeGeneral() {
+    const settings = store.getSettings();
+    return { bot_display_name: settings.bot_display_name, timezone: settings.timezone };
+  }
+
+  /** The Daily update page: the channels to pick from, and everything about one of them. */
+  async function describeDailySettings(channelId) {
+    const settings = store.getDailySettings(channelId);
+    const id = settings.contact_user_id;
+    const profile = id ? (await cachet.list([id]).catch(() => ({})))[id] : null;
+    return {
+      ...readableDailySettings(settings),
+      contact_name: profile?.displayName || profile?.realName || store.getDashboardUser?.(id)?.display_name || id,
+    };
+  }
+
+  async function describeDaily(session, requestedId) {
+    const { channels, available } = await describeHuddleChannels({
+      store,
+      botChannels,
+      userId: session.session.slack_user_id,
+    });
+    const options = [...channels, ...available].map(({ channelId, name }) => ({ id: channelId, name }));
+    const has = (id) => options.some((option) => option.id === id);
+    const home = store.getSettings().personal_channel_id;
+    const channelId = has(requestedId) ? requestedId : has(home) ? home : options[0]?.id || '';
+    if (!channelId) {
+      return { channels: [], channelId: '' };
+    }
+    const mayPing = isAdmin(session);
+    return {
+      channels: options,
+      channelId,
+      banned: daily.isBanned(channelId),
+      settings: await describeDailySettings(channelId),
+      draft: readableDraft(store.getDraft(channelId)),
+      recentQuestions: store.getRecentDailyQuestionTexts(channelId, 5),
+      // Only an admin chooses who gets pinged, so only an admin is sent the list.
+      groups: mayPing
+        ? (await fetchUserGroups(client)).map((group) => ({ id: group.id, name: group.handle || group.name }))
+        : null,
+    };
+  }
+
   async function describeHuddleConfig(session) {
     const { channels, available } = await describeHuddleChannels({
       store,
       botChannels,
       userId: session?.session?.slack_user_id || '',
-      isAdminViewer: hasGrant(session, 'manage_channels'),
     });
 
     const ownerIds = [...new Set(channels.flatMap((c) => c.ownerIds))];
@@ -988,14 +1013,21 @@ export function createDashboardServer({
     };
   }
 
+  function roleOf(id, { ownerId, adminIds, managers }) {
+    if (id === ownerId) return 'owner';
+    if (adminIds.includes(id)) return 'admin';
+    return managers.has(id) ? 'manager' : 'user';
+  }
+
   /**
    * Everyone with a relationship to Asteria: anyone who has scored points, signed
-   * in, manages a channel or is the owner. Cachet is the source of names,
+   * in, manages a channel or is an admin. Cachet is the source of names,
    * pronouns and avatars.
    */
   async function describeUsers() {
     const settings = store.getSettings();
     const ownerId = settings.personal_channel_owner_id;
+    const adminIds = store.getAdminIds();
     const managers = new Set(
       store.listHuddleChannels().flatMap((row) => parseOwnerIds(row.owner_ids).filter((id) => id !== ownerId)),
     );
@@ -1003,6 +1035,7 @@ export function createDashboardServer({
     const rawPoints = new Map(store.listHuddleLeaderboardRaw().map((row) => [row.user_id, Number(row.points) || 0]));
     const ids = new Set([
       ownerId,
+      ...adminIds,
       ...managers,
       ...seen.keys(),
       ...[...rawPoints.keys()].filter((id) => rawPoints.get(id) > 0),
@@ -1017,7 +1050,7 @@ export function createDashboardServer({
     const users = cleanIds.map((id) => {
       const row = seen.get(id) || {};
       const profile = profiles[id] || {};
-      const role = id === ownerId ? 'owner' : managers.has(id) ? 'manager' : 'user';
+      const role = roleOf(id, { ownerId, adminIds, managers });
       const raw = rawPoints.get(id) || 0;
       return {
         id,
@@ -1036,19 +1069,11 @@ export function createDashboardServer({
         isBot: Number(row.is_bot || 0) === 1,
         username: row.username || '',
         profilePublic: Number(row.profile_public || 0) === 1,
-        permissions: (() => {
-          try {
-            const parsed = JSON.parse(row.permissions || '[]');
-            return Array.isArray(parsed) ? parsed : [];
-          } catch {
-            return [];
-          }
-        })(),
         hasHackclub: Boolean(row.hackclub_id),
         slackUsername: row.slack_username || '',
       };
     });
-    const order = { owner: 0, manager: 1, user: 2 };
+    const order = { owner: 0, admin: 1, manager: 2, user: 3 };
     users.sort(
       (a, b) => b.points - a.points || order[a.role] - order[b.role] || String(a.name).localeCompare(String(b.name)),
     );
@@ -1056,6 +1081,7 @@ export function createDashboardServer({
       users,
       counts: {
         owner: users.filter((u) => u.role === 'owner').length,
+        admin: users.filter((u) => u.role === 'admin').length,
         manager: users.filter((u) => u.role === 'manager').length,
         user: users.filter((u) => u.role === 'user').length,
         total: users.length,
@@ -1063,7 +1089,6 @@ export function createDashboardServer({
         bots: users.filter((u) => u.isBot).length,
         scored: users.filter((u) => u.points > 0).length,
       },
-      permissionChoices: DASHBOARD_PERMISSIONS,
     };
   }
 
@@ -1076,6 +1101,7 @@ export function createDashboardServer({
     }
     const settings = store.getSettings();
     const ownerId = settings.personal_channel_owner_id;
+    const adminIds = store.getAdminIds();
     const managers = new Set(
       store
         .listHuddleChannels()
@@ -1107,15 +1133,7 @@ export function createDashboardServer({
       bucket.seconds += huddle.seconds || 0;
       byChannel.set(key, bucket);
     }
-    const permissions = (() => {
-      try {
-        const parsed = JSON.parse(row.permissions || '[]');
-        return Array.isArray(parsed) ? parsed : [];
-      } catch {
-        return [];
-      }
-    })();
-    const role = id === ownerId ? 'owner' : managers.has(id) ? 'manager' : 'user';
+    const role = roleOf(id, { ownerId, adminIds, managers });
     return {
       id,
       name: profile?.displayName || row.display_name || profile?.realName || id,
@@ -1132,8 +1150,6 @@ export function createDashboardServer({
       theme: normalizeTheme(row.theme),
       username: row.username || '',
       profilePublic: Number(row.profile_public || 0) === 1,
-      permissions,
-      permissionChoices: DASHBOARD_PERMISSIONS,
       hackclubId: row.hackclub_id || '',
       email: row.email || '',
       slackUsername: row.slack_username || '',
@@ -1588,7 +1604,7 @@ export function createDashboardServer({
       sendJson(res, 200, {
         generatedAt: new Date().toISOString(),
         ...overview,
-        logs: auth_.permissions.isOwner ? store.listTriggerLog(20, channelIds) : [],
+        logs: isAdmin(auth_) ? store.listTriggerLog(20, channelIds) : [],
         uptime: {
           startedAt: new Date(startedAt).toISOString(),
           seconds: Math.max(0, Math.round((Date.now() - startedAt) / 1000)),
@@ -1597,6 +1613,7 @@ export function createDashboardServer({
         viewer: {
           role: auth_.permissions.role,
           isOwner: auth_.permissions.isOwner,
+          isAdmin: auth_.permissions.isAdmin,
           isManager: auth_.permissions.isManager,
           signedIn: true,
           userId: auth_.session.slack_user_id,
@@ -1617,6 +1634,7 @@ export function createDashboardServer({
         viewer: {
           role: auth_.permissions.role,
           isOwner: auth_.permissions.isOwner,
+          isAdmin: auth_.permissions.isAdmin,
           isManager: auth_.permissions.isManager,
           signedIn: true,
           userId: auth_.session.slack_user_id,
@@ -1653,7 +1671,7 @@ export function createDashboardServer({
       const channelIds = await botChannels.list();
       // A private channel's huddles are only for its members, its manager and
       // the owner. Public channels are workspace-wide.
-      const isOwner = auth_.permissions.isOwner;
+      const seesAll = isAdmin(auth_);
       const managed = new Set(
         Array.isArray(auth_.permissions.managedChannelIds) ? auth_.permissions.managedChannelIds : [],
       );
@@ -1662,7 +1680,7 @@ export function createDashboardServer({
       // read as public: every signed in person could list a private channel's
       // huddles, titles and headcounts. Unknown is asked once, then remembered.
       const visibility = await Promise.all(
-        channelIds.map((id) => (isOwner || managed.has(id) ? true : mayViewChannel(auth_, id))),
+        channelIds.map((id) => (seesAll || managed.has(id) ? true : mayViewChannel(auth_, id))),
       );
       const visibleChannelIds = channelIds.filter((_, index) => visibility[index]);
       const limit = Math.max(1, Math.min(100, Math.floor(Number(url.searchParams.get('limit'))) || 40));
@@ -1837,7 +1855,6 @@ export function createDashboardServer({
         pronouns: profile?.pronouns || '',
         avatarUrl: profile?.imageUrl || (cachet ? cachet.avatarUrl(userId) : ''),
         role: auth_.permissions.role,
-        grants: auth_.permissions.grants || [],
         username,
         slugSuggestion: String(row.slack_username || displayName || row.username || '')
           .toLowerCase()
@@ -2285,15 +2302,15 @@ export function createDashboardServer({
       return;
     }
 
-    // Admin huddle browser and per-huddle timeline. Viewers with an admin
-    // grant can read them; they are read-only pages with no write route here.
+    // Admin huddle browser and per-huddle timeline. Viewers with the admin
+    // role can read them; they are read-only pages with no write route here.
     const adminHuddleMatch = /^\/admin\/huddles(?:\/([^/]+))?$/.exec(route);
     if (adminHuddleMatch && method === 'GET') {
       if (!auth_) {
         redirect(res, `/login?next=${encodeURIComponent(route)}`);
         return;
       }
-      if (!isAdminViewer(auth_)) {
+      if (!isAdmin(auth_)) {
         sendHtml(
           res,
           403,
@@ -2506,8 +2523,13 @@ export function createDashboardServer({
     }
 
     // The tabbed pages. All three are signed-in only: they are settings, not a
-    // public readout. The admin panel and the j-log manager are owner only; the
-    // huddle tab belongs to whoever manages at least one channel.
+    // public readout. The admin pages are for admins; huddles, channels and
+    // daily updates belong to whoever manages at least one channel.
+    if (route === '/j-log' && method === 'GET') {
+      // Its old address. People have it bookmarked.
+      redirect(res, '/daily');
+      return;
+    }
     if (PAGES[route] && method === 'GET') {
       if (!auth_) {
         redirect(res, `/login?next=${encodeURIComponent(route)}`);
@@ -2522,19 +2544,9 @@ export function createDashboardServer({
         sendHtml(res, 404, renderErrorPage({ title: 'Feedback off', heading: 'Feedback is turned off', status: 404 }));
         return;
       }
-      const adminSurface =
-        auth_.permissions.isOwner || (Array.isArray(auth_.permissions.grants) && auth_.permissions.grants.length > 0);
-      const fullAdmin = auth_.permissions.isOwner || hasGrant(auth_, 'view_admin');
-      const ownerOnlyPage = route === '/j-log' || route === '/messages';
-      const needsManager = route === '/huddles' || route === '/channels';
-      const managerPage =
-        auth_.permissions.isOwner || hasGrant(auth_, 'manage_channels') || auth_.permissions.isManager;
-      const pageAllowed =
-        (!ownerOnlyPage || auth_.permissions.isOwner) &&
-        (route !== '/admin' || adminSurface) &&
-        (route !== '/users' || fullAdmin || hasGrant(auth_, 'manage_users')) &&
-        (route !== '/opencode' || fullAdmin) &&
-        (!needsManager || managerPage);
+      const adminPage = ['/admin', '/users', '/opencode', '/messages'].includes(route);
+      const managerPage = ['/huddles', '/channels', '/daily'].includes(route);
+      const pageAllowed = (!adminPage || isAdmin(auth_)) && (!managerPage || auth_.permissions.isManager);
       if (!pageAllowed) {
         sendHtml(
           res,
@@ -2543,12 +2555,9 @@ export function createDashboardServer({
             oauthConfigured: auth.oauthConfigured,
             signedIn: true,
             role: auth_.permissions.role,
-            displayRole: auth_.permissions.role,
             displayName,
             theme,
             features,
-            isAdminViewer: isAdminViewer(auth_),
-            grants: auth_.permissions.grants || [],
             baseUrl: '',
             view: 'forbidden',
           }),
@@ -2565,14 +2574,11 @@ export function createDashboardServer({
           oauthConfigured: auth.oauthConfigured,
           signedIn: true,
           role: auth_.permissions.role,
-          displayRole: auth_.permissions.role,
           displayName,
           userProfile,
           theme,
           features,
           joinPrompt,
-          isAdminViewer: isAdminViewer(auth_),
-          grants: auth_.permissions.grants || [],
           baseUrl: '',
           view: PAGES[route],
         }),
@@ -2581,12 +2587,12 @@ export function createDashboardServer({
     }
 
     if (route === '/api/opencode' && method === 'GET') {
-      if (!isAdminViewer(auth_)) {
+      if (!isAdmin(auth_)) {
         if (!auth_) {
           sendJson(res, 401, { error: 'Sign in first' });
           return;
         }
-        sendJson(res, 403, { error: 'Owner only' });
+        sendJson(res, 403, { error: 'Admins only' });
         return;
       }
       const timezone = store.getSettings().timezone || 'UTC';
@@ -2608,75 +2614,87 @@ export function createDashboardServer({
       return;
     }
 
-    if (route === '/api/j-log' && method === 'GET') {
-      if (!isAdminViewer(auth_)) {
-        if (!auth_) {
-          sendJson(res, 401, { error: 'Sign in first' });
+    if (route === '/api/daily' && method === 'GET') {
+      if (!requireManager(res, auth_)) return;
+      sendJson(res, 200, await describeDaily(auth_, url.searchParams.get('channel')));
+      return;
+    }
+
+    if (route.startsWith('/api/daily/') && method === 'POST') {
+      if (!requireManager(res, auth_)) return;
+      const body = await readJsonBody(req, 65536);
+      const channelId = channelIdFrom(body);
+      if (!channelId || !canManageChannel(auth_, channelId)) {
+        sendJson(res, 403, { error: 'Not your channel' });
+        return;
+      }
+      const userId = auth_.session.slack_user_id;
+
+      if (route === '/api/daily/draft') {
+        // Only what was sent is changed. A draft written in Slack keeps its
+        // formatting unless that box was edited here.
+        const draft = body.clear ? {} : { ...store.getDraft(channelId) };
+        for (const key of ['main_update_text', 'song_text', 'event_text']) {
+          if (!body.clear && key in body) {
+            draft[key] = String(body[key] ?? '').slice(0, 12000);
+          }
+        }
+        sendJson(res, 200, { ok: true, draft: readableDraft(store.saveDraft(channelId, draft)) });
+        return;
+      }
+
+      if (route === '/api/daily/settings') {
+        const patch = {};
+        for (const key of DAILY_TEXT_KEYS) {
+          if (key in body) patch[key] = String(body[key] ?? '').slice(0, 3000);
+        }
+        for (const key of DAILY_SWITCH_KEYS) {
+          if (key in body) patch[key] = [true, 1, '1'].includes(body[key]);
+        }
+        if ('timezone' in patch && !isValidTimeZone(patch.timezone.trim())) {
+          sendJson(res, 400, { error: 'Use a timezone like Europe/London' });
           return;
         }
-        sendJson(res, 403, { error: 'Owner only' });
+        const result = daily.saveSettings({ channelId, userId, patch });
+        if (!result.ok) {
+          sendJson(res, result.status, { error: result.error });
+          return;
+        }
+        sendJson(res, 200, {
+          ok: true,
+          startsTomorrow: result.startsTomorrow,
+          settings: await describeDailySettings(channelId),
+        });
         return;
       }
-      // Only what the page shows. The settings row also holds the Home Assistant
-      // token, the Todoist token and the webhook secret, and this route is
-      // readable by people who are not the owner.
-      const settings = store.getSettings();
-      sendJson(res, 200, {
-        settings: Object.fromEntries(J_LOG_SETTING_KEYS.map((key) => [key, settings[key] ?? null])),
-        draft: store.getDraft() || null,
-        recentQuestions: store.getRecentDailyQuestionTexts(5) || [],
-      });
+
+      if (route === '/api/daily/send') {
+        const result = await daily.sendUpdate({ channelId, userId });
+        sendJson(
+          res,
+          result.ok ? 200 : result.status,
+          result.ok ? { ok: true, followUpFailed: Boolean(result.followUpFailed) } : { error: result.error },
+        );
+        return;
+      }
+      sendJson(res, 404, { error: 'Not found' });
       return;
     }
 
-    if (route === '/api/j-log/draft' && method === 'POST') {
-      if (!requireOwner(res, auth_)) return;
-      const body = await readJsonBody(req, 16384);
-      if (body?.clear) {
-        store.clearDraft();
-        sendJson(res, 200, { ok: true, draft: null });
-        return;
-      }
-      const saved = store.saveDraft({
-        main_update_text: String(body?.main_update_text ?? ''),
-        song_text: String(body?.song_text ?? ''),
-        event_text: String(body?.event_text ?? ''),
-      });
-      sendJson(res, 200, { ok: true, draft: saved || null });
-      return;
-    }
-
-    if (route === '/api/j-log/settings' && method === 'POST') {
-      if (!requireOwner(res, auth_)) return;
+    if (route === '/api/admin/general' && method === 'POST') {
+      if (!requireAdmin(res, auth_)) return;
       const body = await readJsonBody(req);
-      // The App Home and the dashboard share one settings row. Only the fields
-      // this page actually edits may be written, so a stray key cannot reach
-      // personal_channel_owner_id and hand the caller the whole bot.
       const patch = {};
-      for (const key of [
-        'daily_question_enabled',
-        'daily_question_include_in_daily_update',
-        'daily_question_prompt',
-        'daily_question_send_time',
-        'daily_question_reply_text',
-        'daily_update_thread_enabled',
-        'daily_update_reminder_enabled',
-        'daily_update_reminder_time',
-        'timezone',
-        'bot_display_name',
-        'welcomer_enabled',
-        'welcome_message_content',
-        'rules_canvas_url',
-      ]) {
-        if (key in (body || {})) {
-          patch[key] = body[key];
+      if ('bot_display_name' in body) patch.bot_display_name = String(body.bot_display_name ?? '').slice(0, 80);
+      if ('timezone' in body) {
+        patch.timezone = String(body.timezone ?? '').trim();
+        if (!isValidTimeZone(patch.timezone)) {
+          sendJson(res, 400, { error: 'Use a timezone like Europe/London' });
+          return;
         }
       }
-      const merged = store.updateSettings(patch);
-      sendJson(res, 200, {
-        ok: true,
-        settings: Object.fromEntries(J_LOG_SETTING_KEYS.map((key) => [key, merged[key] ?? null])),
-      });
+      store.updateSettings(patch);
+      sendJson(res, 200, { ok: true, general: describeGeneral() });
       return;
     }
 
@@ -2744,16 +2762,17 @@ export function createDashboardServer({
     }
 
     if (route === '/api/admin' && method === 'GET') {
-      if (!isAdminViewer(auth_)) {
-        sendJson(res, 403, { error: 'Owner only' });
+      if (!isAdmin(auth_)) {
+        sendJson(res, 403, { error: 'Admins only' });
         return;
       }
-      sendJson(res, 200, await describeAdmin());
+      sendJson(res, 200, { ...(await describeAdmin()), general: describeGeneral() });
       return;
     }
 
+    // Maintenance actions.
     if (route === '/api/admin/maintenance' && method === 'POST') {
-      if (!requireOwner(res, auth_)) return;
+      if (!requireAdmin(res, auth_)) return;
       const body = await readJsonBody(req);
       const action = String(body?.action || '');
       const at = new Date().toISOString();
@@ -2764,7 +2783,6 @@ export function createDashboardServer({
       }
       if (action === 'clear-caches') {
         infoCache.clear();
-        memberCache.clear();
         invalidateStats();
         sendJson(res, 200, { ok: true, action, at });
         return;
@@ -2773,9 +2791,9 @@ export function createDashboardServer({
       return;
     }
 
-    // The owner can DM anyone as the bot.
+    // Send somebody a DM as the bot, signed by whoever wrote it.
     if (route === '/api/admin/messages' && method === 'POST') {
-      if (!requireOwner(res, auth_)) return;
+      if (!requireAdmin(res, auth_)) return;
       const body = await readJsonBody(req, 8192);
       const userId = String(body?.userId || '')
         .trim()
@@ -2796,7 +2814,7 @@ export function createDashboardServer({
       try {
         const response = await client.chat.postMessage({
           channel: userId,
-          text: `${text}\n\nfrom @jacob`,
+          text: `${text}\n\nfrom <@${auth_.session.slack_user_id}>`,
         });
         store.recordTriggerLog({
           userId: auth_.session.slack_user_id,
@@ -2816,8 +2834,8 @@ export function createDashboardServer({
     }
 
     if (route === '/api/admin/users' && method === 'GET') {
-      if (!isAdminViewer(auth_)) {
-        sendJson(res, 403, { error: 'Owner only' });
+      if (!isAdmin(auth_)) {
+        sendJson(res, 403, { error: 'Admins only' });
         return;
       }
       sendJson(res, 200, await describeUsers());
@@ -2825,8 +2843,8 @@ export function createDashboardServer({
     }
 
     if (route === '/api/admin/ai') {
-      if (!isAdminViewer(auth_)) {
-        sendJson(res, 403, { error: 'Owner only' });
+      if (!isAdmin(auth_)) {
+        sendJson(res, 403, { error: 'Admins only' });
         return;
       }
       const modelChoices = [
@@ -2852,7 +2870,7 @@ export function createDashboardServer({
         return;
       }
       if (method === 'POST') {
-        if (!requireOwner(res, auth_)) return;
+        if (!requireAdmin(res, auth_)) return;
         const body = await readJsonBody(req, 16384);
         const current = store.getAiSettings();
         const next = {
@@ -2880,8 +2898,8 @@ export function createDashboardServer({
     }
 
     if (route === '/api/admin/features') {
-      if (!isAdminViewer(auth_)) {
-        sendJson(res, 403, { error: 'Owner only' });
+      if (!isAdmin(auth_)) {
+        sendJson(res, 403, { error: 'Admins only' });
         return;
       }
       if (method === 'GET') {
@@ -2910,7 +2928,7 @@ export function createDashboardServer({
         return;
       }
       if (method === 'POST') {
-        if (!requireOwner(res, auth_)) return;
+        if (!requireAdmin(res, auth_)) return;
         const body = await readJsonBody(req);
         const patch = body?.features && typeof body.features === 'object' ? body.features : body;
         const next = store.setFeatureFlags(patch || {});
@@ -2923,8 +2941,8 @@ export function createDashboardServer({
     }
 
     if (route === '/api/admin/points' && method === 'GET') {
-      if (!isAdminViewer(auth_)) {
-        sendJson(res, 403, { error: 'Owner only' });
+      if (!isAdmin(auth_)) {
+        sendJson(res, 403, { error: 'Admins only' });
         return;
       }
       const rows = typeof store.listManualPoints === 'function' ? store.listManualPoints('', { limit: 100 }) : [];
@@ -2942,7 +2960,7 @@ export function createDashboardServer({
 
     // Manual points: admins can award or correct points with a reason.
     if (route === '/api/admin/points' && method === 'POST') {
-      if (!requireCapability(res, auth_, 'manage_users')) return;
+      if (!requireAdmin(res, auth_)) return;
       const body = await readJsonBody(req, 8192);
       const userId = String(body?.userId || '')
         .trim()
@@ -2993,8 +3011,8 @@ export function createDashboardServer({
 
     const adminUserMatch = /^\/api\/admin\/users\/([^/]+)$/.exec(route);
     if (adminUserMatch) {
-      if (!isAdminViewer(auth_)) {
-        sendJson(res, 403, { error: 'Owner only' });
+      if (!isAdmin(auth_)) {
+        sendJson(res, 403, { error: 'Admins only' });
         return;
       }
       const targetId = decodeURIComponent(adminUserMatch[1]).trim().toUpperCase();
@@ -3008,7 +3026,7 @@ export function createDashboardServer({
         return;
       }
       if (method === 'POST') {
-        if (!requireCapability(res, auth_, 'manage_users')) return;
+        if (!requireAdmin(res, auth_)) return;
         if (!isSlackUserId(targetId)) {
           sendJson(res, 400, { error: 'That does not look like a Slack user id' });
           return;
@@ -3019,15 +3037,20 @@ export function createDashboardServer({
           sendJson(res, 400, { error: 'The owner cannot be banned or marked as a bot.' });
           return;
         }
+        // Blocking an admin takes the role away, and only the owner may do that.
+        const blocksAdmin = Boolean(body?.banned || body?.isBot) && store.getAdminIds().includes(targetId);
+        if (blocksAdmin && !auth_.permissions.isOwner) {
+          sendJson(res, 403, { error: 'Only the owner can ban an admin.' });
+          return;
+        }
+        if (blocksAdmin) {
+          store.setAdminIds(store.getAdminIds().filter((id) => id !== targetId));
+        }
         if ('banned' in (body || {}) || 'isBot' in (body || {})) {
           store.setDashboardAccountFlags(targetId, {
             ...('banned' in (body || {}) ? { banned: Boolean(body.banned) } : {}),
             ...('isBot' in (body || {}) ? { isBot: Boolean(body.isBot) } : {}),
           });
-        }
-        if (Array.isArray(body?.permissions)) {
-          const clean = body.permissions.filter((permission) => DASHBOARD_PERMISSION_IDS.includes(permission));
-          store.setDashboardPermissions(targetId, clean);
         }
         if ('username' in (body || {})) {
           const username = String(body.username || '')
@@ -3061,8 +3084,8 @@ export function createDashboardServer({
     // Target pool control for the super admin. Huddles draw one random target
     // when they start from whichever targets are enabled here.
     if (route === '/api/admin/targets') {
-      if (!isAdminViewer(auth_)) {
-        sendJson(res, 403, { error: 'Owner only' });
+      if (!isAdmin(auth_)) {
+        sendJson(res, 403, { error: 'Admins only' });
         return;
       }
       if (method === 'GET') {
@@ -3080,7 +3103,7 @@ export function createDashboardServer({
         return;
       }
       if (method === 'POST') {
-        if (!requireCapability(res, auth_, 'manage_targets')) return;
+        if (!requireAdmin(res, auth_)) return;
         const body = await readJsonBody(req);
         let disabled;
         if (Array.isArray(body?.disabledTargetIds)) {
@@ -3114,8 +3137,8 @@ export function createDashboardServer({
 
     // Configurable bot triggers/responses.
     if (route === '/api/admin/triggers') {
-      if (!isAdminViewer(auth_)) {
-        sendJson(res, 403, { error: 'Owner only' });
+      if (!isAdmin(auth_)) {
+        sendJson(res, 403, { error: 'Admins only' });
         return;
       }
       if (method === 'GET') {
@@ -3123,7 +3146,7 @@ export function createDashboardServer({
         return;
       }
       if (method === 'POST') {
-        if (!requireCapability(res, auth_, 'manage_responses')) return;
+        if (!requireAdmin(res, auth_)) return;
         const body = await readJsonBody(req, 16384);
         const trigger = store.saveBotTrigger({
           id: body?.id ? Number(body.id) : null,
@@ -3147,7 +3170,7 @@ export function createDashboardServer({
 
     const triggerMatch = /^\/api\/admin\/triggers\/(\d+)$/.exec(route);
     if (triggerMatch && method === 'DELETE') {
-      if (!requireCapability(res, auth_, 'manage_responses')) return;
+      if (!requireAdmin(res, auth_)) return;
       store.deleteBotTrigger(Number(triggerMatch[1]));
       sendJson(res, 200, { ok: true });
       return;
@@ -3155,8 +3178,8 @@ export function createDashboardServer({
 
     // Feedback submitted on /feedback. Admins can read; manage_feedback can reply/resolve.
     if (route === '/api/admin/feedback' && method === 'GET') {
-      if (!isAdminViewer(auth_)) {
-        sendJson(res, 403, { error: 'Owner only' });
+      if (!isAdmin(auth_)) {
+        sendJson(res, 403, { error: 'Admins only' });
         return;
       }
       const rows = store.listFeedback({ limit: 300 });
@@ -3177,11 +3200,11 @@ export function createDashboardServer({
 
     const feedbackMatch = /^\/api\/admin\/feedback\/(\d+)$/.exec(route);
     if (feedbackMatch) {
-      if (!isAdminViewer(auth_)) {
-        sendJson(res, 403, { error: 'Owner only' });
+      if (!isAdmin(auth_)) {
+        sendJson(res, 403, { error: 'Admins only' });
         return;
       }
-      if (!requireCapability(res, auth_, 'manage_feedback')) return;
+      if (!requireAdmin(res, auth_)) return;
       const id = Number(feedbackMatch[1]);
       if (method === 'POST') {
         const body = await readJsonBody(req, 8192);
@@ -3202,6 +3225,34 @@ export function createDashboardServer({
         return;
       }
       sendJson(res, 405, { error: 'Method not allowed' });
+      return;
+    }
+
+    // Make somebody an admin, or stop them being one.
+    if (route === '/api/admin/admins' && method === 'POST') {
+      if (!requireOwner(res, auth_)) return;
+      const body = await readJsonBody(req);
+      const userId = String(body?.userId || '')
+        .trim()
+        .toUpperCase();
+      if (!isSlackUserId(userId)) {
+        sendJson(res, 400, { error: 'That does not look like a Slack user id' });
+        return;
+      }
+      if (body?.enabled && store.isDashboardUserBlocked(userId)) {
+        sendJson(res, 400, { error: 'A banned account or bot cannot be an admin.' });
+        return;
+      }
+      const current = store.getAdminIds();
+      const next = store.setAdminIds(body?.enabled ? [...current, userId] : current.filter((id) => id !== userId));
+      store.recordTriggerLog({
+        userId: auth_.session.slack_user_id,
+        action: body?.enabled ? 'admin_added' : 'admin_removed',
+        detail: userId,
+        channelId: '',
+      });
+      invalidateStats();
+      sendJson(res, 200, { ok: true, adminIds: next });
       return;
     }
 
@@ -3262,21 +3313,39 @@ function wantsHtml(req) {
 
 // The settings the Daily Update page reads and writes. Nothing else in the
 // settings row leaves the server through that page.
-const J_LOG_SETTING_KEYS = [
-  'daily_question_enabled',
-  'daily_question_include_in_daily_update',
+const DAILY_TEXT_KEYS = [
   'daily_question_prompt',
   'daily_question_send_time',
   'daily_question_reply_text',
-  'daily_update_thread_enabled',
-  'daily_update_reminder_enabled',
+  'daily_update_thread_message',
   'daily_update_reminder_time',
+  'daily_update_ping_user_group_id',
   'timezone',
-  'bot_display_name',
-  'welcomer_enabled',
   'welcome_message_content',
   'rules_canvas_url',
 ];
+const DAILY_SWITCH_KEYS = [
+  'daily_question_enabled',
+  'daily_question_include_in_daily_update',
+  'daily_update_thread_enabled',
+  'daily_update_reminder_enabled',
+  'welcomer_enabled',
+];
+
+/** Text written in Slack's editor is stored as blocks. The website shows it as text. */
+function readableDraft(draft) {
+  return Object.fromEntries(
+    ['main_update_text', 'song_text', 'event_text'].map((key) => [key, contentToMrkdwn(draft?.[key])]),
+  );
+}
+
+function readableDailySettings(settings) {
+  return {
+    ...Object.fromEntries([...DAILY_TEXT_KEYS, ...DAILY_SWITCH_KEYS].map((key) => [key, settings[key]])),
+    daily_update_thread_message: contentToMrkdwn(settings.daily_update_thread_message),
+    welcome_message_content: contentToMrkdwn(settings.welcome_message_content),
+  };
+}
 
 /** decodeURIComponent that answers '' for a malformed escape instead of throwing. */
 function safeDecode(value) {

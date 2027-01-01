@@ -2,6 +2,7 @@ import { App, LogLevel } from '@slack/bolt';
 import { createHomeHandlers } from './app-home/handlers.js';
 import { createChannelPermissions } from './app-home/permissions.js';
 import { loadEnvironment } from './config/env.js';
+import { createDailyService } from './daily/service.js';
 import { createDashboardServer } from './dashboard/server.js';
 import { backfillChannelPoints } from './database/backfill-channel-points.js';
 import { repairPlaceholderDurations } from './database/repair-placeholder-durations.js';
@@ -82,6 +83,7 @@ export async function createAsteriaRuntime() {
     channelMembers.invalidate(event?.channel);
   });
   const permissions = createChannelPermissions({ store });
+  const daily = createDailyService({ store, client: app.client, aiService, permissions, logger });
 
   // Attribute the per-huddle points that predate huddle_channel_points before
   // anything can read a channel-scoped leaderboard. Cheap and self-healing: it
@@ -125,6 +127,7 @@ export async function createAsteriaRuntime() {
     botChannels,
     permissions,
     channelMembers,
+    daily,
   });
 
   registerDmDeleteByLink({
@@ -270,6 +273,7 @@ export async function createAsteriaRuntime() {
     // and the public url is this server, so it has to answer there too.
     todoistWebhook: webhookServer.handleTodoistWebhook,
     channelMembers,
+    daily,
   });
 
   // "dashboard" in a DM gets a one-time sign in link back in the same DM. Slack's

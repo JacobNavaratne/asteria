@@ -7,7 +7,7 @@
  *                     already visible to the whole workspace anyway.
  *  - private channel  nothing is public, the name included: Slack never shows
  *                     a private channel to somebody who is not in it, so
- *                     neither does this. It opens up for the bot owner, the
+ *                     neither does this. It opens up for admins, the
  *                     channel's managers, and anyone signed in who is actually
  *                     a member of that channel.
  *
@@ -43,7 +43,7 @@ export function channelLabel({ name, channelId }) {
  */
 export function canSeeChannelDetail({
   isPrivate,
-  isOwner = false,
+  isAdmin = false,
   isManager = false,
   permissions = null,
   channelId = '',
@@ -52,7 +52,7 @@ export function canSeeChannelDetail({
   if (!isPrivate) {
     return true;
   }
-  if (isOwner) {
+  if (isAdmin) {
     return true;
   }
   if (isManager && Array.isArray(permissions?.managedChannelIds) && permissions.managedChannelIds.includes(channelId)) {

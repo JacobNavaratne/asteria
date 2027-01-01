@@ -2,35 +2,41 @@
 
 Asteria is an independent project and is not affiliated with, endorsed by, or sponsored by Hack Club.
 
-Asteria is a Slack bot for huddles and daily channel updates. It tracks and scores huddles, keeps leaderboards and timelines, posts Daily Updates and Daily Questions, and welcomes people to a personal channel.
+Asteria is a Slack bot for huddles and daily channel updates. It tracks and scores huddles, keeps leaderboards and timelines, posts Daily Updates and Daily Questions, and welcomes people who join. Anybody who manages a channel can set it up for that channel.
 
 > **Runs on Node.js with Socket Mode.** No public webhook URL is needed, and it persists everything to a SQLite file (or Orchard Postgres in production).
 
 ## What Is Asteria?
 
-Asteria manages one specific Slack channel: your personal channel. You write a Daily Update in App Home, optionally add a song and an event, and send it to the channel with a single button press. The update posts under your own name and avatar. Asteria can also generate a daily question with Hack Club AI, ping a Slack user group in the Daily Update, remind you if you have not posted by the deadline, and welcome people who join the channel.
+Add Asteria to a channel and it keeps score of the huddles there. The people who manage the channel can also switch on daily messages for it: a Daily Update written and sent by a person, a Daily Question written by Hack Club AI, a reminder when the update has not gone out, and a welcome for people who join. Each channel has its own text, times and timezone, and everything starts switched off.
+
+### Who can do what
+
+| Role | How you get it | What you can do |
+| --- | --- | --- |
+| Member | Everybody | See your points, the leaderboard and your own notifications. |
+| Channel manager | Listed as a manager of a channel | Huddle settings and daily messages for that channel. |
+| Admin | Promoted by the owner on the dashboard's Users page | Every channel, plus the admin tools. |
+| Owner | `PERSONAL_CHANNEL_OWNER_ID` in `.env` | Everything, including promoting admins, Sync and Home Assistant. |
 
 ## Features
 
-Asteria is split into two halves: **Asteria Channel Management**, which runs your personal channel, and **Asteria Huddles**, which keeps score in every channel the bot is in.
-
-- Daily Updates sent manually from App Home.
-- Daily Updates appear in the personal channel under your own name and avatar.
+- Daily Updates written and sent from the App Home or the website.
+- Daily Updates appear in the channel under the name and avatar of whoever sent them.
 - Markdown-friendly update text with links, mentions, bullets, and line breaks.
 - Optional Song of the Day and Event of the Day fields.
-- Slack user group mentions for the Daily Update ping.
+- An optional user group to ping in the Daily Update, chosen by an admin. Managers cannot ping @channel, @here or a group.
 - Optional thread starter reply after posting the Daily Update.
 - AI-powered Daily Question generation with Hack Club AI.
 - **Fully editable AI prompt** — write the exact prompt sent to the model, with no tags or variables.
-- Daily Question scheduling in your timezone.
+- Daily Question scheduling in each channel's timezone.
 - Optional inclusion of the Daily Question inside the Daily Update.
-- Asteria generates a fresh AI question every time a Daily Update is sent, even when the automatic Daily Question is disabled.
 - Test the Daily Question: preview the output or send it to the channel.
-- Daily Update reminder DM if you have not posted by the deadline (automatically retried until it is delivered).
-- Welcomer messages when people join the configured personal channel.
+- Daily Update reminder DM to the person who switched it on, if nobody has posted by the deadline.
+- Welcomer messages when people join the channel.
 - Optional rules Canvas link in welcome messages.
-- App Home configuration with Daily Update, Daily Question, Welcomer, Sync, and Settings tabs.
-- Owner-only configuration access with restricted views for everyone else.
+- An App Home with the same names and order as the website: Home, Channels, Notifications, and More for admins.
+- Member, channel manager, admin and owner roles.
 - Two-way Todoist ⇄ Slack List sync: list additions become Todoist tasks, completing a Todoist task marks the list item done and posts a message.
 - **Asteria Huddles**: when a huddle in your workspace ends, Asteria DMs for an optional review with total duration, attendance, and the longest / shortest message in the huddle chat.
 - HuddleFM session recaps parsed from huddle threads, with listening time, songs added, top requesters, artists and all-time leaderboards.
@@ -81,7 +87,7 @@ Asteria is split into two halves: **Asteria Channel Management**, which runs you
 6. Install the app to your workspace and copy the Bot User OAuth Token into `SLACK_BOT_TOKEN`.
 7. Copy your Slack user ID into `PERSONAL_CHANNEL_OWNER_ID`.
 8. Copy your personal channel ID into `PERSONAL_CHANNEL_ID`.
-9. Create or choose a Slack user group for the Daily Update ping and select it later in App Home.
+9. Optional: create or choose a Slack user group for the Daily Update ping. An admin selects it later in the App Home.
 10. **Add the bot to your personal channel** (open the channel, go to Details → More → Add apps, and pick your app). The bot needs to be in the channel to post messages and fire the welcomer.
 11. Start Asteria.
 
@@ -94,8 +100,8 @@ If you change scopes in the manifest later, reinstall the app in Slack so the ne
 | `SLACK_BOT_TOKEN`               | Yes      | Bot token used for Web API calls and message posting.     | None                               |
 | `SLACK_APP_TOKEN`               | Yes      | App-level token used for Socket Mode.                     | None                               |
 | `SLACK_SIGNING_SECRET`          | No       | Not needed in Socket Mode.                                | None                               |
-| `PERSONAL_CHANNEL_OWNER_ID`     | Yes      | Slack user ID of the only person allowed to edit Asteria. | None                               |
-| `PERSONAL_CHANNEL_ID`           | Yes      | The Slack channel Asteria manages.                        | None                               |
+| `PERSONAL_CHANNEL_OWNER_ID`     | Yes      | Slack user ID of the owner, who can do everything.        | None                               |
+| `PERSONAL_CHANNEL_ID`           | Yes      | The owner's channel. Steps, AI spend and status posts go here. | None                               |
 | `HACKCLUB_AUTH_CLIENT_ID`       | Optional | Hack Club Auth app client ID.                              | None                               |
 | `HACKCLUB_AUTH_CLIENT_SECRET`   | Optional | Hack Club Auth app client secret.                          | None                               |
 | `HACKCLUB_AUTH_REDIRECT_URI`    | Optional | Override the registered Hack Club Auth callback URL.       | `<PUBLIC_URL>/auth/hackclub/callback` |
@@ -115,7 +121,7 @@ If you change scopes in the manifest later, reinstall the app in Slack so the ne
 ### Todoist ⇄ Slack List sync
 
 Asteria can two-way sync a Slack List with a Todoist project. Everything below is also
-configurable at runtime from the **Sync** tab in App Home, but these env vars provide the
+configurable at runtime from **More → Sync** in App Home, but these env vars provide the
 initial defaults on first boot.
 
 | Variable                          | Required | Purpose                                                                  | Default                         |
@@ -200,70 +206,23 @@ The main unit records an `up`/`down` event every time the bot starts or stops vi
 
 ## App Home Setup
 
-Open Asteria's App Home as the owner. The default tab is Daily Update.
+- **Home**: your points, your place and the leaderboard.
+- **Channels** (managers and up): pick a channel, then **Huddles** or **Daily update**.
+- **Notifications**: which huddles to tell you about.
+- **More** (admins and up): recent huddles, logs, deleting a message, pass-through requests and general settings. Sync and Home Assistant are for the owner.
 
-### Daily Update
+The website has the same pages.
 
-- Write the day's update in the main text field.
-- Optionally add a Song of the Day.
-- Optionally add an Event of the Day.
-- Optionally enable a thread starter reply and edit its text.
-- Press Send Daily Update to post to the configured personal channel.
-- The update is posted under your Slack display name and avatar using Slack's `chat.postMessage`/`chat:write.customize` behaviour.
-- A fresh AI question is generated each time you send, and is embedded in the update when the "Include in Daily Update" toggle is on. This happens even when the automatic Daily Question is disabled.
+### Daily messages
 
-### Daily Question
+Each channel has its own:
 
-- Enable or disable the generated Daily Question.
-- **Write the AI prompt** in the "AI prompt" field. This text is sent to the model exactly as written — there are no tags, placeholders, or injected topics. A sensible default is pre-filled; replace it with anything you like.
-- Choose whether the question should also appear inside the Daily Update.
-- Set the approximate send time in your timezone.
-- Press **Test Daily Question** to generate a question now. You will be asked whether you want to **preview the output** (nothing is posted) or **send it to the personal channel** (it is posted and recorded).
+- **Daily Update**: write it, optionally add a song and an event, then press Send. It can add a follow-up message that starts the thread.
+- **Daily Question**: the AI prompt is sent to the model exactly as written. Set the time, and choose whether a fresh question also goes inside the Daily Update. **Try a daily question** (in the App Home) shows you one without posting, or posts it.
+- **Welcome message**: use `{user}` where the new member's mention should appear, and optionally link a rules Canvas.
+- **Reminder and timezone**: use an IANA timezone such as `Europe/London`. The reminder, and a DM if the question fails, go to whoever switched them on.
 
-### Welcomer
-
-- Enable or disable welcome messages.
-- Edit the welcome text.
-- Use `{user}` where the new member mention should appear.
-- Add an optional rules Canvas URL.
-
-### Settings
-
-- Set the bot name used when Asteria posts its own messages.
-- Set the timezone using a valid IANA timezone such as `Europe/London` or `America/New_York`.
-- Configure the Daily Update reminder deadline.
-- Pick the personal channel.
-- Pick the Slack user group that the Daily Update should mention.
-
-Only the Slack user ID in `PERSONAL_CHANNEL_OWNER_ID` can save these settings. Everyone else sees a restricted App Home view.
-
-## Usage
-
-1. Open Asteria's App Home.
-2. Write the Daily Update.
-3. Add an optional song and event.
-4. Press Send Daily Update.
-5. Asteria posts the message to your personal channel under your name and avatar and, if enabled, adds a thread reply. A fresh AI question is generated for every send and embedded when inclusion is enabled.
-6. If the automatic Daily Question is enabled, Asteria also posts it separately on its own schedule, using your AI prompt.
-7. If you have not posted by the reminder deadline, Asteria sends you a DM reminder (and retries if the send fails).
-8. If someone joins your personal channel, Asteria sends the configured welcome message.
-
-When Daily Question inclusion is enabled, a freshly generated question is embedded inside the Daily Update. The Daily Question is also still posted separately on its own schedule when the automatic Daily Question is enabled.
-
-## Slack Permissions
-
-Asteria only requests the scopes it actually uses:
-
-- `chat:write` for posting Daily Updates, Daily Questions, reminders, and welcome messages.
-- `chat:write.customize` for posting the Daily Update with your name and avatar.
-- `users.profile:read` for reading your display name and avatar so the Daily Update can appear as you.
-- `channels:read` and `groups:read` for loading the personal channel picker in App Home.
-- `im:write` for opening a DM channel to you and sending reminder DMs.
-- `usergroups:read` for loading Slack user groups into the App Home selector.
-- `users:read` for the `user_huddle_changed` event that powers huddle presence tracking.
-- `channels:history`, `groups:history`, `im:history`, and `mpim:history` for reading a huddle's chat thread when a review is requested.
-
-The manifest enables the `user_huddle_changed` and `message.*` event subscriptions; these only deliver once the app is reinstalled with the updated manifest.
+Switching something on after its time has passed starts it tomorrow.
 
 If you change the manifest scopes, reinstall the Slack app in your workspace.
 
@@ -274,7 +233,7 @@ When a huddle starts, Asteria tracks attendance through Slack's workspace-wide `
 Presence is tracked per (call, user); per-session gaps are approximated from first/last seen timestamps.
 
 - The huddle starter gets the review prompt, falling back to the owner, then to the first person who joined.
-- The App Home has a **Huddles** tab listing every huddle Asteria has seen (channel + local date), most recent first.
+- Admins can open **More → Recent huddles** in the App Home, listing every huddle Asteria has seen (channel + local date), most recent first.
 - Messages only count towards the longest/shortest stats if they were sent by a known participant inside the huddle's time window.
 - A `user_huddle_changed` event requires `users:read`; reading a huddle's chat thread requires the `*:history` scopes and the `message.*` event subscriptions enabled in the app manifest. Reinstall the app from the updated `manifest.json` for these to take effect.
 - Huddles left open longer than 12 hours with no active members are finalized automatically.
@@ -285,19 +244,19 @@ Asteria uses the OpenAI-compatible Hack Club AI endpoint at `https://ai.hackclub
 
 - The API key comes from `HACKCLUB_AI_KEY`.
 - The model comes from `HACKCLUB_AI_MODEL`.
-- The Daily Question generator runs on its own schedule and whenever a Daily Update is sent. Its prompt is the one you write in the Daily Question tab.
+- The Daily Question generator runs on each channel's schedule, and when an update that includes a question is sent. Each channel has its own prompt.
 - Song of the Day, Event of the Day, and welcome text are always manually configured.
 
 ## Troubleshooting
 
 - Socket Mode not connecting: confirm `SLACK_APP_TOKEN`, `SLACK_BOT_TOKEN`, and `SLACK_SIGNING_SECRET` are set, and make sure the app has Socket Mode enabled.
 - Bot not responding: confirm the bot was installed to the workspace and has the right scopes.
-- Bot cannot post: add the bot to your personal channel (Details → More → Add apps).
-- Daily Question not sending: check `daily_question_enabled`, the send time, the timezone, and the Hack Club AI key/model.
+- Bot cannot post: add the bot to the channel (Details → More → Add apps).
+- Daily Question not sending: check that it is on for that channel, its send time and timezone, and the Hack Club AI key/model.
 - User group not pinging: verify the selected Slack user group still exists and reinstall the app if scopes changed.
-- Welcome message not firing: confirm the bot is in the personal channel and `welcomer_enabled` is on.
+- Welcome message not firing: confirm the bot is in the channel and the welcome message is on for it.
 - Huddle review prompt not arriving: confirm the app was reinstalled after adding `users:read`, the history scopes, and the `user_huddle_changed` / `message.*` event subscriptions — the bot only sees huddles once its own event subscriptions are live.
-- Owner sees the restricted view: verify `PERSONAL_CHANNEL_OWNER_ID` matches the Slack user who is opening App Home.
+- Owner is missing tabs: verify `PERSONAL_CHANNEL_OWNER_ID` matches the Slack user who is opening App Home.
 - AI errors: verify `HACKCLUB_AI_KEY` and `HACKCLUB_AI_MODEL`, and check the server logs for the request failure.
 - Sign in fails: check `HACKCLUB_AUTH_CLIENT_ID` / `HACKCLUB_AUTH_CLIENT_SECRET` and the registered callback, or set `SLACK_CLIENT_ID` / `SLACK_CLIENT_SECRET` and `<PUBLIC_URL>/auth/slack/callback` for Sign in with Slack. The DM `dashboard` link works without either.
 - Timezone issues: use a valid IANA timezone and save the setting again.

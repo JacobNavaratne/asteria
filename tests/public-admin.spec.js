@@ -350,6 +350,20 @@ describe('admin huddle timeline pages', () => {
       await harness.stop();
     }
   });
+
+  it('lets an admin open the huddle browser and a timeline', async () => {
+    const harness = await setup();
+    try {
+      harness.store.setAdminIds(['UADMIN']);
+      const admin = harness.cookieFor('UADMIN');
+      const list = await fetch(`${harness.base}/admin/huddles`, { headers: { cookie: admin } });
+      assert.equal(list.status, 200);
+      const detail = await fetch(`${harness.base}/admin/huddles/${CALL}`, { headers: { cookie: admin } });
+      assert.equal(detail.status, 200);
+    } finally {
+      await harness.stop();
+    }
+  });
 });
 
 describe('huddle trigger log reader', () => {

@@ -1,3 +1,5 @@
+import { questionJobKey, reminderJobKey } from './daily/service.js';
+import { createPermissions } from './permissions.js';
 import { sendDailyQuestion, sendDirectMessage } from './services/slack.js';
 import { getLocalDateKey, isDueAtClock, isValidTimeZone } from './utils/time.js';
 
@@ -32,22 +34,21 @@ function slackErrorCode(error) {
   return String(error?.data?.error || '');
 }
 
-function buildQuestionJobKey(localDate) {
-  return `daily-question:${localDate}`;
-}
-
-function buildReminderJobKey(localDate) {
-  return `daily-reminder:${localDate}`;
-}
-
-export function createScheduler({ store, aiService, client, logger, environment }) {
+export function createScheduler({
+  store,
+  aiService,
+  client,
+  logger,
+  environment,
+  permissions = createPermissions({ store }),
+}) {
   let timer = null;
   let isTickRunning = false;
   // Jobs that did their one visible thing in this process. If the bookkeeping
   // after a post fails (a full disk, say) the row is still "claimed", and
   // without this the next tick would post the same thing again.
   const deliveredJobs = new Set();
-  let warnedAboutTimezone = '';
+  const warnedAboutTimezone = new Map();
 
   /**
    * Whether a job may run now, and what the last failed run left behind.
@@ -85,11 +86,11 @@ export function createScheduler({ store, aiService, client, logger, environment 
 
   async function runDailyQuestion(settings, localDate) {
     // No AI service means no key was configured: there is nothing to ask.
-    if (!aiService || !settings.daily_question_enabled || !settings.personal_channel_id) {
+    if (!aiService || !settings.daily_question_enabled) {
       return;
     }
 
-    const jobKey = buildQuestionJobKey(localDate);
+    const jobKey = questionJobKey(settings.channel_id, localDate);
     const retry = retryState(jobKey, localDate);
     if (!retry) {
       return;
@@ -114,7 +115,7 @@ export function createScheduler({ store, aiService, client, logger, environment 
       if (!question) {
         const aiResult = await aiService.generateDailyQuestion({
           prompt: settings.daily_question_prompt,
-          recentQuestions: store.getRecentDailyQuestionTexts(5),
+          recentQuestions: store.getRecentDailyQuestionTexts(settings.channel_id, 5),
         });
         question = { questionText: aiResult.questionText, questionHash: aiResult.questionHash };
       }
@@ -123,9 +124,9 @@ export function createScheduler({ store, aiService, client, logger, environment 
       logger.error('Daily Question job failed', error);
       const terminal = failJob(jobKey, localDate, error, retry.attempts, question || {});
       if (terminal) {
-        await tellOwner(
+        await tellContact(
           settings,
-          `I could not post today's Daily Question to <#${settings.personal_channel_id}> (${slackErrorCode(error)}). Add me to the channel, or pick another one in App Home. I will try again tomorrow.`,
+          `I could not post today's Daily Question to <#${settings.channel_id}> (${slackErrorCode(error)}). Add me to the channel, or switch the question off in App Home. I will try again tomorrow.`,
         );
       }
       return;
@@ -136,6 +137,7 @@ export function createScheduler({ store, aiService, client, logger, environment 
     deliveredJobs.add(jobKey);
     try {
       store.recordDailyQuestion({
+        channelId: settings.channel_id,
         localDate,
         questionText: question.questionText,
         topics: [],
@@ -158,28 +160,32 @@ export function createScheduler({ store, aiService, client, logger, environment 
     }
   }
 
-  /** One DM to the owner about a job that has given up for the day. Best effort. */
-  async function tellOwner(settings, text) {
-    if (!settings.personal_channel_owner_id) {
+  /** One DM about a job that has given up for the day, to whoever set it up. Best effort. */
+  async function tellContact(settings, text) {
+    const contact = contactFor(settings);
+    if (!contact) {
       return;
     }
     try {
-      await sendDirectMessage(client, settings.personal_channel_owner_id, text, {
-        kind: 'reminder',
-        ownerUserId: settings.personal_channel_owner_id,
-        logger,
-      });
+      await sendDirectMessage(client, contact, text, { kind: 'reminder', ownerUserId: contact, logger });
     } catch (error) {
-      logger.warn?.('Could not tell the owner about a failed job', error);
+      logger.warn?.('Could not tell anyone about a failed job', error);
     }
   }
 
+  /** Whoever switched this on, for as long as they still run the channel. */
+  function contactFor(settings) {
+    const contact = settings.contact_user_id;
+    return contact && permissions.mayConfigureChannel(contact, settings.channel_id) ? contact : '';
+  }
+
   async function runDailyReminder(settings, localDate) {
-    if (!settings.daily_update_reminder_enabled || !settings.personal_channel_owner_id) {
+    const contact = settings.daily_update_reminder_enabled ? contactFor(settings) : '';
+    if (!contact) {
       return;
     }
 
-    const jobKey = buildReminderJobKey(localDate);
+    const jobKey = reminderJobKey(settings.channel_id, localDate);
     const retry = retryState(jobKey, localDate);
     if (!retry) {
       return;
@@ -188,7 +194,7 @@ export function createScheduler({ store, aiService, client, logger, environment 
       return;
     }
 
-    if (store.hasDailyUpdateOnDate(localDate)) {
+    if (store.hasDailyUpdateOnDate(settings.channel_id, localDate)) {
       store.completeScheduledJob(jobKey, localDate, {
         skipped: true,
         reason: 'daily-update-already-sent',
@@ -199,9 +205,9 @@ export function createScheduler({ store, aiService, client, logger, environment 
     try {
       await sendDirectMessage(
         client,
-        settings.personal_channel_owner_id,
-        "You have not sent your Daily Update yet today. Open Asteria's App Home to write and send it.",
-        { kind: 'reminder', ownerUserId: settings.personal_channel_owner_id, logger },
+        contact,
+        `Today's Daily Update for <#${settings.channel_id}> has not been sent yet. Open Asteria's App Home to write and send it.`,
+        { kind: 'reminder', ownerUserId: contact, logger },
       );
     } catch (error) {
       logger.error('Daily reminder job failed', error);
@@ -279,6 +285,30 @@ export function createScheduler({ store, aiService, client, logger, environment 
     store.saveOwnerStatusState?.({ ownerId, ...next });
   }
 
+  async function runChannel(settings, now) {
+    if (Number(store.getHuddleChannel(settings.channel_id)?.bot_banned) === 1) {
+      return;
+    }
+    // An unknown zone gives no local date at all, and with no date nothing is
+    // ever due: both jobs would stop silently. UTC is wrong by a few hours,
+    // which is better than never.
+    let timezone = settings.timezone;
+    if (!isValidTimeZone(timezone)) {
+      if (warnedAboutTimezone.get(settings.channel_id) !== timezone) {
+        warnedAboutTimezone.set(settings.channel_id, timezone);
+        logger.warn?.(`Timezone "${timezone}" is not a valid IANA zone, so the scheduler is using UTC.`);
+      }
+      timezone = 'UTC';
+    }
+    const localDate = getLocalDateKey(now, timezone);
+    if (isDueAtClock(now, timezone, settings.daily_question_send_time)) {
+      await runDailyQuestion(settings, localDate);
+    }
+    if (isDueAtClock(now, timezone, settings.daily_update_reminder_time)) {
+      await runDailyReminder(settings, localDate);
+    }
+  }
+
   async function tick() {
     if (isTickRunning) {
       return;
@@ -287,37 +317,25 @@ export function createScheduler({ store, aiService, client, logger, environment 
     isTickRunning = true;
 
     try {
-      const settings = store.getSettings();
       const now = new Date();
-      // An unknown zone gives no local date at all, and with no date nothing is
-      // ever due: both jobs would stop silently. UTC is wrong by a few hours,
-      // which is better than never.
-      let timezone = settings.timezone;
-      if (!isValidTimeZone(timezone)) {
-        if (warnedAboutTimezone !== timezone) {
-          warnedAboutTimezone = timezone;
-          logger.warn?.(`Timezone "${timezone}" is not a valid IANA zone, so the scheduler is using UTC.`);
-        }
-        timezone = 'UTC';
-      }
-      const localDate = getLocalDateKey(now, timezone);
-
-      // Yesterday's keys can never be asked about again.
+      // Keys older than any timezone's today can never be asked about again.
+      const oldest = getLocalDateKey(new Date(now.getTime() - 48 * 60 * 60 * 1000), 'UTC');
       for (const key of deliveredJobs) {
-        if (!key.endsWith(`:${localDate}`)) {
+        if (key.slice(-10) < oldest) {
           deliveredJobs.delete(key);
         }
       }
 
-      if (isDueAtClock(now, timezone, settings.daily_question_send_time)) {
-        await runDailyQuestion(settings, localDate);
+      for (const settings of store.listDailySettings()) {
+        // One channel's trouble is its own. The rest still get their turn.
+        try {
+          await runChannel(settings, now);
+        } catch (error) {
+          logger.error(`Daily messages failed for ${settings.channel_id}`, error);
+        }
       }
 
-      if (isDueAtClock(now, timezone, settings.daily_update_reminder_time)) {
-        await runDailyReminder(settings, localDate);
-      }
-
-      await runStatusWatch(settings);
+      await runStatusWatch(store.getSettings());
     } catch (error) {
       logger.error('Scheduler tick failed', error);
     } finally {

@@ -56,7 +56,7 @@ describe('channel privacy rules', () => {
     assert.equal(canSeeChannelDetail({ ...base, permissions: ANON }), false, 'anonymous cannot see it');
     assert.equal(canSeeChannelDetail({ ...base, permissions: USER }), false, 'signed in is not the same as in it');
     assert.equal(canSeeChannelDetail({ ...base, permissions: USER, memberOfChannel: true }), true, 'a member can');
-    assert.equal(canSeeChannelDetail({ ...base, isOwner: true, permissions: OWNER }), true, 'the owner can');
+    assert.equal(canSeeChannelDetail({ ...base, isAdmin: true, permissions: OWNER }), true, 'the owner can');
     assert.equal(
       canSeeChannelDetail({ ...base, isManager: true, permissions: MANAGER }),
       false,

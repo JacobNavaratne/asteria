@@ -1,37 +1,14 @@
 /**
- * Who may do what, in one place.
+ * Who may do what, in one place. Slack and the dashboard both read from here.
  *
- * This used to live in three copies (dashboard/permissions.js,
- * app-home/permissions.js and a private copy inside dashboard/server.js) that
- * disagreed about which Slack ids are valid and which channel a manager may
- * touch. Everything now reads from here.
- *
- *  - owner    the app owner (app_settings.personal_channel_owner_id). Everything:
- *             global settings, every channel, every log, the admin panel.
- *  - manager  listed in huddle_channels.owner_ids for at least one channel. May
- *             configure those channels and see their stats. Nothing global.
- *  - user     anyone else with a Slack account, whether signed in or anonymous.
- *             Aggregate stats only.
+ *  - owner    PERSONAL_CHANNEL_OWNER_ID in the environment. Everything, and the
+ *             only one who can choose admins or touch stored tokens.
+ *  - admin    chosen by the owner. Every channel and every admin page.
+ *  - manager  a member listed in huddle_channels.owner_ids for at least one
+ *             channel. May run those channels. Nothing global.
+ *  - user     any other member.
  */
-export const ROLES = { OWNER: 'owner', MANAGER: 'manager', USER: 'user' };
-
-/**
- * Extra dashboard powers the super admin can hand to an individual account.
- * Owner always has all of them.
- */
-export const DASHBOARD_PERMISSIONS = [
-  { id: 'view_admin', label: 'View admin', description: 'Open the admin sections and read everything in them.' },
-  { id: 'manage_users', label: 'Manage users', description: 'Ban people, mark user bots and change their access.' },
-  {
-    id: 'manage_channels',
-    label: 'Manage channels',
-    description: 'Change channel settings and ban the bot from channels.',
-  },
-  { id: 'manage_targets', label: 'Manage targets', description: 'Choose which huddle targets can be drawn.' },
-  { id: 'manage_responses', label: 'Manage responses', description: 'Edit trigger words and automatic responses.' },
-  { id: 'manage_feedback', label: 'Manage feedback', description: 'Read and resolve feedback submitted on the site.' },
-];
-export const DASHBOARD_PERMISSION_IDS = DASHBOARD_PERMISSIONS.map((entry) => entry.id);
+export const ROLES = { OWNER: 'owner', ADMIN: 'admin', MANAGER: 'manager', USER: 'user' };
 
 /** A plausible Slack user id. Deliberately permissive: real ids are `U…`/`W…`. */
 export function isSlackUserId(value) {
@@ -84,12 +61,17 @@ export function createPermissions({ store }) {
     return parseOwnerIds(store.getHuddleChannel(channelId)?.owner_ids);
   }
 
-  /** Null means "every channel", which is why the owner is not a list of ids. */
+  /** The owner, or somebody the owner made an admin. */
+  function isAdmin(userId) {
+    return isOwner(userId) || (Boolean(userId) && store.getAdminIds().includes(userId));
+  }
+
+  /** Null means "every channel", which is why an admin is not a list of ids. */
   function managedChannelIds(userId) {
     if (!userId) {
       return [];
     }
-    if (isOwner(userId)) {
+    if (isAdmin(userId)) {
       return null;
     }
     return store
@@ -98,68 +80,36 @@ export function createPermissions({ store }) {
       .map((channel) => channel.channel_id);
   }
 
-  function storedGrants(slackUserId) {
-    if (!slackUserId || typeof store.getDashboardPermissions !== 'function') {
-      return [];
-    }
-    return store.getDashboardPermissions(slackUserId).filter((id) => DASHBOARD_PERMISSION_IDS.includes(id));
-  }
-
-  function hasGrant(slackUserId, permission) {
-    if (!slackUserId || !permission) {
-      return false;
-    }
-    if (isOwner(slackUserId)) {
-      return true;
-    }
-    return storedGrants(slackUserId).includes(permission);
-  }
-
   function resolve(slackUserId) {
     if (!slackUserId) {
-      return {
-        role: null,
-        isOwner: false,
-        isManager: false,
-        managedChannelIds: [],
-        grants: [],
-      };
+      return { role: null, isOwner: false, isAdmin: false, isManager: false, managedChannelIds: [] };
     }
-    if (isOwner(slackUserId)) {
+    if (isAdmin(slackUserId)) {
+      const owner = isOwner(slackUserId);
       return {
-        role: ROLES.OWNER,
-        isOwner: true,
+        role: owner ? ROLES.OWNER : ROLES.ADMIN,
+        isOwner: owner,
+        isAdmin: true,
         isManager: true,
         managedChannelIds: null,
-        grants: [...DASHBOARD_PERMISSION_IDS],
       };
     }
-    const grants = storedGrants(slackUserId);
     const ids = managedChannelIds(slackUserId);
-    if (ids.length > 0 || grants.length > 0) {
-      return {
-        role: ids.length > 0 ? ROLES.MANAGER : ROLES.USER,
-        isOwner: false,
-        isManager: ids.length > 0 || grants.includes('manage_channels'),
-        managedChannelIds: ids,
-        grants,
-      };
-    }
     return {
-      role: ROLES.USER,
+      role: ids.length > 0 ? ROLES.MANAGER : ROLES.USER,
       isOwner: false,
-      isManager: false,
-      managedChannelIds: [],
-      grants: [],
+      isAdmin: false,
+      isManager: ids.length > 0,
+      managedChannelIds: ids,
     };
   }
 
-  /** Owner or a manager of that specific channel. Never a manager of another. */
+  /** An admin, or a manager of that specific channel. Never a manager of another. */
   function mayConfigureChannel(userId, channelId) {
     if (!userId || !channelId) {
       return false;
     }
-    return isOwner(userId) || channelOwners(channelId).includes(userId);
+    return isAdmin(userId) || channelOwners(channelId).includes(userId);
   }
 
   function isChannelOwner(userId) {
@@ -171,11 +121,10 @@ export function createPermissions({ store }) {
 
   return {
     isOwner,
+    isAdmin,
     isChannelOwner,
     channelOwners,
     managedChannelIds,
-    hasGrant,
-    storedGrants,
     resolve,
     mayConfigureChannel,
   };

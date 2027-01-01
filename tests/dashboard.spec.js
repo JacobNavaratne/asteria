@@ -293,14 +293,14 @@ describe('dashboard server', () => {
     try {
       const signedIn = await signIn(harness);
       for (const body of ['null', '[]', '7']) {
-        const response = await fetch(`${harness.base}/api/j-log/draft`, {
+        const response = await fetch(`${harness.base}/api/daily/draft`, {
           method: 'POST',
           headers: { 'content-type': 'application/json', cookie: signedIn.cookie },
           body,
         });
         assert.equal(response.status, 400, `${body} is the caller's mistake, not a server fault`);
       }
-      const crossSite = await fetch(`${harness.base}/api/j-log/draft`, {
+      const crossSite = await fetch(`${harness.base}/api/daily/draft`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', cookie: signedIn.cookie, 'sec-fetch-site': 'cross-site' },
         body: JSON.stringify({ clear: true }),
@@ -319,8 +319,9 @@ describe('dashboard server', () => {
     const harness = await startDashboard();
     try {
       harness.store.updateSettings({ home_assistant_token: 'ha-secret-token' });
+      harness.store.upsertHuddleChannel({ channelId: 'Cbot', name: 'bot' });
       const signedIn = await signIn(harness);
-      const response = await fetch(`${harness.base}/api/j-log`, { headers: { cookie: signedIn.cookie } });
+      const response = await fetch(`${harness.base}/api/daily`, { headers: { cookie: signedIn.cookie } });
       assert.equal(response.status, 200);
       const text = await response.text();
       assert.doesNotMatch(text, /ha-secret-token/);
@@ -444,7 +445,7 @@ describe('dashboard server', () => {
     }
   });
 
-  it('lets the owner send a DM as the bot, signed off from @jacob', async () => {
+  it('lets an admin send a DM as the bot, signed by whoever sent it', async () => {
     const store = await createTestStore();
     const harness = await startDashboard({ store });
     try {
@@ -458,7 +459,7 @@ describe('dashboard server', () => {
       const sent = harness.client.chat.postMessage.mock.calls.at(-1).arguments[0];
       assert.equal(sent.channel, 'U0PLAIN01', 'the DM goes to the person, not a channel');
       assert(sent.text.startsWith('hello there'));
-      assert(sent.text.trim().endsWith('from @jacob'), 'the sign off is always appended');
+      assert.match(sent.text.trim(), /from <@[UW][A-Z0-9]+>$/, 'the real sender is always named');
 
       const user = await signIn(harness, { slackUserId: 'U0PLAIN01' });
       const denied = await fetch(`${harness.base}/api/admin/messages`, {
@@ -973,7 +974,9 @@ describe('the rebuilt site', () => {
     const manager = renderApp({ signedIn: true, role: 'manager', view: 'dashboard' });
     assert(manager.includes('>Channels<'));
     assert(!manager.includes('>Users<'), 'a manager has no user administration');
-    assert(!manager.includes('>Daily update<'), 'no daily update for a manager');
+    assert(manager.includes('>Daily update<'), 'a manager runs daily updates in their own channels');
+    const member = renderApp({ signedIn: true, role: 'user', view: 'dashboard' });
+    assert(!member.includes('>Daily update<'));
   });
 
   it('has skeletons only inside the sections that are loading', () => {
@@ -1250,27 +1253,26 @@ describe('dashboard: holes a second review found', () => {
     const harness = await startDashboard();
     try {
       const owner = await signIn(harness);
-      const before = harness.store.getFeatureFlags().wrapped;
-      const body = { features: { wrapped: !before } };
+      const body = { userId: 'U0ATTACKER', enabled: true };
 
       for (const site of ['cross-site', 'same-site']) {
-        const refused = await postJson(harness, '/api/admin/features', owner.cookie, body, {
+        const refused = await postJson(harness, '/api/admin/admins', owner.cookie, body, {
           'sec-fetch-site': site,
         });
         assert.equal(refused.status, 403, `${site} is refused`);
       }
       // What a form on another origin can send without the browser asking first.
-      const plain = await postJson(harness, '/api/admin/features', owner.cookie, body, {
+      const plain = await postJson(harness, '/api/admin/admins', owner.cookie, body, {
         'content-type': 'text/plain',
       });
       assert.equal(plain.status, 400, 'a text/plain body is not read');
-      assert.equal(harness.store.getFeatureFlags().wrapped, before, 'and nothing was changed by any of them');
+      assert.deepEqual(harness.store.getAdminIds(), [], 'and nothing was changed by any of them');
 
-      const own = await postJson(harness, '/api/admin/features', owner.cookie, body, {
+      const own = await postJson(harness, '/api/admin/admins', owner.cookie, body, {
         'sec-fetch-site': 'same-origin',
       });
       assert.equal(own.status, 200, 'the dashboard itself still can');
-      assert.equal((await own.json()).features.wrapped, !before);
+      assert.deepEqual(harness.store.getAdminIds(), ['U0ATTACKER']);
     } finally {
       await harness.stop();
     }
@@ -1325,10 +1327,10 @@ describe('dashboard: holes a second review found', () => {
       }
 
       const before = store.getSettings().timezone;
-      const zone = await postJson(harness, '/api/j-log/settings', owner.cookie, { timezone: 'Not/AZone' });
-      assert.equal(zone.status, 200);
+      const zone = await postJson(harness, '/api/admin/general', owner.cookie, { timezone: 'Not/AZone' });
+      assert.equal(zone.status, 400);
       assert.equal(store.getSettings().timezone, before, 'a zone that does not exist leaves the stored one alone');
-      const name = await postJson(harness, '/api/j-log/settings', owner.cookie, { bot_display_name: 5 });
+      const name = await postJson(harness, '/api/admin/general', owner.cookie, { bot_display_name: 5 });
       assert.equal(name.status, 200, 'a number where a name belongs is not a crash');
 
       const config = await postJson(harness, '/api/huddles/config', owner.cookie, {

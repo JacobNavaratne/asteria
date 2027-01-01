@@ -1,36 +1,38 @@
+import { createDailyService } from '../daily/service.js';
 import { describeHuddleChannels } from '../huddles/channels.js';
 import { buildAnchorMessage, buildJoinMessage, parseQuestionLines } from '../passthrough/requests.js';
 import { createChannelMembers } from '../services/channel-members.js';
-import { createHomeAssistantService } from '../services/home-assistant.js';
 import {
   addUserToUserGroup,
   fetchUserGroups,
   removeUserFromUserGroup,
-  sendDailyQuestion,
-  sendDailyUpdate,
   sendDirectMessage,
   sendWelcomeMessage,
 } from '../services/slack.js';
-import { contentToMrkdwn, formatDailyQuestionMessage, parseMessageLink } from '../utils/messages.js';
-import { getLocalDateKey, isValidTimeZone, normalizeTimeValue } from '../utils/time.js';
+import { parseMessageLink } from '../utils/messages.js';
+import { isValidTimeZone } from '../utils/time.js';
 import {
+  buildDailyQuestionModal,
   buildDailyUpdateModal,
+  buildGeneralModal,
+  buildHomeAssistantModal,
   buildHuddleChannelModal,
   buildHuddleNotificationModal,
   buildPassthroughChannelModal,
   buildPassthroughTestModal,
-  buildPersonalChannelModal,
   buildPingGroupModal,
   buildQuestionPreviewModal,
   buildQuestionTestErrorModal,
   buildQuestionTestModal,
   buildQuestionWorkingModal,
+  buildReminderModal,
+  buildSyncModal,
   buildThreadMessageModal,
   buildWelcomeMessageModal,
   HUDDLE_PAUSE_KEEP,
 } from './modals.js';
 import { createChannelPermissions, parseOwnerIdList } from './permissions.js';
-import { buildHomeView, resolveHomeTab, SUB_TABS, subNavigationActionId } from './views.js';
+import { buildHomeView, resolveHomeTab } from './views.js';
 
 function getInputValue(viewState, blockId, actionId) {
   return viewState?.[blockId]?.[actionId]?.value ?? '';
@@ -48,24 +50,19 @@ function getCheckboxEnabled(viewState, blockId, actionId) {
   return (viewState?.[blockId]?.[actionId]?.selected_options ?? []).length > 0;
 }
 
+function getTimeValue(viewState, blockId, actionId) {
+  return viewState?.[blockId]?.[actionId]?.selected_time ?? '';
+}
+
 function getSelectValue(viewState, blockId, actionId) {
   return viewState?.[blockId]?.[actionId]?.selected_option?.value ?? '';
 }
 
-const HUDDLE_CHANNEL_OPS = [
-  'configure',
-  'toggle_tracking',
-  'toggle_auto_replies',
-  'toggle_condensed',
-  'toggle_restrict',
-  'pause',
-  'resume',
-];
+const HUDDLE_CHANNEL_OPS = ['configure', 'toggle_tracking', 'resume'];
 
 /**
- * Per-channel huddle controls suffix their action_id with the channel (and pause
- * duration), because Slack rejects a view that repeats an action_id. The channel
- * itself travels in the button value.
+ * Per-channel huddle controls suffix their action_id with the channel. The
+ * channel itself travels in the button value.
  */
 const HUDDLE_CHANNEL_ACTION_PATTERN = new RegExp(`^huddle_channel_(?:${HUDDLE_CHANNEL_OPS.join('|')})(?:_[A-Z0-9]+)*$`);
 
@@ -96,13 +93,16 @@ export function createHomeHandlers({
   permissions = createChannelPermissions({ store }),
   // Shared with the dashboard, so a channel's member list is read once for both.
   channelMembers: injectedChannelMembers = null,
+  // Shared with the dashboard, so one channel cannot be sent to from both at once.
+  daily: injectedDaily = null,
 }) {
-  const { isOwner, isChannelOwner, mayConfigureChannel } = permissions;
+  const { isOwner, isAdmin, isChannelOwner, mayConfigureChannel } = permissions;
   const logger = app.logger || console;
-  const homeAssistantService = createHomeAssistantService({
-    getSettings: () => store.getSettings(),
-    logger,
-  });
+  let daily = injectedDaily;
+  function dailyVia(client) {
+    daily ||= createDailyService({ store, client, aiService, permissions, logger });
+    return daily;
+  }
 
   /**
    * Logs and the leaderboard only ever cover the channels the bot is in. If that
@@ -118,12 +118,15 @@ export function createHomeHandlers({
 
   /**
    * The channels this person can configure, from the same builder the dashboard
-   * uses. Keeping one source means App Home and /huddles cannot disagree about
-   * which channels exist or what their switches are set to.
+   * uses. An admin can also pick one that has no settings yet: it behaves with
+   * the defaults, so that is what its page shows.
    */
-  async function visibleHuddleChannels(userId) {
+  async function pickableChannels(userId) {
     const { channels, available } = await describeHuddleChannels({ store, botChannels, userId });
-    return { channels, available };
+    return [
+      ...channels,
+      ...available.map((channel) => ({ ...channel, ...currentChannelState(channel.channelId), name: channel.name })),
+    ].map((channel) => ({ ...channel, name: channel.name === 'Unknown channel' ? '' : channel.name }));
   }
 
   // "Is this person in that private channel" is answered from one member list
@@ -175,14 +178,14 @@ export function createHomeHandlers({
   /**
    * May this person be notified about huddles in this channel?
    *
-   * The owner, yes. A manager, for the channels they manage. Anyone, for a
+   * An admin, yes. A manager, for the channels they manage. Anyone, for a
    * public channel. Otherwise only somebody Slack says is a member. Managing
    * one channel used to unlock every private channel the bot is in.
    *
    * true or false, or null when Slack could not say whether they are in it.
    */
   async function notificationVerdict(client, userId, channelId, row) {
-    if (isOwner(userId) || mayConfigureChannel(userId, channelId)) {
+    if (mayConfigureChannel(userId, channelId)) {
       return true;
     }
     if ((await resolveChannelPrivacy(client, channelId, row)) === 0) {
@@ -266,118 +269,122 @@ export function createHomeHandlers({
     }
   }
 
-  // Which tab each person was last on, so opening the App Home again shows
-  // that tab with fresh numbers and not the first tab every time.
-  const lastTab = new Map();
-  const LAST_TAB_LIMIT = 5000;
+  // Where each person was last, so opening the App Home again shows that page
+  // and that channel with fresh numbers, not the first page every time.
+  const places = new Map();
+  const PLACES_LIMIT = 5000;
 
-  function rememberTab(userId, category, sub) {
-    lastTab.delete(userId);
-    lastTab.set(userId, { category, sub });
-    if (lastTab.size > LAST_TAB_LIMIT) {
-      lastTab.delete(lastTab.keys().next().value);
+  function rememberPlace(userId, place) {
+    const next = { ...places.get(userId), ...place };
+    places.delete(userId);
+    places.set(userId, next);
+    if (places.size > PLACES_LIMIT) {
+      places.delete(places.keys().next().value);
     }
   }
 
-  async function publishTab(client, userId, requestedCategory, requestedSub, notice = '') {
+  /** What the Channels tab needs for whichever channel this person is on. */
+  async function loadChannelData(userId, page) {
+    const channels = await pickableChannels(userId);
+    const find = (id) => channels.find((channel) => channel.channelId === id);
+    const channel =
+      find(places.get(userId)?.channelId) || find(store.getSettings().personal_channel_id) || channels[0] || null;
+    if (!channel) {
+      return { channels };
+    }
+    rememberPlace(userId, { channelId: channel.channelId });
+    const onDaily = page === 'daily';
+    return {
+      channels,
+      channel,
+      daily: onDaily ? store.getDailySettings(channel.channelId) : null,
+      draft: onDaily ? store.getDraft(channel.channelId) : null,
+    };
+  }
+
+  async function publishTab(client, userId, requestedTab, requestedPage = '', notice = '') {
     const settings = store.getSettings();
-    // Load for the tab that will be drawn, which is not always the one asked
-    // for: somebody sent to a tab that is not theirs is shown a default.
-    const { category, sub } = resolveHomeTab({
-      category: requestedCategory,
-      sub: requestedSub,
-      isOwner: userId === settings.personal_channel_owner_id,
-    });
-    rememberTab(userId, category, sub);
-    // Each tab is given what it shows and nothing else. Every tab used to load
+    const viewer = { isOwner: isOwner(userId), isAdmin: isAdmin(userId) };
+    const roles = { ...viewer, isManager: viewer.isAdmin || isChannelOwner(userId) };
+    // Load for the page that will be drawn, which is not always the one asked
+    // for: somebody sent to a page that is not theirs is shown a default.
+    const { tab, page } = resolveHomeTab({ tab: requestedTab, page: requestedPage, ...roles });
+    rememberPlace(userId, { tab, page });
+    // Each page is given what it shows and nothing else. Every tab used to load
     // the whole huddle table, the channel list, the pass-through queue and the
-    // rest, whichever one was being drawn, on every click and every time
-    // anybody opened the App Home.
-    const onTab = (tabCategory, tabSub) => category === tabCategory && sub === tabSub;
-    const syncSettings = onTab('channels', 'sync') ? store.getSyncSettings() : {};
-    const draft = onTab('channels', 'daily-update') ? store.getDraft() : null;
-    const recentQuestions = onTab('channels', 'daily-question') ? store.getRecentDailyQuestionTexts(5) : [];
-    const lastQuestion = onTab('channels', 'daily-update') ? store.getLastDailyQuestion() : null;
-    const questionPreview =
-      settings.daily_question_enabled && lastQuestion?.question_text
-        ? formatDailyQuestionMessage(lastQuestion.question_text, settings.daily_question_reply_text)
-        : '';
-    // The App Home is a DM, so the reader is a workspace member rather than
-    // anyone with a URL, but membership of the workspace is not membership of a
-    // private channel. A huddle in a private channel is therefore shown without
-    // the channel it happened in, so the list cannot be used to discover that a
-    // private channel is active.
-    const viewerIsOwner = userId === settings.personal_channel_owner_id;
-    const huddles = (viewerIsOwner && onTab('huddles', 'huddles') ? store.listRecentHuddles(10) : []).map((huddle) => {
-      const isPrivate = store.getHuddleChannel?.(huddle.channel_id)?.is_private ?? -1;
+    // rest, whichever one was being drawn, on every click.
+    const data = {};
+    let scopeNotice = notice;
+    const onMore = (name) => tab === 'more' && page === name;
+    if (tab === 'home' || onMore('logs')) {
+      const scope = await botChannelScope();
+      if (!scope.verified && !notice) {
+        scopeNotice = "I couldn't check which channels I'm in, so this is empty for now. Try again in a moment.";
+      }
+      if (tab === 'home') {
+        data.leaderboard = store.listHuddleLeaderboard(10, scope.ids);
+        data.standing = store.getHuddleLeaderboardEntry(userId, scope.ids);
+      } else {
+        data.logs = store.listTriggerLog(30, scope.ids);
+      }
+    } else if (tab === 'channels') {
+      data.channelData = await loadChannelData(userId, page);
+    } else if (tab === 'notifications') {
+      data.notificationSubscriptions = await currentSubscriptions(client, userId);
+      data.notificationChannels = await listNotificationChannels(client, userId);
+    } else if (onMore('sync')) {
+      data.syncSettings = store.getSyncSettings();
+    } else if (onMore('passthrough')) {
+      data.passthroughChannels = store.listPassthroughChannels();
+      data.passthroughRequests = store.listPassthroughRequests({ limit: 25, status: 'open' });
+    } else if (onMore('recent')) {
       // Only a positive private answer hides the channel here. Slack renders
-      // `<#C...>` as the name for members and as a generic string for
-      // everyone else, so an unchecked channel is already gated by Slack
-      // itself, and treating -1 as private would blank out every channel until
-      // something happened to load the dashboard first.
-      return { ...huddle, privateChannel: Number(isPrivate) === 1, isOwnerUser: viewerIsOwner };
-    });
-    const isOwnerUser = viewerIsOwner;
-    const isChannelOwnerUser = !isOwnerUser && isChannelOwner(userId);
-    // Everyone sees the same leaderboard, scoped to the channels the bot is in.
-    // It is also what anybody is shown in place of a tab that is not theirs,
-    // so only the owner's own settings tabs can go without it.
-    const needsLeaderboard = !isOwnerUser || category !== 'channels';
-    const scope = needsLeaderboard ? await botChannelScope() : { ids: [], verified: true };
-    const leaderboard = needsLeaderboard ? store.listHuddleLeaderboard(20, scope.ids) : [];
-    const logs = isOwnerUser && onTab('huddles', 'logs') ? store.listTriggerLog(30, scope.ids) : [];
-    const scopeNotice =
-      !scope.verified && !notice && (sub === 'leaderboard' || sub === 'logs')
-        ? "I couldn't check which channels I'm in, so this is empty for now. Try again in a moment."
-        : notice;
-    const { channels: huddleChannels, available: availableChannels } =
-      (isOwnerUser || isChannelOwnerUser) && onTab('huddles', 'huddle-channels')
-        ? await visibleHuddleChannels(userId)
-        : { channels: [], available: [] };
-    const onPassthrough = isOwnerUser && onTab('channels', 'passthrough');
-    const passthroughChannels = onPassthrough ? store.listPassthroughChannels() : [];
-    const passthroughRequests = onPassthrough ? store.listPassthroughRequests({ limit: 25, status: 'open' }) : [];
-    const notificationSubscriptions = sub === 'notifications' ? await currentSubscriptions(client, userId) : [];
-    const notificationChannels = sub === 'notifications' ? await listNotificationChannels(client, userId) : [];
+      // `<#C...>` as the name for members and as a generic string for everyone
+      // else, so an unchecked channel is already gated by Slack itself.
+      data.huddles = store.listRecentHuddles(10).map((huddle) => ({
+        ...huddle,
+        privateChannel: Number(store.getHuddleChannel?.(huddle.channel_id)?.is_private ?? -1) === 1,
+        isOwnerUser: true,
+      }));
+    }
 
     return publishHome(
       client,
       userId,
       buildHomeView({
-        category,
-        sub,
+        tab,
+        page,
+        ...roles,
+        ...data,
         settings,
-        syncSettings,
-        draft,
-        questionPreview,
-        recentQuestions,
         notice: scopeNotice,
-        huddles,
-        huddleChannels,
-        availableChannels,
-        passthroughChannels,
-        passthroughRequests,
-        notificationSubscriptions,
-        notificationChannels,
-        leaderboard,
-        logs,
-        isOwner: isOwnerUser,
-        isChannelOwner: isChannelOwnerUser,
         baseUrl: environment.publicUrl || '',
       }),
     );
   }
 
-  async function handleNavigation(category, sub, { ack, body, client }) {
+  /** Draw one channel's page, and stay on that channel. */
+  async function publishChannel(client, userId, page, channelId, notice = '') {
+    rememberPlace(userId, { channelId });
+    return publishTab(client, userId, 'channels', page, notice);
+  }
+
+  async function handleNavigation({ ack, body, client }) {
     await ack();
-    const appOwner = isOwner(body.user.id);
-    const channelOwner = !appOwner && isChannelOwner(body.user.id);
-    if (!appOwner && !channelOwner) {
-      await publishTab(client, body.user.id, 'huddles', sub === 'notifications' ? 'notifications' : 'leaderboard');
+    const [tab, page = ''] = String(body?.actions?.[0]?.value || '').split('/');
+    await publishTab(client, body.user.id, tab, page);
+  }
+
+  async function handleSelectChannel({ ack, body, client }) {
+    await ack();
+    const userId = body.user.id;
+    const channelId = body?.actions?.[0]?.selected_option?.value || '';
+    if (!mayConfigureChannel(userId, channelId)) {
+      await publishTab(client, userId, 'channels');
       return;
     }
-    const nextCategory = category === 'channels' && !appOwner ? 'huddles' : category;
-    await publishTab(client, body.user.id, nextCategory, sub);
+    const place = places.get(userId);
+    await publishChannel(client, userId, place?.tab === 'channels' ? place.page : 'huddles', channelId);
   }
 
   function describeChannelChange(before, after) {
@@ -445,7 +452,7 @@ export function createHomeHandlers({
     mutate();
     const after = currentChannelState(channelId);
     logChannelConfigChange(body.user.id, channelId, before, after);
-    await publishTab(client, body.user.id, 'huddles', 'huddle-channels', 'Saved :white_check_mark:');
+    await publishChannel(client, body.user.id, 'huddles', channelId, ':white_check_mark: Saved.');
   }
 
   async function handleToggleTracking({ ack, body, client }) {
@@ -457,59 +464,6 @@ export function createHomeHandlers({
       client,
       channelId,
       mutate: () => store.setHuddleChannelFlag(channelId, 'enabled', next),
-    });
-  }
-
-  async function handleToggleAutoReplies({ ack, body, client }) {
-    const channelId = body?.actions?.[0]?.value;
-    const next = !currentChannelState(channelId).autoReplies;
-    await applyChannelConfigChange({
-      ack,
-      body,
-      client,
-      channelId,
-      mutate: () => store.setHuddleChannelFlag(channelId, 'auto_replies', next),
-    });
-  }
-
-  async function handleToggleRestrict({ ack, body, client }) {
-    const channelId = body?.actions?.[0]?.value;
-    const next = !currentChannelState(channelId).restrictTriggers;
-    await applyChannelConfigChange({
-      ack,
-      body,
-      client,
-      channelId,
-      mutate: () => store.setHuddleChannelFlag(channelId, 'restrict_triggers', next),
-    });
-  }
-
-  async function handleToggleCondensed({ ack, body, client }) {
-    const channelId = body?.actions?.[0]?.value;
-    const next = !currentChannelState(channelId).condensed;
-    await applyChannelConfigChange({
-      ack,
-      body,
-      client,
-      channelId,
-      mutate: () => store.setHuddleChannelFlag(channelId, 'condensed_review', next),
-    });
-  }
-
-  async function handlePauseChannel({ ack, body, client }) {
-    const raw = body?.actions?.[0]?.value || '';
-    const [channelId, minutesRaw] = raw.split(':');
-    const minutes = Number(minutesRaw);
-    if (!channelId || !Number.isFinite(minutes) || minutes <= 0) {
-      await ack();
-      return;
-    }
-    await applyChannelConfigChange({
-      ack,
-      body,
-      client,
-      channelId,
-      mutate: () => store.setHuddleChannelFlag(channelId, 'paused_until', Math.floor(Date.now() / 1000) + minutes * 60),
     });
   }
 
@@ -527,10 +481,6 @@ export function createHomeHandlers({
   const HUDDLE_CHANNEL_HANDLERS = {
     configure: handleOpenHuddleChannelConfig,
     toggle_tracking: handleToggleTracking,
-    toggle_auto_replies: handleToggleAutoReplies,
-    toggle_condensed: handleToggleCondensed,
-    toggle_restrict: handleToggleRestrict,
-    pause: handlePauseChannel,
     resume: handleResumeChannel,
   };
 
@@ -561,12 +511,12 @@ export function createHomeHandlers({
       // Slack rejecting the modal used to look like the button doing nothing at all.
       const reason = String(error?.data?.error || error?.message || error);
       logger.error(`Failed to open the huddle channel modal for ${channelId}`, error);
-      await publishTab(
+      await publishChannel(
         client,
         body.user.id,
         'huddles',
-        'huddle-channels',
-        `Couldn't open the settings dialog (${reason}).`,
+        channelId,
+        `:x: Couldn't open the settings dialog (${reason}).`,
       );
     }
   }
@@ -578,10 +528,11 @@ export function createHomeHandlers({
       return;
     }
     const values = body?.view?.state?.values || {};
-    const ownerIds = parseOwnerIdList(values.huddle_channel_owners_block?.huddle_channel_owners_value?.value);
+    const ownerIds = values.huddle_channel_owners_block?.huddle_channel_owners_value?.selected_users || [];
     const tracking = values.huddle_channel_tracking_block?.huddle_channel_tracking_value?.selected_option?.value;
     const replies = values.huddle_channel_replies_block?.huddle_channel_replies_value?.selected_option?.value;
     const restrict = values.huddle_channel_restrict_block?.huddle_channel_restrict_value?.selected_option?.value;
+    const condensed = values.huddle_channel_condensed_block?.huddle_channel_condensed_value?.selected_option?.value;
     const pauseChoice = values.huddle_channel_pause_block?.huddle_channel_pause_value?.selected_option?.value ?? '0';
     const pauseMinutes = Number(pauseChoice);
     const before = currentChannelState(channelId);
@@ -591,6 +542,7 @@ export function createHomeHandlers({
       enabled: tracking !== 'off',
       autoReplies: replies !== 'off',
       restrictTriggers: restrict === 'owners',
+      ...(condensed ? { condensedReview: condensed === 'on' } : {}),
       ownerIds,
       pausedUntil:
         pauseChoice === HUDDLE_PAUSE_KEEP
@@ -601,63 +553,148 @@ export function createHomeHandlers({
     });
     const after = currentChannelState(channelId);
     logChannelConfigChange(body.user.id, channelId, before, after);
-    await publishTab(client, body.user.id, 'huddles', 'huddle-channels', 'Saved :white_check_mark:');
+    await publishChannel(client, body.user.id, 'huddles', channelId, ':white_check_mark: Saved.');
   }
 
-  async function handleOpenDailyUpdateModal({ ack, body, client }) {
-    await ack();
-    if (!isOwner(body.user.id)) {
-      return;
+  /** The channel a button or a form is about, if this person may change it. */
+  function channelFor(body, channelId) {
+    return channelId && mayConfigureChannel(body.user.id, channelId) ? channelId : '';
+  }
+
+  /** A button that opens one of a channel's daily forms. */
+  function opensDailyForm(build) {
+    return async ({ ack, body, client }) => {
+      await ack();
+      const channelId = channelFor(body, body?.actions?.[0]?.value);
+      if (!channelId) {
+        return;
+      }
+      await openModal(client, body.trigger_id, build(channelId));
+    };
+  }
+
+  const handleOpenDailyUpdateModal = opensDailyForm((channelId) =>
+    buildDailyUpdateModal({ draft: store.getDraft(channelId), channelId }),
+  );
+  const handleOpenDailyQuestionModal = opensDailyForm((channelId) =>
+    buildDailyQuestionModal({ settings: store.getDailySettings(channelId) }),
+  );
+  const handleOpenReminderModal = opensDailyForm((channelId) =>
+    buildReminderModal({ settings: store.getDailySettings(channelId) }),
+  );
+  const handleOpenThreadMessageModal = opensDailyForm((channelId) =>
+    buildThreadMessageModal({ settings: store.getDailySettings(channelId) }),
+  );
+  const handleOpenWelcomeMessageModal = opensDailyForm((channelId) =>
+    buildWelcomeMessageModal({ settings: store.getDailySettings(channelId) }),
+  );
+  const handleOpenQuestionTestModal = opensDailyForm((channelId) => buildQuestionTestModal({ channelId }));
+
+  /** Save one of those forms. `read` turns what was typed into settings. */
+  function savesDailyForm(read) {
+    return async ({ ack, body, view, client }) => {
+      const channelId = channelFor(body, view?.private_metadata);
+      const { patch, errors } = read(view?.state?.values || {});
+      if (channelId && errors) {
+        await ack({ response_action: 'errors', errors });
+        return;
+      }
+      await ack();
+      if (!channelId) {
+        return;
+      }
+      const result = dailyVia(client).saveSettings({ channelId, userId: body.user.id, patch });
+      const notice = !result.ok
+        ? `:warning: ${result.error}`
+        : result.startsTomorrow
+          ? ':white_check_mark: Saved. Today’s time has passed, so it starts tomorrow.'
+          : ':white_check_mark: Saved.';
+      await publishChannel(client, body.user.id, 'daily', channelId, notice);
+    };
+  }
+
+  const handleDailyQuestionSubmit = savesDailyForm((values) => ({
+    patch: {
+      daily_question_enabled: getCheckboxEnabled(values, 'daily_question_enabled_block', 'daily_question_enabled'),
+      daily_question_prompt: getInputValue(values, 'daily_question_prompt_block', 'daily_question_prompt'),
+      daily_question_include_in_daily_update: getCheckboxEnabled(
+        values,
+        'daily_question_include_block',
+        'daily_question_include_in_update',
+      ),
+      daily_question_send_time: getTimeValue(values, 'daily_question_send_time_block', 'daily_question_send_time'),
+      daily_question_reply_text: getInputValue(values, 'daily_question_reply_block', 'daily_question_reply_text'),
+    },
+  }));
+
+  const handleReminderSubmit = savesDailyForm((values) => {
+    const timezone = getInputValue(values, 'timezone_block', 'timezone').trim();
+    if (!isValidTimeZone(timezone)) {
+      return { errors: { timezone_block: 'Use a name like Europe/London or America/New_York.' } };
     }
+    return {
+      patch: {
+        timezone,
+        daily_update_reminder_enabled: getCheckboxEnabled(
+          values,
+          'daily_update_reminder_enabled_block',
+          'daily_update_reminder_enabled',
+        ),
+        daily_update_reminder_time: getTimeValue(
+          values,
+          'daily_update_reminder_time_block',
+          'daily_update_reminder_time',
+        ),
+      },
+    };
+  });
 
-    await openModal(client, body.trigger_id, buildDailyUpdateModal({ draft: store.getDraft() }));
-  }
+  const handleEditThreadMessageSubmit = savesDailyForm((values) => ({
+    patch: {
+      daily_update_thread_enabled: getCheckboxEnabled(
+        values,
+        'daily_update_thread_toggle_block',
+        'daily_update_thread_enabled',
+      ),
+      daily_update_thread_message: getRichTextInputValue(values, 'thread_message_block', 'thread_message_content'),
+    },
+  }));
 
-  async function handleOpenThreadMessageModal({ ack, body, client }) {
-    await ack();
-    if (!isOwner(body.user.id)) {
-      return;
-    }
+  const handleEditWelcomeMessageSubmit = savesDailyForm((values) => ({
+    patch: {
+      welcomer_enabled: getCheckboxEnabled(values, 'welcomer_enabled_block', 'welcomer_enabled'),
+      welcome_message_content: getRichTextInputValue(values, 'welcome_message_block', 'welcome_message_content'),
+      rules_canvas_url: getInputValue(values, 'rules_canvas_block', 'rules_canvas_url').trim(),
+    },
+  }));
 
-    await openModal(client, body.trigger_id, buildThreadMessageModal({ settings: store.getSettings() }));
-  }
-
-  async function handleOpenWelcomeMessageModal({ ack, body, client }) {
-    await ack();
-    if (!isOwner(body.user.id)) {
-      return;
-    }
-
-    await openModal(client, body.trigger_id, buildWelcomeMessageModal({ settings: store.getSettings() }));
-  }
-
-  async function handleOpenPersonalChannelModal({ ack, body, client }) {
-    await ack();
-    if (!isOwner(body.user.id)) {
-      return;
-    }
-
-    await openModal(client, body.trigger_id, buildPersonalChannelModal({ settings: store.getSettings() }));
-  }
+  const handleEditPingGroupSubmit = savesDailyForm((values) => ({
+    patch: {
+      daily_update_ping_user_group_id: getSelectValue(values, 'ping_group_block', 'select_ping_user_group'),
+    },
+  }));
 
   async function handleOpenPingGroupModal({ ack, body, client }) {
     await ack();
-    if (!isOwner(body.user.id)) {
+    const channelId = channelFor(body, body?.actions?.[0]?.value);
+    if (!channelId || !isAdmin(body.user.id)) {
       return;
     }
 
-    const settings = store.getSettings();
+    const current = store.getDailySettings(channelId).daily_update_ping_user_group_id;
     // Asked fresh here, once, so a group made a minute ago is in the list.
     const groups = await fetchUserGroups(client, { forceRefresh: true });
-    const selectedGroup = groups.find((group) => group.id === settings.daily_update_ping_user_group_id);
+    const selectedGroup = groups.find((group) => group.id === current);
     await openModal(
       client,
       body.trigger_id,
       buildPingGroupModal({
-        selectedGroup: selectedGroup
+        channelId,
+        selectedGroup: current
           ? {
-              id: selectedGroup.id,
-              label: selectedGroup.handle ? `@${selectedGroup.handle}` : selectedGroup.name,
+              id: current,
+              // Shown even when Slack does not list it, so Save cannot clear it unseen.
+              label: selectedGroup?.handle ? `@${selectedGroup.handle}` : selectedGroup?.name || current,
             }
           : null,
       }),
@@ -684,310 +721,53 @@ export function createHomeHandlers({
     });
   }
 
-  async function handleEditPingGroupSubmit({ ack, body, view, client }) {
-    await ack();
-    if (!isOwner(body.user.id)) {
-      return;
-    }
-
-    const viewState = view?.state?.values || {};
-    store.updateSettings({
-      daily_update_ping_user_group_id: getSelectValue(viewState, 'ping_group_block', 'select_ping_user_group'),
-    });
-
-    await publishTab(client, body.user.id, 'channels', 'settings', ':white_check_mark: Ping group saved.');
-  }
-
   async function handleComposeDailyUpdateSubmit({ ack, body, view, client }) {
     await ack();
-    if (!isOwner(body.user.id)) {
+    const channelId = channelFor(body, view?.private_metadata);
+    if (!channelId) {
       return;
     }
 
     const viewState = view?.state?.values || {};
-    store.saveDraft({
+    store.saveDraft(channelId, {
       main_update_text: getRichTextInputValue(viewState, 'daily_update_main_block', 'daily_update_main_text'),
       song_text: getInputValue(viewState, 'daily_update_song_block', 'daily_update_song_text'),
       event_text: getInputValue(viewState, 'daily_update_event_block', 'daily_update_event_text'),
     });
-
-    await publishTab(
+    await publishChannel(
       client,
       body.user.id,
-      'channels',
-      'daily-update',
-      ':white_check_mark: Draft saved. Send it from the Daily Update tab.',
+      'daily',
+      channelId,
+      ':white_check_mark: Draft saved. Press *Send update* when it is ready.',
     );
   }
 
-  async function handleEditThreadMessageSubmit({ ack, body, view, client }) {
+  async function handleSendDailyUpdate({ ack, body, client }) {
     await ack();
-    if (!isOwner(body.user.id)) {
+    const userId = body.user.id;
+    const channelId = body?.actions?.[0]?.value || '';
+    const result = await dailyVia(client).sendUpdate({ channelId, userId });
+    if (result.status === 403 && !mayConfigureChannel(userId, channelId)) {
+      await publishTab(client, userId, 'home', '', `:warning: ${result.error}`);
       return;
     }
-
-    const viewState = view?.state?.values || {};
-    store.updateSettings({
-      daily_update_thread_message: getRichTextInputValue(viewState, 'thread_message_block', 'thread_message_content'),
-    });
-
-    await publishTab(client, body.user.id, 'channels', 'daily-update', ':white_check_mark: Thread message saved.');
-  }
-
-  async function handleEditWelcomeMessageSubmit({ ack, body, view, client }) {
-    await ack();
-    if (!isOwner(body.user.id)) {
-      return;
-    }
-
-    const viewState = view?.state?.values || {};
-    store.updateSettings({
-      welcome_message_content: getRichTextInputValue(viewState, 'welcome_message_block', 'welcome_message_content'),
-    });
-
-    await publishTab(client, body.user.id, 'channels', 'welcomer', ':white_check_mark: Welcome message saved.');
-  }
-
-  async function handleEditPersonalChannelSubmit({ ack, body, view, client }) {
-    await ack();
-    if (!isOwner(body.user.id)) {
-      return;
-    }
-
-    const viewState = view?.state?.values || {};
-    store.updateSettings({
-      personal_channel_id: getConversationSelectValue(viewState, 'personal_channel_block', 'personal_channel_id'),
-    });
-
-    await publishTab(client, body.user.id, 'channels', 'settings', ':white_check_mark: Personal channel saved.');
-  }
-
-  /**
-   * One send at a time per person. The button stays live for the seconds the
-   * AI question and the step count take, so a second click used to run the
-   * whole send again and post a second Daily Update into the channel.
-   */
-  const dailyUpdatesInFlight = new Set();
-
-  async function handleSendDailyUpdate(payload) {
-    const senderId = payload?.body?.user?.id || '';
-    if (dailyUpdatesInFlight.has(senderId)) {
-      await payload.ack();
-      if (senderId) {
-        await publishTab(
-          payload.client,
-          senderId,
-          'channels',
-          'daily-update',
-          ':hourglass_flowing_sand: Your Daily Update is still sending. One moment.',
-        );
-      }
-      return;
-    }
-
-    dailyUpdatesInFlight.add(senderId);
-    try {
-      await sendDailyUpdateOnce(payload);
-    } finally {
-      dailyUpdatesInFlight.delete(senderId);
-    }
-  }
-
-  async function sendDailyUpdateOnce({ ack, body, client, logger }) {
-    await ack();
-    const initialSettings = store.getSettings();
-
-    if (body.user.id !== initialSettings.personal_channel_owner_id) {
-      await publishTab(
-        client,
-        body.user.id,
-        'channels',
-        'daily-update',
-        ':warning: Only the configured owner can send the Daily Update.',
-      );
-      return;
-    }
-
-    const viewState = body?.view?.state?.values || {};
-    const settings = store.updateSettings({
-      daily_update_thread_enabled: getCheckboxEnabled(
-        viewState,
-        'daily_update_thread_toggle_block',
-        'daily_update_thread_enabled',
-      ),
-    });
-
-    const draft = store.getDraft();
-
-    if (!contentToMrkdwn(draft.main_update_text).trim()) {
-      await publishTab(
-        client,
-        body.user.id,
-        'channels',
-        'daily-update',
-        ':x: Compose a Daily Update first using the Compose button.',
-      );
-      return;
-    }
-
-    if (!settings.personal_channel_id || !settings.daily_update_ping_user_group_id) {
-      await publishTab(
-        client,
-        body.user.id,
-        'channels',
-        'daily-update',
-        ':x: Configure the personal channel and Daily Update ping group first.',
-      );
-      return;
-    }
-
-    try {
-      const todayKey = getLocalDateKey(new Date(), settings.timezone);
-      const lastQuestion = store.getLastDailyQuestion();
-      let questionText = '';
-
-      // Only when the question is actually going into the update. With the
-      // option off this still asked the AI, waited on it, and saved a question
-      // nobody was ever shown, before the update could post.
-      if (aiService && settings.daily_question_include_in_daily_update) {
-        try {
-          const aiResult = await aiService.generateDailyQuestion({
-            prompt: settings.daily_question_prompt,
-            recentQuestions: store.getRecentDailyQuestionTexts(5),
-          });
-
-          if (aiResult?.questionText) {
-            questionText = aiResult.questionText;
-            store.recordDailyQuestion({
-              localDate: todayKey,
-              questionText,
-              topics: [],
-              tone: '',
-              customInstructions: '',
-              questionHash: aiResult.questionHash,
-              messageTs: null,
-              sentAtUtc: null,
-            });
-          }
-        } catch (generationError) {
-          logger.error('Failed to generate a fresh Daily Question for the Daily Update', generationError);
-        }
-      }
-
-      if (!questionText && settings.daily_question_include_in_daily_update && lastQuestion?.question_text) {
-        questionText = lastQuestion.question_text;
-      }
-
-      const stepsResult = await homeAssistantService.fetchSteps();
-      const stepsText = stepsResult?.steps != null ? `Today's Steps: ${stepsResult.steps}` : '';
-      const opencodeDay = store.getOpencodeDay?.(todayKey);
-      const opencodeSpend = Number(opencodeDay?.costUsd) || 0;
-      const opencodeText = opencodeSpend > 0 ? `Today's OpenCode spend: $${opencodeSpend.toFixed(2)}` : '';
-
-      const sendResult = await sendDailyUpdate(client, settings, draft, questionText, {
-        sentByUserId: body.user.id,
-        stepsText,
-        opencodeText,
-      });
-
-      store.recordDailyUpdateSend({
-        sent_at_utc: new Date().toISOString(),
-        local_date: todayKey,
-        message_ts: sendResult.messageTs,
-        thread_ts: settings.daily_update_thread_enabled ? sendResult.threadTs : null,
-        main_update_text: draft.main_update_text,
-        song_text: draft.song_text,
-        event_text: draft.event_text,
-        question_text: questionText,
-        user_group_id: settings.daily_update_ping_user_group_id,
-        sent_by_user_id: body.user.id,
-      });
-      store.clearDraft();
-      await publishTab(
-        client,
-        body.user.id,
-        'channels',
-        'daily-update',
-        sendResult.followUpFailed
-          ? ':white_check_mark: Daily Update sent. :warning: The follow-up message could not be posted.'
-          : ':white_check_mark: Daily Update sent successfully.',
-      );
-    } catch (error) {
-      logger.error('Failed to send Daily Update', error);
-      await publishTab(
-        client,
-        body.user.id,
-        'channels',
-        'daily-update',
-        ':x: Asteria could not send the Daily Update. Your draft was preserved.',
-      );
-    }
-  }
-
-  async function handleSaveDailyQuestionSettings({ ack, body, client }) {
-    await ack();
-    const settings = store.getSettings();
-    if (body.user.id !== settings.personal_channel_owner_id) {
-      await publishTab(
-        client,
-        body.user.id,
-        'channels',
-        'daily-question',
-        ':warning: Only the configured owner can change Daily Question settings.',
-      );
-      return;
-    }
-
-    const viewState = body?.view?.state?.values || {};
-
-    store.updateSettings({
-      daily_question_enabled: getCheckboxEnabled(viewState, 'daily_question_enabled_block', 'daily_question_enabled'),
-      daily_question_prompt: getInputValue(viewState, 'daily_question_prompt_block', 'daily_question_prompt'),
-      daily_question_include_in_daily_update: getCheckboxEnabled(
-        viewState,
-        'daily_question_include_block',
-        'daily_question_include_in_update',
-      ),
-      daily_question_send_time: normalizeTimeValue(
-        getInputValue(viewState, 'daily_question_send_time_block', 'daily_question_send_time'),
-        settings.daily_question_send_time,
-      ),
-    });
-
-    await publishTab(
-      client,
-      body.user.id,
-      'channels',
-      'daily-question',
-      ':white_check_mark: Daily Question settings saved.',
-    );
-  }
-
-  async function handleOpenQuestionTestModal({ ack, body, client }) {
-    await ack();
-    if (!isOwner(body.user.id)) {
-      return;
-    }
-
-    await openModal(client, body.trigger_id, buildQuestionTestModal());
+    const notice = !result.ok
+      ? `:x: ${result.error}`
+      : result.followUpFailed
+        ? ':white_check_mark: Update sent. :warning: The follow-up message could not be posted.'
+        : ':white_check_mark: Update sent.';
+    await publishChannel(client, userId, 'daily', channelId, notice);
   }
 
   async function handleQuestionTestSubmit({ ack, body, view, client, logger }) {
-    const settings = store.getSettings();
-    if (body.user.id !== settings.personal_channel_owner_id) {
+    const channelId = channelFor(body, view?.private_metadata);
+    if (!channelId) {
       await ack();
       return;
     }
-
-    if (!settings.personal_channel_id) {
-      await ack({
-        response_action: 'update',
-        view: buildQuestionTestErrorModal({
-          text: ':x: Configure the personal channel in Settings before testing the Daily Question.',
-        }),
-      });
-      return;
-    }
+    const service = dailyVia(client);
+    const settings = store.getDailySettings(channelId);
 
     if (!aiService) {
       await ack({
@@ -1022,10 +802,7 @@ export function createHomeHandlers({
 
     let aiResult;
     try {
-      aiResult = await aiService.generateDailyQuestion({
-        prompt: settings.daily_question_prompt,
-        recentQuestions: store.getRecentDailyQuestionTexts(5),
-      });
+      aiResult = await service.generateQuestion(settings);
     } catch (error) {
       logger.error('Failed to generate a test Daily Question', error);
       await showInDialog(buildQuestionTestErrorModal({ text: ':x: Could not generate a question. Please try again.' }));
@@ -1037,123 +814,70 @@ export function createHomeHandlers({
       return;
     }
 
+    if (service.isBanned(channelId)) {
+      await showInDialog(buildQuestionTestErrorModal({ text: ':x: Asteria is switched off in that channel.' }));
+      return;
+    }
     try {
-      const response = await sendDailyQuestion(client, settings, aiResult.questionText);
-      store.recordDailyQuestion({
-        localDate: getLocalDateKey(new Date(), settings.timezone),
-        questionText: aiResult.questionText,
-        topics: [],
-        tone: '',
-        customInstructions: '',
-        questionHash: aiResult.questionHash,
-        messageTs: response.messageTs,
-        sentAtUtc: new Date().toISOString(),
-      });
+      await service.postQuestion(settings, aiResult);
       await showInDialog(
-        buildQuestionTestErrorModal({ text: ':white_check_mark: Sent. It is in the personal channel now.' }),
-      );
-      await publishTab(
-        client,
-        body.user.id,
-        'channels',
-        'daily-question',
-        ':white_check_mark: Test Daily Question sent.',
+        buildQuestionTestErrorModal({ text: `:white_check_mark: Sent. It is in <#${channelId}> now.` }),
       );
     } catch (error) {
       logger.error('Failed to send a test Daily Question', error);
-      await showInDialog(buildQuestionTestErrorModal({ text: ':x: Asteria could not send the test Daily Question.' }));
-      await publishTab(
-        client,
-        body.user.id,
-        'channels',
-        'daily-question',
-        ':x: Asteria could not send the test Daily Question.',
+      await showInDialog(
+        buildQuestionTestErrorModal({ text: `:x: I could not post in <#${channelId}>. Am I in that channel?` }),
       );
     }
   }
 
-  async function handleSaveWelcomerSettings({ ack, body, client }) {
+  async function handleOpenGeneralModal({ ack, body, client }) {
     await ack();
-    const settings = store.getSettings();
-    if (body.user.id !== settings.personal_channel_owner_id) {
-      await publishTab(
-        client,
-        body.user.id,
-        'channels',
-        'welcomer',
-        ':warning: Only the configured owner can change Welcomer settings.',
-      );
-      return;
+    if (isAdmin(body.user.id)) {
+      await openModal(client, body.trigger_id, buildGeneralModal({ settings: store.getSettings() }));
     }
-
-    const viewState = body?.view?.state?.values || {};
-    const rulesCanvasUrl = getInputValue(viewState, 'rules_canvas_block', 'rules_canvas_url').trim();
-
-    store.updateSettings({
-      welcomer_enabled: getCheckboxEnabled(viewState, 'welcomer_enabled_block', 'welcomer_enabled'),
-      rules_canvas_url: rulesCanvasUrl,
-    });
-
-    await publishTab(client, body.user.id, 'channels', 'welcomer', ':white_check_mark: Welcomer settings saved.');
   }
 
-  async function handleSaveGeneralSettings({ ack, body, client }) {
-    await ack();
-    const settings = store.getSettings();
-    if (body.user.id !== settings.personal_channel_owner_id) {
-      await publishTab(
-        client,
-        body.user.id,
-        'channels',
-        'settings',
-        ':warning: Only the configured owner can change general settings.',
-      );
+  async function handleGeneralSubmit({ ack, body, view, client }) {
+    if (!isAdmin(body.user.id)) {
+      await ack();
       return;
     }
-
-    const viewState = body?.view?.state?.values || {};
-    const timezone = getInputValue(viewState, 'timezone_block', 'timezone').trim();
-    const reminderTime = normalizeTimeValue(
-      getInputValue(viewState, 'daily_update_reminder_time_block', 'daily_update_reminder_time'),
-      settings.daily_update_reminder_time,
-    );
-
+    const values = view?.state?.values || {};
+    const timezone = getInputValue(values, 'timezone_block', 'timezone').trim();
     if (!isValidTimeZone(timezone)) {
-      await publishTab(
-        client,
-        body.user.id,
-        'channels',
-        'settings',
-        ':x: Please enter a valid IANA timezone such as Europe/London or America/New_York.',
-      );
+      await ack({
+        response_action: 'errors',
+        errors: { timezone_block: 'Use a name like Europe/London or America/New_York.' },
+      });
       return;
     }
-
+    await ack();
     store.updateSettings({
-      bot_display_name: getInputValue(viewState, 'bot_name_block', 'bot_display_name'),
+      bot_display_name: getInputValue(values, 'bot_name_block', 'bot_display_name'),
       timezone,
-      daily_update_reminder_enabled: getCheckboxEnabled(
-        viewState,
-        'daily_update_reminder_enabled_block',
-        'daily_update_reminder_enabled',
-      ),
-      daily_update_reminder_time: reminderTime,
+      personal_channel_id: getConversationSelectValue(values, 'personal_channel_block', 'personal_channel_id'),
     });
+    await publishTab(client, body.user.id, 'more', 'general', ':white_check_mark: Saved.');
+  }
 
-    await publishTab(client, body.user.id, 'channels', 'settings', ':white_check_mark: General settings saved.');
+  async function handleOpenSyncModal({ ack, body, client }) {
+    await ack();
+    if (isOwner(body.user.id)) {
+      await openModal(client, body.trigger_id, buildSyncModal({ settings: store.getSyncSettings() }));
+    }
+  }
+
+  async function handleOpenHomeAssistantModal({ ack, body, client }) {
+    await ack();
+    if (isOwner(body.user.id)) {
+      await openModal(client, body.trigger_id, buildHomeAssistantModal({ settings: store.getSettings() }));
+    }
   }
 
   async function handleSaveSyncSettings({ ack, body, client }) {
     await ack();
-    const settings = store.getSettings();
-    if (body.user.id !== settings.personal_channel_owner_id) {
-      await publishTab(
-        client,
-        body.user.id,
-        'channels',
-        'sync',
-        ':warning: Only the configured owner can change sync settings.',
-      );
+    if (!isOwner(body.user.id)) {
       return;
     }
 
@@ -1181,20 +905,12 @@ export function createHomeHandlers({
     }
     store.updateSyncSettings(patch);
 
-    await publishTab(client, body.user.id, 'channels', 'sync', ':white_check_mark: Sync settings saved.');
+    await publishTab(client, body.user.id, 'more', 'sync', ':white_check_mark: Sync settings saved.');
   }
 
   async function handleSaveHomeAssistantSettings({ ack, body, client }) {
     await ack();
-    const settings = store.getSettings();
-    if (body.user.id !== settings.personal_channel_owner_id) {
-      await publishTab(
-        client,
-        body.user.id,
-        'channels',
-        'home-assistant',
-        ':warning: Only the configured owner can change Home Assistant settings.',
-      );
+    if (!isOwner(body.user.id)) {
       return;
     }
 
@@ -1214,7 +930,7 @@ export function createHomeHandlers({
     await publishTab(
       client,
       body.user.id,
-      'channels',
+      'more',
       'home-assistant',
       ':white_check_mark: Home Assistant settings saved.',
     );
@@ -1222,25 +938,17 @@ export function createHomeHandlers({
 
   async function handleTestHomeAssistantSteps({ ack, body, client }) {
     await ack();
-    const settings = store.getSettings();
-    if (body.user.id !== settings.personal_channel_owner_id) {
-      await publishTab(
-        client,
-        body.user.id,
-        'channels',
-        'home-assistant',
-        ':warning: Only the configured owner can test Home Assistant.',
-      );
+    if (!isOwner(body.user.id)) {
       return;
     }
 
-    const result = await homeAssistantService.fetchSteps();
+    const result = await dailyVia(client).fetchSteps();
 
     if (!result.configured) {
       await publishTab(
         client,
         body.user.id,
-        'channels',
+        'more',
         'home-assistant',
         ':x: Configure the Home Assistant URL, token, and steps entity first.',
       );
@@ -1248,20 +956,14 @@ export function createHomeHandlers({
     }
 
     if (result.error) {
-      await publishTab(
-        client,
-        body.user.id,
-        'channels',
-        'home-assistant',
-        `:x: Could not fetch steps: ${result.error}`,
-      );
+      await publishTab(client, body.user.id, 'more', 'home-assistant', `:x: Could not fetch steps: ${result.error}`);
       return;
     }
 
     await publishTab(
       client,
       body.user.id,
-      'channels',
+      'more',
       'home-assistant',
       `:white_check_mark: Current step count: *${result.steps}*`,
     );
@@ -1274,16 +976,8 @@ export function createHomeHandlers({
     try {
       // Back to wherever they were. Coming back to the App Home used to reset
       // it to the first tab, in the middle of whatever was being set up.
-      const remembered = lastTab.get(event.user);
-      if (remembered) {
-        await publishTab(client, event.user, remembered.category, remembered.sub);
-        return;
-      }
-      if (isOwner(event.user)) {
-        await publishTab(client, event.user, 'channels', 'daily-update');
-        return;
-      }
-      await publishTab(client, event.user, 'huddles', isChannelOwner(event.user) ? 'huddle-channels' : 'leaderboard');
+      const place = places.get(event.user);
+      await publishTab(client, event.user, place?.tab || 'home', place?.page || '');
     } catch (error) {
       logger.error(
         `Could not build Asteria's App Home for ${event.user}: ${error?.data?.error || error?.message || error}`,
@@ -1305,8 +999,8 @@ export function createHomeHandlers({
       await publishTab(
         client,
         userId,
-        'huddles',
         'notifications',
+        '',
         ':warning: No channels are available for notifications yet. Add Asteria to a channel first.',
       );
       return;
@@ -1321,8 +1015,8 @@ export function createHomeHandlers({
       await publishTab(
         client,
         userId,
-        'huddles',
         'notifications',
+        '',
         ':x: Could not open the notification settings. Try again in a moment.',
       );
     }
@@ -1346,8 +1040,8 @@ export function createHomeHandlers({
       await publishTab(
         client,
         userId,
-        'huddles',
         'notifications',
+        '',
         ':warning: That channel is not available for notifications.',
       );
       return;
@@ -1357,8 +1051,8 @@ export function createHomeHandlers({
     await publishTab(
       client,
       userId,
-      'huddles',
       'notifications',
+      '',
       `:white_check_mark: Huddle notifications saved for <#${channelId}>.`,
     );
   }
@@ -1377,19 +1071,22 @@ export function createHomeHandlers({
     await publishTab(
       client,
       userId,
-      'huddles',
       'notifications',
+      '',
       `:white_check_mark: Huddle notifications turned off for <#${channelId}>.`,
     );
   }
 
-  async function handleMemberJoinedChannel({ event, client, logger }) {
-    const settings = store.getSettings();
-    if (!settings.welcomer_enabled || !settings.personal_channel_id || event.channel !== settings.personal_channel_id) {
+  async function handleMemberJoinedChannel({ event, context, client, logger }) {
+    const settings = store.getDailySettings(event.channel);
+    if (!settings.welcomer_enabled || dailyVia(client).isBanned(event.channel)) {
       return;
     }
-
-    if (settings.personal_channel_owner_id && event.user === settings.personal_channel_owner_id) {
+    // Nobody needs welcoming to their own channel, and Asteria not at all.
+    if (event.user === context?.botUserId || permissions.channelOwners(event.channel).includes(event.user)) {
+      return;
+    }
+    if (event.channel === store.getSettings().personal_channel_id && isOwner(event.user)) {
       return;
     }
 
@@ -1481,8 +1178,9 @@ export function createHomeHandlers({
     // button is not what decides who gets removed from a group.
     const userId = body?.user?.id || '';
     const { userGroupId } = payload;
-    const settings = store.getSettings();
-    const ownerId = settings.personal_channel_owner_id;
+    const channelId = body?.channel?.id || store.getSettings().personal_channel_id;
+    const settings = store.getDailySettings(channelId);
+    const contact = settings.contact_user_id || store.getSettings().personal_channel_owner_id;
     const groupId = userGroupId || settings.daily_update_ping_user_group_id;
 
     if (!userId || !groupId) {
@@ -1506,7 +1204,7 @@ export function createHomeHandlers({
 
     try {
       await client.chat.postEphemeral({
-        channel: body.channel?.id || settings.personal_channel_id,
+        channel: channelId,
         user: userId,
         text: "You've opted out of the Daily Update. Someone's been notified.",
       });
@@ -1514,29 +1212,29 @@ export function createHomeHandlers({
       logger.error('Failed to confirm opt-out to member', ephemeralError);
     }
 
-    if (ownerId) {
+    if (contact) {
       try {
         await sendDirectMessage(
           client,
-          ownerId,
+          contact,
           `<@${userId}> opted out of the Daily Update group (<!subteam^${groupId}>).`,
-          { kind: 'reminder', ownerUserId: ownerId, logger },
+          { kind: 'reminder', ownerUserId: contact, logger },
         );
       } catch (dmError) {
-        logger.error('Failed to notify owner of Daily Update opt-out', dmError);
+        logger.error('Could not tell anyone about a Daily Update opt-out', dmError);
       }
     }
   }
 
   async function handleDeleteMessageSubmit({ ack, body, client, logger }) {
     await ack();
-    if (!isOwner(body.user.id)) {
+    if (!isAdmin(body.user.id)) {
       return;
     }
     const link = getInputValue(body.view?.state?.values, 'delete_message_link_block', 'delete_message_link');
     const parsed = parseMessageLink(link);
     if (!parsed) {
-      await publishTab(client, body.user.id, 'channels', 'delete', "That doesn't look like a Slack message link.");
+      await publishTab(client, body.user.id, 'more', 'delete', "That doesn't look like a Slack message link.");
       return;
     }
     store.recordTriggerLog({
@@ -1547,13 +1245,13 @@ export function createHomeHandlers({
     });
     try {
       await client.chat.delete({ channel: parsed.channel, ts: parsed.ts });
-      await publishTab(client, body.user.id, 'channels', 'delete', `Deleted <#${parsed.channel}> ts \`${parsed.ts}\`.`);
+      await publishTab(client, body.user.id, 'more', 'delete', `Deleted <#${parsed.channel}> ts \`${parsed.ts}\`.`);
     } catch (error) {
       logger.error('Failed to delete message', error);
       await publishTab(
         client,
         body.user.id,
-        'channels',
+        'more',
         'delete',
         "I couldn't delete that one — it may not be a message I sent.",
       );
@@ -1562,7 +1260,7 @@ export function createHomeHandlers({
 
   // ---- Pass-through channels -------------------------------------------------
   //
-  // The owner configures these from App Home: pick a channel, write the form,
+  // Admins configure these from App Home: pick a channel, write the form,
   // post the button. Everything after that happens in Slack itself.
 
   async function postPassthroughAnchor(client, channelId) {
@@ -1591,7 +1289,7 @@ export function createHomeHandlers({
 
   async function handlePassthroughAdd({ ack, body, client }) {
     await ack();
-    if (!isOwner(body.user.id)) {
+    if (!isAdmin(body.user.id)) {
       return;
     }
     const settings = store.getSettings();
@@ -1603,7 +1301,7 @@ export function createHomeHandlers({
 
   async function handlePassthroughEdit({ ack, body, client }) {
     await ack();
-    if (!isOwner(body.user.id)) {
+    if (!isAdmin(body.user.id)) {
       return;
     }
     const channelId = body?.actions?.[0]?.value || '';
@@ -1619,7 +1317,7 @@ export function createHomeHandlers({
 
   async function handlePassthroughPost({ ack, body, client }) {
     await ack();
-    if (!isOwner(body.user.id)) {
+    if (!isAdmin(body.user.id)) {
       return;
     }
     const channelId = body?.actions?.[0]?.value || '';
@@ -1627,7 +1325,7 @@ export function createHomeHandlers({
     await publishTab(
       client,
       body.user.id,
-      'channels',
+      'more',
       'passthrough',
       ok ? '' : `I couldn't post in <#${channelId}>. Am I in that channel?`,
     );
@@ -1635,18 +1333,18 @@ export function createHomeHandlers({
 
   async function handlePassthroughRemove({ ack, body, client }) {
     await ack();
-    if (!isOwner(body.user.id)) {
+    if (!isAdmin(body.user.id)) {
       return;
     }
     const channelId = body?.actions?.[0]?.value || '';
     store.removePassthroughChannel(channelId);
-    await publishTab(client, body.user.id, 'channels', 'passthrough', 'Removed that pass-through channel.');
+    await publishTab(client, body.user.id, 'more', 'passthrough', 'Removed that pass-through channel.');
   }
 
   /** A test run: one field, who to send it to, defaulting to the owner. */
   async function handlePassthroughTest({ ack, body, client }) {
     await ack();
-    if (!isOwner(body.user.id)) {
+    if (!isAdmin(body.user.id)) {
       return;
     }
     const channelId = body?.actions?.[0]?.value || '';
@@ -1665,7 +1363,7 @@ export function createHomeHandlers({
   }
 
   async function handlePassthroughTestSubmit({ ack, body, view, client }) {
-    if (!isOwner(body.user.id)) {
+    if (!isAdmin(body.user.id)) {
       await ack();
       return;
     }
@@ -1698,7 +1396,7 @@ export function createHomeHandlers({
       await publishTab(
         client,
         body.user.id,
-        'channels',
+        'more',
         'passthrough',
         `Sent a test entry form to <@${target}>. Nothing gets filed when they fill it in.`,
       );
@@ -1707,7 +1405,7 @@ export function createHomeHandlers({
       await publishTab(
         client,
         body.user.id,
-        'channels',
+        'more',
         'passthrough',
         `I couldn't DM <@${target}>: \`${error?.data?.error || error?.message || 'unknown error'}\`.`,
       );
@@ -1715,7 +1413,7 @@ export function createHomeHandlers({
   }
 
   async function handlePassthroughChannelSubmit({ ack, body, view, client }) {
-    if (!isOwner(body.user.id)) {
+    if (!isAdmin(body.user.id)) {
       await ack();
       return;
     }
@@ -1753,7 +1451,7 @@ export function createHomeHandlers({
     await publishTab(
       client,
       body.user.id,
-      'channels',
+      'more',
       'passthrough',
       posted
         ? `Saved. The entry form button is in <#${channelId}>.`
@@ -1761,19 +1459,12 @@ export function createHomeHandlers({
     );
   }
 
-  app.action('navigate_category_channels', (payload) => handleNavigation('channels', 'daily-update', payload));
-  app.action('navigate_category_huddles', (payload) => handleNavigation('huddles', 'huddle-channels', payload));
-  // Register straight from SUB_TABS with the same action id builder the nav
-  // buttons use, so a new tab can never ship without a handler again.
-  for (const entries of Object.values(SUB_TABS)) {
-    for (const entry of entries) {
-      app.action(subNavigationActionId(entry.id), (payload) => {
-        const value = payload?.body?.actions?.[0]?.value || '';
-        const [category, target] = value.includes('/') ? value.split('/') : ['huddles', entry.id];
-        return handleNavigation(category, target, payload);
-      });
-    }
-  }
+  // One handler for every tab and page, including the buttons on a view that was
+  // drawn before an update. Those go to Home.
+  app.action(/^navigate_/, handleNavigation);
+  app.action('select_channel', handleSelectChannel);
+  // A link. Slack still wants an answer when it is pressed.
+  app.action('open_dashboard', async ({ ack }) => ack());
 
   app.action(HUDDLE_CHANNEL_ACTION_PATTERN, (payload) =>
     handleHuddleChannelAction(huddleChannelOpFromActionId(payload?.body?.actions?.[0]?.action_id), payload),
@@ -1783,7 +1474,11 @@ export function createHomeHandlers({
   app.action('open_daily_update_modal', handleOpenDailyUpdateModal);
   app.action('open_thread_message_modal', handleOpenThreadMessageModal);
   app.action('open_welcome_message_modal', handleOpenWelcomeMessageModal);
-  app.action('open_personal_channel_modal', handleOpenPersonalChannelModal);
+  app.action('open_daily_question_modal', handleOpenDailyQuestionModal);
+  app.action('open_reminder_modal', handleOpenReminderModal);
+  app.action('open_general_modal', handleOpenGeneralModal);
+  app.action('open_sync_modal', handleOpenSyncModal);
+  app.action('open_home_assistant_modal', handleOpenHomeAssistantModal);
   app.action('open_ping_group_modal', handleOpenPingGroupModal);
   app.options('select_ping_user_group', handlePingGroupOptions);
   app.action('send_daily_update', handleSendDailyUpdate);
@@ -1791,13 +1486,10 @@ export function createHomeHandlers({
   app.action(/^huddle_sub_edit_/, handleOpenHuddleNotificationModal);
   app.action(/^huddle_sub_remove_/, handleHuddleSubscriptionRemove);
   app.view('huddle_notification_submit', handleHuddleNotificationSubmit);
-  app.action('save_daily_question_settings', handleSaveDailyQuestionSettings);
   app.action('open_question_test_modal', handleOpenQuestionTestModal);
   app.view('test_daily_question_submit', handleQuestionTestSubmit);
-  app.action('save_welcomer_settings', handleSaveWelcomerSettings);
-  app.action('save_general_settings', handleSaveGeneralSettings);
-  app.action('save_sync_settings', handleSaveSyncSettings);
-  app.action('save_home_assistant_settings', handleSaveHomeAssistantSettings);
+  app.view('edit_sync_submit', handleSaveSyncSettings);
+  app.view('edit_home_assistant_submit', handleSaveHomeAssistantSettings);
   app.action('test_home_assistant_steps', handleTestHomeAssistantSteps);
   app.action('opt_out_of_dag', handleOptOutOfDag);
   app.action('passthrough_add', handlePassthroughAdd);
@@ -1810,7 +1502,9 @@ export function createHomeHandlers({
   app.view('compose_daily_update_submit', handleComposeDailyUpdateSubmit);
   app.view('edit_thread_message_submit', handleEditThreadMessageSubmit);
   app.view('edit_welcome_message_submit', handleEditWelcomeMessageSubmit);
-  app.view('edit_personal_channel_submit', handleEditPersonalChannelSubmit);
+  app.view('edit_daily_question_submit', handleDailyQuestionSubmit);
+  app.view('edit_reminder_submit', handleReminderSubmit);
+  app.view('edit_general_submit', handleGeneralSubmit);
   app.view('edit_ping_group_submit', handleEditPingGroupSubmit);
   app.event('app_home_opened', handleAppHomeOpened);
   app.event('member_joined_channel', handleMemberJoinedChannel);

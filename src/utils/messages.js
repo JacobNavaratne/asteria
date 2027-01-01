@@ -31,6 +31,27 @@ export function neutralizeMentions(value) {
   );
 }
 
+/**
+ * Take out anything that pings a crowd, and leave mentions of one person alone.
+ *
+ * For text a channel manager wrote that the bot posts in their channel. Which
+ * group a Daily Update pings is an admin's choice, so the text around it must
+ * not be another way to ping one.
+ */
+export function neutralizeBroadcasts(value) {
+  return (
+    String(value ?? '')
+      .replace(
+        /<!subteam\^[A-Z0-9]+(?:\|([^>]*))?>/gi,
+        (_match, label) => `@\u200b${String(label || 'group').replace(/^@/, '')}`,
+      )
+      .replace(/<!(channel|here|everyone)(?:\|[^>]*)?>/gi, '@\u200b$1')
+      .replace(/@(channel|here|everyone)\b/gi, '@\u200b$1')
+      // Whatever the steps above left behind, no `<!` may survive.
+      .replace(/<(?=!)/g, '&lt;')
+  );
+}
+
 export function formatUserGroupMention(userGroupId) {
   if (!userGroupId) {
     return '';

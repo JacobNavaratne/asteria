@@ -23,7 +23,7 @@ describe('Daily Update owner masking', () => {
 
     const settings = {
       personal_channel_owner_id: 'UOWNER',
-      personal_channel_id: 'C123',
+      channel_id: 'C123',
       daily_update_ping_user_group_id: 'S123',
       daily_question_include_in_daily_update: false,
       daily_update_thread_enabled: false,
@@ -66,7 +66,7 @@ describe('Daily Update owner masking', () => {
 
     const settings = {
       personal_channel_owner_id: 'UFALLBACK',
-      personal_channel_id: 'C123',
+      channel_id: 'C123',
       daily_update_ping_user_group_id: '',
       daily_question_include_in_daily_update: false,
       daily_update_thread_enabled: false,
@@ -107,7 +107,7 @@ describe('Daily Update owner masking', () => {
 
     const settings = {
       personal_channel_owner_id: 'UOWNER',
-      personal_channel_id: 'C123',
+      channel_id: 'C123',
       daily_update_ping_user_group_id: '',
       daily_question_include_in_daily_update: false,
       daily_update_thread_enabled: true,
@@ -152,7 +152,7 @@ describe('Daily Update owner masking', () => {
 
     const settings = {
       personal_channel_owner_id: 'UOWNER',
-      personal_channel_id: 'C123',
+      channel_id: 'C123',
       daily_update_ping_user_group_id: '',
       daily_question_include_in_daily_update: false,
       daily_update_thread_enabled: true,
@@ -197,7 +197,7 @@ describe('Daily Update owner masking', () => {
 
     const settings = {
       personal_channel_owner_id: 'UNAMETEST',
-      personal_channel_id: 'C123',
+      channel_id: 'C123',
       daily_update_ping_user_group_id: '',
       daily_question_include_in_daily_update: false,
       daily_update_thread_enabled: true,
@@ -211,7 +211,7 @@ describe('Daily Update owner masking', () => {
     };
 
     const result = await sendDailyUpdate(client, settings, draft, '', {
-      sentByUserId: 'UOWNER',
+      sentByUserId: 'UNAMETEST',
     });
 
     assert.equal(client.chat.postMessage.mock.callCount(), 2);
@@ -231,7 +231,7 @@ describe('Daily Update owner masking', () => {
     };
 
     const settings = {
-      personal_channel_id: 'C123',
+      channel_id: 'C123',
       welcome_message_content: 'Welcome!',
       rules_canvas_url: '',
       bot_display_name: 'Stella',
@@ -251,7 +251,7 @@ describe('Daily Update owner masking', () => {
     };
 
     const settings = {
-      personal_channel_id: 'C123',
+      channel_id: 'C123',
       welcome_message_content: JSON.stringify([
         {
           type: 'rich_text_section',
