@@ -589,7 +589,7 @@ function navItems(view, { role, features = {} }) {
   const manager = admin || role === 'manager';
   const groups = [
     {
-      label: 'Asteria',
+      label: 'Home',
       items: [
         ['dashboard', 'Dashboard', true],
         ['wrapped', 'Wrapped', features.wrapped !== false],
@@ -687,7 +687,6 @@ ${THEME_BOOT}
 <div class="admin-shell">
   <aside class="sidebar">
     <a class="brand" href="/dashboard"><span class="brand-mark">${ORBIT_MARK_SVG}</span><span>Asteria</span></a>
-    <div class="sidebar-label">Asteria</div>
     <nav class="side-nav" aria-label="Sections">${navItems(view, { role, features })}</nav>
     <div class="sidebar-foot">
       <div class="user-chip">
