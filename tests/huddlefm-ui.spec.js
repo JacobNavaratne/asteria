@@ -5,6 +5,7 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
 import { createDashboardServer } from '../src/dashboard/server.js';
+import { wrappedYear } from '../src/dashboard/wrapped-data.js';
 import { createStore } from '../src/database/store.js';
 
 const OWNER = 'U0AEYDUCLKF';
@@ -24,7 +25,9 @@ before(async () => {
   store = await createStore(path.join(dir, 'asteria.sqlite'));
   store.updateSettings({ personal_channel_owner_id: OWNER });
   store.upsertHuddleChannel({ channelId: CHANNEL, name: 'tunes', isPrivate: false, enabled: true });
-  const now = Math.floor(Date.now() / 1000);
+  // Seed in the current Wrapped year, which through January is the year that
+  // just ended, so the Wrapped HuddleFM slide test is stable on New Year's Day.
+  const now = Math.floor(Date.UTC(wrappedYear(), 5, 1, 20) / 1000);
   store.upsertHuddle({
     callId: CALL,
     channelId: CHANNEL,
