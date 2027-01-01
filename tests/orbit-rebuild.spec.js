@@ -671,13 +671,13 @@ describe('manual points and admin huddle timeline', () => {
           .status,
         403,
       );
-      const sike = await post(
+      const blocked = await post(
         harness,
         '/api/admin/points',
         { userId: 'UUSER0001', points: 5, reason: 'helped test' },
         fake,
       );
-      assert.equal((await sike.json()).sike, true);
+      assert.equal((await blocked.json()).readOnly, true);
 
       const missing = await post(harness, '/api/admin/points', { userId: 'UUSER0001', points: 5 }, owner);
       assert.equal(missing.status, 400, 'a reason is required');
@@ -814,7 +814,7 @@ describe('admin points panel and feature toggles', () => {
       harness.store.setFakeAdminIds(['UFAKEADM1']);
       const fake = harness.cookieFor('UFAKEADM1');
       const blocked = await post(harness, '/api/admin/features', { features: { wrapped: false } }, fake);
-      assert.equal((await blocked.json()).sike, true);
+      assert.equal((await blocked.json()).readOnly, true);
 
       const res = await post(
         harness,
@@ -877,8 +877,8 @@ describe('AI mention replies', () => {
 
       harness.store.setFakeAdminIds(['UFAKEADM1']);
       const fake = harness.cookieFor('UFAKEADM1');
-      const sike = await post(harness, '/api/admin/ai', { enabled: false }, fake);
-      assert.equal((await sike.json()).sike, true);
+      const blocked = await post(harness, '/api/admin/ai', { enabled: false }, fake);
+      assert.equal((await blocked.json()).readOnly, true);
 
       const saved = await post(
         harness,

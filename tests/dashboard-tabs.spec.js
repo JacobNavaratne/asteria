@@ -250,7 +250,7 @@ describe('tabbed pages', () => {
     assert.equal(channel.restrict_triggers, true, 'the triggers flag survived');
   });
 
-  it('gives a fake admin the view and refuses every write with SIKE', async () => {
+  it('gives a fake admin the view and refuses every write as read only', async () => {
     const FAKE = 'U0FAKEADM1';
     store.setFakeAdminIds([FAKE]);
     const fakeCookie = `asteria_session=${server.auth.completeLogin({
@@ -265,6 +265,7 @@ describe('tabbed pages', () => {
     assert(page.includes('>owner<'), 'and the role pill says owner');
     assert.equal((await get('/users', fakeCookie)).status, 200, 'the users tab opens');
     assert.equal((await get('/j-log', fakeCookie)).status, 200, 'and the channels tab');
+    assert.equal(page.includes('You get view, but not real'), false, 'the old joke overlay is gone');
 
     assert.equal((await get('/api/admin', fakeCookie)).status, 200, 'admin data is readable');
     assert.equal((await get('/api/j-log', fakeCookie)).status, 200, 'the channels page has data');
@@ -287,8 +288,9 @@ describe('tabbed pages', () => {
       const res = await send(route, body, fakeCookie);
       assert.equal(res.status, 403, `${route} is refused`);
       const payload = await res.json();
-      assert.equal(payload.sike, true, `${route} answers with the joke`);
-      assert.match(payload.message, /not real/i);
+      assert.equal(payload.readOnly, true, `${route} is refused as read only`);
+      assert.equal(payload.error, 'Read only');
+      assert.match(payload.message, /cannot make changes/i);
     }
 
     // Nothing changed.
