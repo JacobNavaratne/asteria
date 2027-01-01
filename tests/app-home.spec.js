@@ -5,23 +5,21 @@ import path from 'node:path';
 import { afterEach, describe, it, mock } from 'node:test';
 import { createHomeHandlers } from '../src/app-home/handlers.js';
 import {
+  buildDailyQuestionModal,
   buildDailyUpdateModal,
+  buildGeneralModal,
+  buildHomeAssistantModal,
   buildHuddleChannelModal,
-  buildPersonalChannelModal,
   buildPingGroupModal,
   buildQuestionPreviewModal,
   buildQuestionTestErrorModal,
   buildQuestionTestModal,
+  buildReminderModal,
+  buildSyncModal,
   buildThreadMessageModal,
   buildWelcomeMessageModal,
 } from '../src/app-home/modals.js';
-import {
-  buildHomeView,
-  buildNavigationBlocks,
-  fitHomeView,
-  SUB_TABS,
-  subNavigationActionId,
-} from '../src/app-home/views.js';
+import { buildHomeView, fitHomeView, MORE_PAGES } from '../src/app-home/views.js';
 import { createStore } from '../src/database/store.js';
 
 let createdPaths = [];
@@ -89,1048 +87,371 @@ function createClient() {
   };
 }
 
-const THREAD_TOGGLE_STATE = {
-  daily_update_thread_toggle_block: {
-    daily_update_thread_enabled: {
-      selected_options: [{ value: 'enabled' }],
-    },
+const logger = { error: mock.fn(), warn: mock.fn(), info: mock.fn() };
+const lastView = (client) => client.views.publish.mock.calls.at(-1).arguments[0].view;
+const lastText = (client) => JSON.stringify(lastView(client));
+const ticked = { selected_options: [{ value: 'enabled' }] };
+const richText = (text) => ({
+  rich_text_value: {
+    type: 'rich_text',
+    elements: [{ type: 'rich_text_section', elements: [{ type: 'text', text }] }],
   },
-};
+});
 
-describe('App Home handlers', () => {
-  it('sends the Daily Update from the saved draft and clears it on success', async () => {
+describe('App Home daily messages', () => {
+  // Cmine is run by UMANAGER, Cother by somebody else, and C123 is the owner's.
+  async function setup({ aiService } = {}) {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
     const databasePath = path.join(tempDir, 'asteria.sqlite');
     createdPaths.push(databasePath);
-
     const store = await createStore(databasePath);
-    store.updateSettings({
-      personal_channel_owner_id: 'UOWNER',
-      personal_channel_id: 'C123',
-      daily_update_ping_user_group_id: 'S123',
-      daily_update_thread_enabled: true,
-      daily_update_thread_message: ':thread: here please!!',
-    });
-    store.saveDraft({
-      main_update_text: 'Today update',
-      song_text: 'Song',
-      event_text: 'Event',
-    });
-
+    store.updateSettings({ personal_channel_owner_id: 'UOWNER', personal_channel_id: 'C123', timezone: 'UTC' });
+    store.setAdminIds(['UADMIN']);
+    store.upsertHuddleChannel({ channelId: 'C123', name: 'owner', ownerIds: ['UOWNER'] });
+    store.upsertHuddleChannel({ channelId: 'Cmine', name: 'mine', ownerIds: ['UMANAGER'] });
+    store.upsertHuddleChannel({ channelId: 'Cother', name: 'other', ownerIds: ['USOMEONE'] });
+    const handlers = createHandlerTestHarness({ store, aiService, botChannelIds: ['C123', 'Cmine', 'Cother'] });
     const client = createClient();
-    const handlers = createHandlerTestHarness({ store });
+    const press = (actionId, userId, value) =>
+      handlers[`action:${actionId}`]({
+        ack: mock.fn(),
+        body: { user: { id: userId }, trigger_id: 'T1', actions: [{ action_id: actionId, value }] },
+        client,
+        logger,
+      });
+    const submit = async (callbackId, userId, channelId, values) => {
+      const ack = mock.fn();
+      const view = { id: 'V1', private_metadata: channelId, state: { values } };
+      await handlers[`view:${callbackId}`]({ ack, body: { user: { id: userId }, view }, view, client, logger });
+      return ack.mock.calls[0].arguments[0];
+    };
+    return { store, handlers, client, press, submit };
+  }
 
-    await handlers['action:send_daily_update']({
-      ack: mock.fn(),
-      body: {
-        user: { id: 'UOWNER' },
-        view: {
-          state: {
-            values: THREAD_TOGGLE_STATE,
-          },
-        },
-      },
-      client,
-      logger: { error: mock.fn() },
+  it('lets a manager write and send an update in their own channel', async () => {
+    const { store, client, press, submit } = await setup();
+    await press('open_daily_update_modal', 'UMANAGER', 'Cmine');
+    const modal = client.views.open.mock.calls[0].arguments[0].view;
+    assert.equal(modal.private_metadata, 'Cmine', 'the form remembers its channel');
+
+    await submit('compose_daily_update_submit', 'UMANAGER', 'Cmine', {
+      daily_update_main_block: { daily_update_main_text: richText('We shipped it') },
+      daily_update_song_block: { daily_update_song_text: { value: 'Song' } },
+      daily_update_event_block: { daily_update_event_text: { value: 'Event' } },
     });
+    assert(lastText(client).includes('send_daily_update'), 'Send appears once there is something to send');
+    assert.equal(client.chat.postMessage.mock.callCount(), 0);
 
-    const settings = store.getSettings();
-    assert.equal(settings.daily_update_thread_enabled, true);
-    assert.equal(settings.daily_update_thread_message, ':thread: here please!!');
-
-    assert.equal(client.chat.postMessage.mock.callCount(), 2);
-    const mainCall = client.chat.postMessage.mock.calls[0].arguments[0];
-    assert.equal(mainCall.username, 'Jordan');
-    assert.equal(mainCall.icon_url, 'https://example.com/avatar-192.png');
-    assert(mainCall.text.includes('Today update'));
-    const threadCall = client.chat.postMessage.mock.calls[1].arguments[0];
-    assert.equal(threadCall.thread_ts, undefined);
-    assert.equal(threadCall.username, 'Asteria');
-    assert.equal(store.getDraft().main_update_text, '');
+    await press('send_daily_update', 'UMANAGER', 'Cmine');
+    assert.equal(client.chat.postMessage.mock.callCount(), 1);
+    const post = client.chat.postMessage.mock.calls[0].arguments[0];
+    assert.equal(post.channel, 'Cmine');
+    assert.equal(post.username, 'Jordan', 'it goes out under the name of whoever sent it');
+    assert(post.text.includes('We shipped it'));
+    assert(!post.text.includes('subteam'), 'no ping group is needed');
+    assert.equal(store.getDraft('Cmine').main_update_text, '');
+    const today = new Date().toISOString().slice(0, 10);
+    assert.equal(store.hasDailyUpdateOnDate('Cmine', today), true);
+    assert.equal(store.hasDailyUpdateOnDate('C123', today), false, 'the other channels still need theirs');
     store.close();
   });
 
-  it('does not send a second Daily Update while the first is still sending', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
-    const databasePath = path.join(tempDir, 'asteria.sqlite');
-    createdPaths.push(databasePath);
+  it('keeps everyone out of channels they do not run, whatever the button or form says', async () => {
+    const { store, client, press, submit } = await setup();
+    store.saveDraft('Cother', { main_update_text: 'Not yours' });
+    for (const userId of ['UMANAGER', 'UMEMBER']) {
+      for (const action of [
+        'open_daily_update_modal',
+        'open_daily_question_modal',
+        'open_welcome_message_modal',
+        'open_reminder_modal',
+        'open_thread_message_modal',
+        'open_ping_group_modal',
+        'open_question_test_modal',
+        'open_general_modal',
+        'open_sync_modal',
+        'open_home_assistant_modal',
+        'send_daily_update',
+      ]) {
+        await press(action, userId, 'Cother');
+      }
+      await submit('compose_daily_update_submit', userId, 'Cother', {
+        daily_update_main_block: { daily_update_main_text: richText('Hijacked') },
+      });
+      await submit('edit_welcome_message_submit', userId, 'Cother', {
+        welcomer_enabled_block: { welcomer_enabled: ticked },
+      });
+      await submit('test_daily_question_submit', userId, 'Cother', {});
+    }
+    assert.equal(client.views.open.mock.callCount(), 0);
+    assert.equal(client.chat.postMessage.mock.callCount(), 0);
+    assert.equal(store.getDraft('Cother').main_update_text, 'Not yours');
+    assert.equal(store.getDailySettings('Cother').welcomer_enabled, false);
+    store.close();
+  });
 
-    const store = await createStore(databasePath);
-    store.updateSettings({
-      personal_channel_owner_id: 'UOWNER',
-      personal_channel_id: 'C123',
-      daily_update_ping_user_group_id: 'S123',
-    });
-    store.saveDraft({ main_update_text: 'Today update', song_text: '', event_text: '' });
+  it('lets an admin run any channel, but not see the forms that hold secrets', async () => {
+    const { store, client, press } = await setup();
+    await press('open_daily_question_modal', 'UADMIN', 'Cother');
+    await press('open_ping_group_modal', 'UADMIN', 'Cother');
+    await press('open_general_modal', 'UADMIN', '');
+    assert.equal(client.views.open.mock.callCount(), 3);
+    await press('open_sync_modal', 'UADMIN', '');
+    await press('open_home_assistant_modal', 'UADMIN', '');
+    assert.equal(client.views.open.mock.callCount(), 3);
+    store.close();
+  });
 
-    const client = createClient();
-    // Hold the channel post open so the first click is still in flight when
-    // the second one arrives, which is exactly the double-click case.
-    let releasePost;
-    const postGate = new Promise((resolve) => {
-      releasePost = resolve;
+  it('only lets an admin choose who gets pinged', async () => {
+    const { store, submit } = await setup();
+    const group = { ping_group_block: { select_ping_user_group: { selected_option: { value: 'S999' } } } };
+    await submit('edit_ping_group_submit', 'UMANAGER', 'Cmine', group);
+    assert.equal(store.getDailySettings('Cmine').daily_update_ping_user_group_id, '');
+    await submit('edit_ping_group_submit', 'UADMIN', 'Cmine', group);
+    assert.equal(store.getDailySettings('Cmine').daily_update_ping_user_group_id, 'S999');
+    await submit('edit_ping_group_submit', 'UADMIN', 'Cmine', {});
+    assert.equal(store.getDailySettings('Cmine').daily_update_ping_user_group_id, '', 'and take it away again');
+    store.close();
+  });
+
+  it('does not let a manager ping a crowd by writing the mention out', async () => {
+    const { store, client, press } = await setup();
+    store.saveDraft('Cmine', { main_update_text: '<!channel> and <!subteam^S777> and @here, hi <@UFRIEND>' });
+    await press('send_daily_update', 'UMANAGER', 'Cmine');
+    const { text } = client.chat.postMessage.mock.calls[0].arguments[0];
+    assert.doesNotMatch(text, /<!|@here/);
+    assert(text.includes('<@UFRIEND>'), 'one person can still be mentioned');
+    store.close();
+  });
+
+  it('does not send twice when Send is pressed twice, even by two people', async () => {
+    const { store, client, press } = await setup();
+    store.saveDraft('Cmine', { main_update_text: 'Today' });
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
     });
     client.chat.postMessage = mock.fn(async () => {
-      await postGate;
-      return { ts: '111.222' };
+      await gate;
+      return { ts: '1.1' };
+    });
+    const first = press('send_daily_update', 'UMANAGER', 'Cmine');
+    await press('send_daily_update', 'UADMIN', 'Cmine');
+    assert(lastText(client).includes('still sending'));
+    release();
+    await first;
+    assert.equal(client.chat.postMessage.mock.callCount(), 1);
+    store.close();
+  });
+
+  it('asks for an update to be written before sending one', async () => {
+    const { store, client, press } = await setup();
+    await press('send_daily_update', 'UOWNER', 'C123');
+    assert.equal(client.chat.postMessage.mock.callCount(), 0);
+    assert(lastText(client).includes('Write the update first'));
+    store.close();
+  });
+
+  it('keeps the draft when Slack refuses the post', async () => {
+    const { store, client, press } = await setup();
+    store.saveDraft('Cmine', { main_update_text: 'Today' });
+    client.chat.postMessage = mock.fn(async () => {
+      throw Object.assign(new Error('nope'), { data: { error: 'not_in_channel' } });
+    });
+    await press('send_daily_update', 'UMANAGER', 'Cmine');
+    assert.equal(store.getDraft('Cmine').main_update_text, 'Today');
+    assert(lastText(client).includes('I am not in that channel'));
+    store.close();
+  });
+
+  it('saves each form for its own channel only', async () => {
+    const { store, submit } = await setup();
+    await submit('edit_daily_question_submit', 'UMANAGER', 'Cmine', {
+      daily_question_enabled_block: { daily_question_enabled: ticked },
+      daily_question_prompt_block: { daily_question_prompt: { value: 'Ask about sailing.' } },
+      daily_question_include_block: { daily_question_include_in_update: { selected_options: [] } },
+      daily_question_send_time_block: { daily_question_send_time: { selected_time: '10:30' } },
+      daily_question_reply_block: { daily_question_reply_text: { value: 'Answer below' } },
+    });
+    await submit('edit_welcome_message_submit', 'UMANAGER', 'Cmine', {
+      welcomer_enabled_block: { welcomer_enabled: ticked },
+      welcome_message_block: { welcome_message_content: richText('Hi {user}') },
+      rules_canvas_block: { rules_canvas_url: { value: 'https://rules.example' } },
+    });
+    await submit('edit_thread_message_submit', 'UMANAGER', 'Cmine', {
+      daily_update_thread_toggle_block: { daily_update_thread_enabled: ticked },
+      thread_message_block: { thread_message_content: richText('Thread here') },
+    });
+    const bad = await submit('edit_reminder_submit', 'UMANAGER', 'Cmine', {
+      timezone_block: { timezone: { value: 'Mars/Base' } },
+    });
+    assert.equal(bad.response_action, 'errors', 'a wrong timezone is pointed out in the form');
+    await submit('edit_reminder_submit', 'UMANAGER', 'Cmine', {
+      daily_update_reminder_enabled_block: { daily_update_reminder_enabled: ticked },
+      daily_update_reminder_time_block: { daily_update_reminder_time: { selected_time: '18:15' } },
+      timezone_block: { timezone: { value: 'Europe/London' } },
     });
 
-    const handlers = createHandlerTestHarness({ store });
-    const click = () =>
-      handlers['action:send_daily_update']({
-        ack: mock.fn(),
-        body: { user: { id: 'UOWNER' }, view: { state: { values: {} } } },
+    const mine = store.getDailySettings('Cmine');
+    assert.equal(mine.daily_question_enabled, true);
+    assert.equal(mine.daily_question_prompt, 'Ask about sailing.');
+    assert.equal(mine.daily_question_send_time, '10:30');
+    assert.equal(mine.daily_question_reply_text, 'Answer below');
+    assert.equal(mine.welcomer_enabled, true);
+    assert.equal(mine.rules_canvas_url, 'https://rules.example');
+    assert.equal(mine.daily_update_thread_enabled, true);
+    assert.equal(mine.daily_update_reminder_enabled, true);
+    assert.equal(mine.daily_update_reminder_time, '18:15');
+    assert.equal(mine.timezone, 'Europe/London');
+    assert.equal(mine.contact_user_id, 'UMANAGER', 'the reminder goes to whoever asked for it');
+    assert.equal(store.getDailySettings('Cother').daily_question_enabled, false);
+    assert.equal(store.getSettings().timezone, 'UTC', 'the general timezone is untouched');
+    store.close();
+  });
+
+  it('starts tomorrow when something is switched on after its time', async () => {
+    const { store, client, submit } = await setup();
+    await submit('edit_daily_question_submit', 'UMANAGER', 'Cmine', {
+      daily_question_enabled_block: { daily_question_enabled: ticked },
+      daily_question_send_time_block: { daily_question_send_time: { selected_time: '00:00' } },
+    });
+    assert(lastText(client).includes('starts tomorrow'));
+    const today = new Date().toISOString().slice(0, 10);
+    assert.equal(store.claimScheduledJob(`daily-question:Cmine:${today}`, today), false, 'today is used up');
+    store.close();
+  });
+
+  it('welcomes people only where it is on, and never Asteria or the people who run it', async () => {
+    const { store, handlers, client } = await setup();
+    store.updateDailySettings('Cmine', { welcomer_enabled: true, welcome_message_content: 'Hello {user}' });
+    const join = (user, channel) =>
+      handlers['event:member_joined_channel']({
+        event: { user, channel, event_ts: `${user}.${channel}` },
+        context: { botUserId: 'UBOT' },
         client,
-        logger: { error: mock.fn() },
+        logger,
       });
-
-    const firstClick = click();
-    await click();
-    releasePost();
-    await firstClick;
-
-    assert.equal(client.chat.postMessage.mock.callCount(), 1, 'only one Daily Update was posted');
-    const published = client.views.publish.mock.calls.map((call) => JSON.stringify(call.arguments[0].view.blocks));
-    assert(
-      published.some((blocks) => blocks.includes('still sending')),
-      'the second click is told the send is already running',
-    );
-
-    // The guard clears when the send finishes, so a later click works again.
-    store.saveDraft({ main_update_text: 'Second update', song_text: '', event_text: '' });
-    await click();
-    assert.equal(client.chat.postMessage.mock.callCount(), 2, 'a fresh click sends again afterwards');
-    store.close();
-  });
-
-  it('registers a handler for every navigation button in both menus', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
-    const databasePath = path.join(tempDir, 'asteria.sqlite');
-    createdPaths.push(databasePath);
-
-    const store = await createStore(databasePath);
-    const handlers = createHandlerTestHarness({ store });
-
-    // Every sub tab, straight from the source the buttons are built from.
-    for (const entries of Object.values(SUB_TABS)) {
-      for (const entry of entries) {
-        const actionId = subNavigationActionId(entry.id);
-        assert.equal(typeof handlers[`action:${actionId}`], 'function', `${entry.id} tab has no handler`);
-      }
-    }
-
-    // And every button the nav actually renders resolves to a handler.
-    for (const isAppOwner of [true, false]) {
-      for (const category of Object.keys(SUB_TABS)) {
-        const nav = buildNavigationBlocks({
-          category,
-          sub: SUB_TABS[category][0].id,
-          isAppOwner,
-          isChannelOwner: !isAppOwner,
-        });
-        for (const block of nav) {
-          for (const button of block.elements || []) {
-            assert.equal(
-              typeof handlers[`action:${button.action_id}`],
-              'function',
-              `${button.action_id} button has no handler`,
-            );
-          }
-        }
-      }
-    }
-    store.close();
-  });
-
-  it('requires a composed draft before sending the Daily Update', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
-    const databasePath = path.join(tempDir, 'asteria.sqlite');
-    createdPaths.push(databasePath);
-
-    const store = await createStore(databasePath);
-    store.updateSettings({
-      personal_channel_owner_id: 'UOWNER',
-      personal_channel_id: 'C123',
-      daily_update_ping_user_group_id: 'S123',
-    });
-
-    const client = createClient();
-    const handlers = createHandlerTestHarness({ store });
-
-    await handlers['action:send_daily_update']({
-      ack: mock.fn(),
-      body: {
-        user: { id: 'UOWNER' },
-        view: { state: { values: {} } },
-      },
-      client,
-      logger: { error: mock.fn() },
-    });
-
+    await join('UNEW', 'Cother');
+    await join('UBOT', 'Cmine');
+    await join('UMANAGER', 'Cmine');
     assert.equal(client.chat.postMessage.mock.callCount(), 0);
-    const publishArgs = client.views.publish.mock.calls[0].arguments[0];
-    assert(publishArgs.view.blocks.some((block) => block.elements?.[0]?.text?.includes('Compose a Daily Update')));
+    await join('UNEW', 'Cmine');
+    const post = client.chat.postMessage.mock.calls[0].arguments[0];
+    assert.equal(post.channel, 'Cmine');
+    assert.equal(post.text, 'Hello <@UNEW>');
     store.close();
   });
 
-  it('does not let a non-owner send the Daily Update', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
-    const databasePath = path.join(tempDir, 'asteria.sqlite');
-    createdPaths.push(databasePath);
-
-    const store = await createStore(databasePath);
-    store.updateSettings({
-      personal_channel_owner_id: 'UOWNER',
-      personal_channel_id: 'C123',
-      daily_update_ping_user_group_id: 'S123',
+  it('shows a question without posting it, or posts it in the chosen channel', async () => {
+    const generateDailyQuestion = mock.fn(async () => ({ questionText: 'What is new?', questionHash: 'h' }));
+    const { store, client, submit } = await setup({ aiService: { generateDailyQuestion } });
+    const mode = (value) => ({
+      question_test_mode_block: { question_test_mode: { selected_option: { value } } },
     });
-
-    const client = createClient();
-    const handlers = createHandlerTestHarness({ store });
-
-    await handlers['action:send_daily_update']({
-      ack: mock.fn(),
-      body: {
-        user: { id: 'UNOTOWNER' },
-        view: { state: { values: {} } },
-      },
-      client,
-      logger: { error: mock.fn() },
-    });
-
-    assert.equal(client.views.publish.mock.callCount(), 1);
+    const answered = await submit('test_daily_question_submit', 'UMANAGER', 'Cmine', mode('preview'));
+    assert.equal(answered.view.callback_id, 'question_test_working_view', 'Slack is answered before the AI is asked');
+    assert(JSON.stringify(client.views.update.mock.calls[0].arguments[0]).includes('What is new?'));
     assert.equal(client.chat.postMessage.mock.callCount(), 0);
-    const publishArgs = client.views.publish.mock.calls[0].arguments[0];
-    assert.equal(publishArgs.view.callback_id, 'asteria_home_leaderboard');
-    const navActionIds = publishArgs.view.blocks
-      .flatMap((block) => (block.elements || []).map((element) => element.action_id))
-      .filter(Boolean);
-    assert(navActionIds.includes('navigate_sub_leaderboard'), 'non-owners can still switch between leaderboard');
-    assert(navActionIds.includes('navigate_sub_notifications'), 'and their own notifications tab');
-    assert(!navActionIds.includes('navigate_sub_huddle_channels'), 'but not manager tabs');
+    assert.equal(store.getRecentDailyQuestionTexts('Cmine').length, 0);
+
+    await submit('test_daily_question_submit', 'UMANAGER', 'Cmine', mode('send'));
+    assert.equal(client.chat.postMessage.mock.calls[0].arguments[0].channel, 'Cmine');
+    assert.deepEqual(store.getRecentDailyQuestionTexts('Cmine'), ['What is new?']);
+    assert.deepEqual(store.getRecentDailyQuestionTexts('Cother'), []);
     store.close();
   });
 
-  it('opens the Compose Daily Update modal with a rich text editor', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
-    const databasePath = path.join(tempDir, 'asteria.sqlite');
-    createdPaths.push(databasePath);
+  it('puts a fresh question in the update only when asked to, and the last one if the AI fails', async () => {
+    const generateDailyQuestion = mock.fn(async () => ({ questionText: 'Fresh?', questionHash: 'h' }));
+    const { store, client, press } = await setup({ aiService: { generateDailyQuestion } });
+    const send = async () => {
+      store.saveDraft('Cmine', { main_update_text: 'Today' });
+      await press('send_daily_update', 'UMANAGER', 'Cmine');
+      return client.chat.postMessage.mock.calls.at(-1).arguments[0].text;
+    };
+    assert(!(await send()).includes('Fresh?'));
+    assert.equal(generateDailyQuestion.mock.callCount(), 0);
 
-    const store = await createStore(databasePath);
-    store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
+    store.updateDailySettings('Cmine', { daily_question_include_in_daily_update: true });
+    assert((await send()).includes('Fresh?'));
 
-    const client = createClient();
-    const handlers = createHandlerTestHarness({ store });
-
-    await handlers['action:open_daily_update_modal']({
-      ack: mock.fn(),
-      body: { user: { id: 'UOWNER' }, trigger_id: 'trig-1' },
-      client,
+    generateDailyQuestion.mock.mockImplementation(async () => {
+      throw new Error('AI down');
     });
-
-    const callArgs = client.views.open.mock.calls[0].arguments[0];
-    assert.equal(callArgs.trigger_id, 'trig-1');
-    assert.equal(callArgs.view.type, 'modal');
-    assert(callArgs.view.blocks.some((block) => block.element?.type === 'rich_text_input'));
+    assert((await send()).includes('Fresh?'), 'the last one is used');
     store.close();
   });
 
-  it('saves the Daily Update draft from the compose modal', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
-    const databasePath = path.join(tempDir, 'asteria.sqlite');
-    createdPaths.push(databasePath);
-
-    const store = await createStore(databasePath);
-    store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
-
-    const richTextValue = JSON.stringify([
-      {
-        type: 'rich_text_section',
-        elements: [
-          { type: 'text', text: 'Shipped ', bold: true },
-          { type: 'text', text: 'Asteria' },
-        ],
-      },
-    ]);
-
-    const client = createClient();
-    const handlers = createHandlerTestHarness({ store });
-
-    await handlers['view:compose_daily_update_submit']({
-      ack: mock.fn(),
-      body: { user: { id: 'UOWNER' } },
-      view: {
-        state: {
-          values: {
-            daily_update_main_block: {
-              daily_update_main_text: {
-                type: 'rich_text_input',
-                rich_text_value: { type: 'rich_text', elements: JSON.parse(richTextValue) },
-              },
-            },
-            daily_update_song_block: { daily_update_song_text: { value: 'Song' } },
-            daily_update_event_block: { daily_update_event_text: { value: 'Event' } },
-          },
-        },
-      },
-      client,
-    });
-
-    const draft = store.getDraft();
-    assert.equal(draft.main_update_text, richTextValue);
-    assert.equal(draft.song_text, 'Song');
-    assert.equal(draft.event_text, 'Event');
-    assert.equal(client.views.publish.mock.callCount(), 1);
+  it("keeps the owner's OpenCode spend out of everybody else's channel", async () => {
+    const { store, client, press } = await setup();
+    mock.method(store, 'getOpencodeDay', () => ({ costUsd: 4.2 }));
+    for (const channelId of ['C123', 'Cmine']) {
+      store.saveDraft(channelId, { main_update_text: 'Today' });
+      await press('send_daily_update', 'UOWNER', channelId);
+    }
+    const [owner, other] = client.chat.postMessage.mock.calls.map((call) => call.arguments[0].text);
+    assert(owner.includes('$4.20'));
+    assert(!other.includes('$4.20'));
     store.close();
   });
 
-  it('saves the thread message from the edit modal', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
-    const databasePath = path.join(tempDir, 'asteria.sqlite');
-    createdPaths.push(databasePath);
-
-    const store = await createStore(databasePath);
-    store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
-
-    const richTextValue = JSON.stringify([
-      {
-        type: 'rich_text_section',
-        elements: [{ type: 'text', text: ':thread: ', bold: true }],
-      },
-    ]);
-
-    const client = createClient();
-    const handlers = createHandlerTestHarness({ store });
-
-    await handlers['view:edit_thread_message_submit']({
-      ack: mock.fn(),
-      body: { user: { id: 'UOWNER' } },
-      view: {
-        state: {
-          values: {
-            thread_message_block: {
-              thread_message_content: {
-                type: 'rich_text_input',
-                rich_text_value: { type: 'rich_text', elements: JSON.parse(richTextValue) },
-              },
-            },
-          },
-        },
-      },
-      client,
-    });
-
-    assert.equal(store.getSettings().daily_update_thread_message, richTextValue);
-    store.close();
-  });
-
-  it('saves the welcome message from the edit modal', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
-    const databasePath = path.join(tempDir, 'asteria.sqlite');
-    createdPaths.push(databasePath);
-
-    const store = await createStore(databasePath);
-    store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
-
-    const richTextValue = JSON.stringify([
-      {
-        type: 'rich_text_section',
-        elements: [{ type: 'text', text: 'Welcome to the club!' }],
-      },
-    ]);
-
-    const client = createClient();
-    const handlers = createHandlerTestHarness({ store });
-
-    await handlers['view:edit_welcome_message_submit']({
-      ack: mock.fn(),
-      body: { user: { id: 'UOWNER' } },
-      view: {
-        state: {
-          values: {
-            welcome_message_block: {
-              welcome_message_content: {
-                type: 'rich_text_input',
-                rich_text_value: { type: 'rich_text', elements: JSON.parse(richTextValue) },
-              },
-            },
-          },
-        },
-      },
-      client,
-    });
-
-    assert.equal(store.getSettings().welcome_message_content, richTextValue);
-    store.close();
-  });
-
-  it('saves the personal channel from the settings modal', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
-    const databasePath = path.join(tempDir, 'asteria.sqlite');
-    createdPaths.push(databasePath);
-
-    const store = await createStore(databasePath);
-    store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
-
-    const client = createClient();
-    const handlers = createHandlerTestHarness({ store });
-
-    await handlers['view:edit_personal_channel_submit']({
-      ack: mock.fn(),
-      body: { user: { id: 'UOWNER' } },
-      view: {
-        state: {
-          values: {
-            personal_channel_block: { personal_channel_id: { selected_conversation: 'C456' } },
-          },
-        },
-      },
-      client,
-    });
-
-    assert.equal(store.getSettings().personal_channel_id, 'C456');
-    store.close();
-  });
-
-  it('keeps selects out of the Settings home view and uses modal buttons instead', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
-    const databasePath = path.join(tempDir, 'asteria.sqlite');
-    createdPaths.push(databasePath);
-
-    const store = await createStore(databasePath);
-    store.updateSettings({
-      personal_channel_owner_id: 'UOWNER',
-      personal_channel_id: 'C123',
-    });
-
-    const client = createClient();
-    const handlers = createHandlerTestHarness({ store });
-
-    await handlers.publishTab(client, 'UOWNER', 'channels', 'settings');
-
-    const publishArgs = client.views.publish.mock.calls[0].arguments[0];
-    const viewJson = JSON.stringify(publishArgs.view);
-    assert(!viewJson.includes('conversations_select'));
-    assert(!viewJson.includes('static_select'));
-    assert(publishArgs.view.blocks.some((block) => block.accessory?.action_id === 'open_personal_channel_modal'));
-    assert(publishArgs.view.blocks.some((block) => block.accessory?.action_id === 'open_ping_group_modal'));
-    store.close();
-  });
-
-  it('opens the ping group modal with the current group preselected', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
-    const databasePath = path.join(tempDir, 'asteria.sqlite');
-    createdPaths.push(databasePath);
-
-    const store = await createStore(databasePath);
-    store.updateSettings({
-      personal_channel_owner_id: 'UOWNER',
-      daily_update_ping_user_group_id: 'S123',
-    });
-
-    const client = createClient();
-    client.usergroups.list = mock.fn(async () => ({
-      usergroups: [{ id: 'S123', name: 'Members', handle: 'members' }],
-    }));
-
-    const handlers = createHandlerTestHarness({ store });
-
-    await handlers['action:open_ping_group_modal']({
-      ack: mock.fn(),
-      body: { user: { id: 'UOWNER' }, trigger_id: 'trig-2' },
-      client,
-    });
-
-    const callArgs = client.views.open.mock.calls[0].arguments[0];
-    assert.equal(callArgs.view.callback_id, 'edit_ping_group_submit');
-    const select = callArgs.view.blocks.find((block) => block.element?.type === 'external_select');
-    assert(select);
-    assert.equal(select.element.initial_option.value, 'S123');
-    store.close();
-  });
-
-  it('returns matching user group options for the searchable select', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
-    const databasePath = path.join(tempDir, 'asteria.sqlite');
-    createdPaths.push(databasePath);
-
-    const store = await createStore(databasePath);
-    store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
-
-    const client = createClient();
+  it('searches the ping groups without asking Slack on every key', async () => {
+    const { store, handlers, client, press } = await setup();
     client.usergroups.list = mock.fn(async () => ({
       usergroups: [
         { id: 'S111', name: 'Hack Clubbers', handle: 'clubbers' },
         { id: 'S222', name: 'Leads', handle: 'leads' },
       ],
     }));
-
-    const handlers = createHandlerTestHarness({ store });
-    // The list is fetched when the dialog opens. Typing in the box then
-    // searches that list, and does not ask Slack again on every keystroke.
-    await handlers['action:open_ping_group_modal']({
-      ack: mock.fn(),
-      body: { user: { id: 'UOWNER' }, trigger_id: 'T1' },
-      client,
-    });
-    const listCallsAfterOpening = client.usergroups.list.mock.callCount();
-    assert.equal(listCallsAfterOpening, 1);
-
-    let ackedOptions = null;
+    store.updateDailySettings('Cmine', { daily_update_ping_user_group_id: 'S111' });
+    await press('open_ping_group_modal', 'UADMIN', 'Cmine');
+    const modal = client.views.open.mock.calls[0].arguments[0].view;
+    assert.equal(modal.blocks[0].element.initial_option.value, 'S111');
+    let found;
     await handlers['options:select_ping_user_group']({
       ack: (options) => {
-        ackedOptions = options;
+        found = options;
       },
       payload: { value: 'leads' },
       client,
     });
-
-    assert.equal(ackedOptions.options.length, 1);
-    assert.equal(ackedOptions.options[0].value, 'S222');
-    assert.equal(client.usergroups.list.mock.callCount(), listCallsAfterOpening);
-    store.close();
-  });
-
-  it('saves the ping group from the modal', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
-    const databasePath = path.join(tempDir, 'asteria.sqlite');
-    createdPaths.push(databasePath);
-
-    const store = await createStore(databasePath);
-    store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
-
-    const client = createClient();
-    const handlers = createHandlerTestHarness({ store });
-
-    await handlers['view:edit_ping_group_submit']({
-      ack: mock.fn(),
-      body: { user: { id: 'UOWNER' } },
-      view: {
-        state: {
-          values: {
-            ping_group_block: {
-              select_ping_user_group: { type: 'external_select', selected_option: { value: 'S999' } },
-            },
-          },
-        },
-      },
-      client,
-    });
-
-    assert.equal(store.getSettings().daily_update_ping_user_group_id, 'S999');
-    store.close();
-  });
-
-  it('opens the Daily Question test modal with preview and send options', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
-    const databasePath = path.join(tempDir, 'asteria.sqlite');
-    createdPaths.push(databasePath);
-
-    const store = await createStore(databasePath);
-    store.updateSettings({
-      personal_channel_owner_id: 'UOWNER',
-      personal_channel_id: 'C123',
-      daily_question_enabled: true,
-    });
-
-    const client = createClient();
-    const handlers = createHandlerTestHarness({ store });
-
-    await handlers['action:open_question_test_modal']({
-      ack: mock.fn(),
-      body: { user: { id: 'UOWNER' }, trigger_id: 'trig-9' },
-      client,
-    });
-
-    const callArgs = client.views.open.mock.calls[0].arguments[0];
-    assert.equal(callArgs.view.callback_id, 'test_daily_question_submit');
-    const radio = callArgs.view.blocks.find((block) => block.element?.type === 'radio_buttons');
-    assert(radio);
-    assert.deepEqual(radio.element.options.map((option) => option.value).sort(), ['preview', 'send']);
-    store.close();
-  });
-
-  it('does not let a non-owner open the Daily Question test modal', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
-    const databasePath = path.join(tempDir, 'asteria.sqlite');
-    createdPaths.push(databasePath);
-
-    const store = await createStore(databasePath);
-    store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
-
-    const client = createClient();
-    const handlers = createHandlerTestHarness({
-      store,
-      aiService: {
-        generateDailyQuestion: mock.fn(),
-      },
-    });
-
-    await handlers['action:open_question_test_modal']({
-      ack: mock.fn(),
-      body: { user: { id: 'UNOTOWNER' }, trigger_id: 'trig-9' },
-      client,
-    });
-
-    assert.equal(client.views.open.mock.callCount(), 0);
-    assert.equal(client.chat.postMessage.mock.callCount(), 0);
-    store.close();
-  });
-
-  it('previews a generated Daily Question without posting or recording it', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
-    const databasePath = path.join(tempDir, 'asteria.sqlite');
-    createdPaths.push(databasePath);
-
-    const store = await createStore(databasePath);
-    store.updateSettings({
-      personal_channel_owner_id: 'UOWNER',
-      personal_channel_id: 'C123',
-      daily_question_enabled: true,
-    });
-
-    const client = createClient();
-    const generateDailyQuestion = mock.fn(async () => ({
-      questionText: 'What are you curious about?',
-      questionHash: 'hash123',
-    }));
-    const handlers = createHandlerTestHarness({ store, aiService: { generateDailyQuestion } });
-
-    let ackArgs = null;
-    let generatedBeforeAck = null;
-    await handlers['view:test_daily_question_submit']({
-      ack: (args) => {
-        ackArgs = args;
-        generatedBeforeAck = generateDailyQuestion.mock.callCount();
-      },
-      body: { user: { id: 'UOWNER' }, view: { id: 'V1' } },
-      view: {
-        id: 'V1',
-        state: {
-          values: {
-            question_test_mode_block: {
-              question_test_mode: { selected_option: { value: 'preview' } },
-            },
-          },
-        },
-      },
-      client,
-      logger: { error: mock.fn(), warn: mock.fn() },
-    });
-
-    // Slack is answered before the AI is asked, so a slow answer cannot turn
-    // into a "trouble connecting" error on a request that then succeeds.
-    assert.equal(generatedBeforeAck, 0);
-    assert.equal(ackArgs.response_action, 'update');
-    assert.equal(ackArgs.view.callback_id, 'question_test_working_view');
-    assert.equal(client.views.update.mock.callCount(), 1);
-    const shown = client.views.update.mock.calls[0].arguments[0];
-    assert.equal(shown.view_id, 'V1');
-    assert.equal(shown.view.callback_id, 'question_preview_view');
-    assert(shown.view.blocks.some((block) => block.text?.text.includes('What are you curious about?')));
-    assert.equal(client.chat.postMessage.mock.callCount(), 0);
-    assert.equal(store.getRecentDailyQuestionTexts(5).length, 0);
-    store.close();
-  });
-
-  it('sends a generated Daily Question to the channel when send is chosen', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
-    const databasePath = path.join(tempDir, 'asteria.sqlite');
-    createdPaths.push(databasePath);
-
-    const store = await createStore(databasePath);
-    store.updateSettings({
-      personal_channel_owner_id: 'UOWNER',
-      personal_channel_id: 'C123',
-      daily_question_enabled: true,
-    });
-
-    const client = createClient();
-    const handlers = createHandlerTestHarness({
-      store,
-      aiService: {
-        generateDailyQuestion: mock.fn(async () => ({
-          questionText: 'What are you curious about?',
-          questionHash: 'hash123',
-        })),
-      },
-    });
-
-    await handlers['view:test_daily_question_submit']({
-      ack: mock.fn(),
-      body: { user: { id: 'UOWNER' } },
-      view: {
-        state: {
-          values: {
-            question_test_mode_block: {
-              question_test_mode: { selected_option: { value: 'send' } },
-            },
-          },
-        },
-      },
-      client,
-      logger: { error: mock.fn() },
-    });
-
-    assert.equal(client.chat.postMessage.mock.callCount(), 1);
-    const callArgs = client.chat.postMessage.mock.calls[0].arguments[0];
-    assert(callArgs.text.includes('❓ Daily Question'));
-    assert(callArgs.text.includes('What are you curious about?'));
-    assert.equal(callArgs.icon_emoji, undefined);
-
-    const recentQuestions = store.getRecentDailyQuestionTexts(5);
-    assert(recentQuestions.some((question) => question.includes('What are you curious about?')));
-
-    const publishArgs = client.views.publish.mock.calls[0].arguments[0];
-    assert(publishArgs.view.blocks.some((block) => block.elements?.[0]?.text?.includes('Test Daily Question sent')));
-    store.close();
-  });
-
-  it('saves the AI prompt from the Daily Question tab', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
-    const databasePath = path.join(tempDir, 'asteria.sqlite');
-    createdPaths.push(databasePath);
-
-    const store = await createStore(databasePath);
-    store.updateSettings({
-      personal_channel_owner_id: 'UOWNER',
-      daily_question_enabled: true,
-      daily_question_send_time: '09:00',
-    });
-
-    const client = createClient();
-    const handlers = createHandlerTestHarness({ store });
-
-    await handlers['action:save_daily_question_settings']({
-      ack: mock.fn(),
-      body: {
-        user: { id: 'UOWNER' },
-        view: {
-          state: {
-            values: {
-              daily_question_enabled_block: {
-                daily_question_enabled: { selected_options: [{ value: 'enabled' }] },
-              },
-              daily_question_prompt_block: {
-                daily_question_prompt: { value: 'Ask a question about sailing in one sentence.' },
-              },
-              daily_question_include_block: { daily_question_include_in_update: { selected_options: [] } },
-              daily_question_send_time_block: { daily_question_send_time: { value: '10:30' } },
-            },
-          },
-        },
-      },
-      client,
-    });
-
-    const settings = store.getSettings();
-    assert.equal(settings.daily_question_prompt, 'Ask a question about sailing in one sentence.');
-    assert.equal(settings.daily_question_send_time, '10:30');
-    assert.equal(settings.daily_question_enabled, true);
-    store.close();
-  });
-
-  it('saves the bot name from the general settings tab', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
-    const databasePath = path.join(tempDir, 'asteria.sqlite');
-    createdPaths.push(databasePath);
-
-    const store = await createStore(databasePath);
-    store.updateSettings({
-      personal_channel_owner_id: 'UOWNER',
-      timezone: 'UTC',
-      daily_update_reminder_enabled: true,
-      daily_update_reminder_time: '17:00',
-    });
-
-    const client = createClient();
-    const handlers = createHandlerTestHarness({ store });
-
-    await handlers['action:save_general_settings']({
-      ack: mock.fn(),
-      body: {
-        user: { id: 'UOWNER' },
-        view: {
-          state: {
-            values: {
-              bot_name_block: { bot_display_name: { value: '  Stella  ' } },
-              timezone_block: { timezone: { value: 'UTC' } },
-              daily_update_reminder_enabled_block: {
-                daily_update_reminder_enabled: { selected_options: [{ value: 'enabled' }] },
-              },
-              daily_update_reminder_time_block: { daily_update_reminder_time: { value: '17:00' } },
-            },
-          },
-        },
-      },
-      client,
-    });
-
-    assert.equal(store.getSettings().bot_display_name, 'Stella');
-    store.close();
-  });
-
-  it('shows the bot name input in the settings tab', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
-    const databasePath = path.join(tempDir, 'asteria.sqlite');
-    createdPaths.push(databasePath);
-
-    const store = await createStore(databasePath);
-    store.updateSettings({ personal_channel_owner_id: 'UOWNER', bot_display_name: 'Stella' });
-
-    const client = createClient();
-    const handlers = createHandlerTestHarness({ store });
-
-    await handlers.publishTab(client, 'UOWNER', 'channels', 'settings');
-
-    const publishArgs = client.views.publish.mock.calls[0].arguments[0];
-    const botNameInput = publishArgs.view.blocks.find((block) => block.block_id === 'bot_name_block');
-    assert(botNameInput);
-    assert.equal(botNameInput.element.action_id, 'bot_display_name');
-    assert.equal(botNameInput.element.initial_value, 'Stella');
-    store.close();
-  });
-
-  it('shows the editable AI prompt and no topic selectors in the Daily Question tab', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
-    const databasePath = path.join(tempDir, 'asteria.sqlite');
-    createdPaths.push(databasePath);
-
-    const store = await createStore(databasePath);
-    store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
-
-    const client = createClient();
-    const handlers = createHandlerTestHarness({ store });
-
-    await handlers.publishTab(client, 'UOWNER', 'channels', 'daily-question');
-
-    const publishArgs = client.views.publish.mock.calls[0].arguments[0];
-    const viewJson = JSON.stringify(publishArgs.view);
-    assert(!viewJson.includes('multi_static_select'));
-    assert(!viewJson.includes('daily_question_tone'));
-    assert(!viewJson.includes('daily_question_custom_instructions'));
-
-    const promptInput = publishArgs.view.blocks.find((block) => block.block_id === 'daily_question_prompt_block');
-    assert(promptInput);
-    assert.equal(promptInput.element.action_id, 'daily_question_prompt');
-    assert.equal(promptInput.element.multiline, true);
-    assert(promptInput.element.initial_value.length > 0);
-
-    const testButton = publishArgs.view.blocks.find((block) =>
-      block.elements?.some((element) => element.action_id === 'open_question_test_modal'),
+    assert.deepEqual(
+      found.options.map((option) => option.value),
+      ['S222'],
     );
-    assert(testButton);
+    assert.equal(client.usergroups.list.mock.callCount(), 1);
     store.close();
   });
 
-  it('generates a fresh AI question for every Daily Update even when the automatic Daily Question is off', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
-    const databasePath = path.join(tempDir, 'asteria.sqlite');
-    createdPaths.push(databasePath);
-
-    const store = await createStore(databasePath);
-    store.updateSettings({
-      personal_channel_owner_id: 'UOWNER',
-      personal_channel_id: 'C123',
-      daily_update_ping_user_group_id: 'S123',
-      daily_question_enabled: false,
-      daily_question_include_in_daily_update: true,
-    });
-    store.saveDraft({ main_update_text: 'Today update' });
-
-    const generateDailyQuestion = mock.fn(async () => ({
-      questionText: 'What did you ship today?',
-      questionHash: 'hash-fresh',
-    }));
-
-    const client = createClient();
-    const handlers = createHandlerTestHarness({ store, aiService: { generateDailyQuestion } });
-
-    await handlers['action:send_daily_update']({
-      ack: mock.fn(),
-      body: { user: { id: 'UOWNER' }, view: { state: { values: {} } } },
-      client,
-      logger: { error: mock.fn() },
-    });
-
-    assert.equal(generateDailyQuestion.mock.callCount(), 1);
-    const mainCall = client.chat.postMessage.mock.calls[0].arguments[0];
-    assert(mainCall.text.includes('What did you ship today?'));
-    assert(store.getRecentDailyQuestionTexts(5).some((question) => question.includes('What did you ship today?')));
+  it('saves the general settings for an admin', async () => {
+    const { store, submit } = await setup();
+    const values = {
+      bot_name_block: { bot_display_name: { value: '  Stella  ' } },
+      timezone_block: { timezone: { value: 'Europe/London' } },
+      personal_channel_block: { personal_channel_id: { selected_conversation: 'C456' } },
+    };
+    await submit('edit_general_submit', 'UMANAGER', '', values);
+    assert.equal(store.getSettings().bot_display_name, 'Asteria');
+    await submit('edit_general_submit', 'UADMIN', '', values);
+    assert.equal(store.getSettings().bot_display_name, 'Stella');
+    assert.equal(store.getSettings().personal_channel_id, 'C456');
     store.close();
   });
 
-  it('does not ask the AI for a question at all when Include in Daily Update is off', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
-    const databasePath = path.join(tempDir, 'asteria.sqlite');
-    createdPaths.push(databasePath);
-
-    const store = await createStore(databasePath);
-    store.updateSettings({
-      personal_channel_owner_id: 'UOWNER',
-      personal_channel_id: 'C123',
-      daily_update_ping_user_group_id: 'S123',
-      daily_question_enabled: false,
-      daily_question_include_in_daily_update: false,
-    });
-    store.saveDraft({ main_update_text: 'Today update' });
-
-    const generateDailyQuestion = mock.fn(async () => ({
-      questionText: 'What did you ship today?',
-      questionHash: 'hash-fresh',
-    }));
-
-    const client = createClient();
-    const handlers = createHandlerTestHarness({ store, aiService: { generateDailyQuestion } });
-
-    await handlers['action:send_daily_update']({
-      ack: mock.fn(),
-      body: { user: { id: 'UOWNER' }, view: { state: { values: {} } } },
-      client,
-      logger: { error: mock.fn() },
-    });
-
-    assert.equal(generateDailyQuestion.mock.callCount(), 0);
-    const mainCall = client.chat.postMessage.mock.calls[0].arguments[0];
-    assert(!mainCall.text.includes('What did you ship today?'));
-    assert.equal(store.getRecentDailyQuestionTexts(5).length, 0);
-    store.close();
-  });
-
-  it('falls back to the last recorded question when AI generation fails during a Daily Update', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
-    const databasePath = path.join(tempDir, 'asteria.sqlite');
-    createdPaths.push(databasePath);
-
-    const store = await createStore(databasePath);
-    store.updateSettings({
-      personal_channel_owner_id: 'UOWNER',
-      personal_channel_id: 'C123',
-      daily_update_ping_user_group_id: 'S123',
-      daily_question_include_in_daily_update: true,
-    });
-    store.saveDraft({ main_update_text: 'Today update' });
-    store.recordDailyQuestion({
-      localDate: '2026-01-01',
-      questionText: 'Previous question?',
-      topics: [],
-      tone: '',
-      customInstructions: '',
-      questionHash: 'hash-past',
-      messageTs: '1.1',
-      sentAtUtc: '2026-01-01T10:00:00.000Z',
-    });
-
-    const generateDailyQuestion = mock.fn(async () => {
-      throw new Error('AI down');
-    });
-
-    const client = createClient();
-    const handlers = createHandlerTestHarness({ store, aiService: { generateDailyQuestion } });
-
-    await handlers['action:send_daily_update']({
-      ack: mock.fn(),
-      body: { user: { id: 'UOWNER' }, view: { state: { values: {} } } },
-      client,
-      logger: { error: mock.fn() },
-    });
-
-    const mainCall = client.chat.postMessage.mock.calls[0].arguments[0];
-    assert(mainCall.text.includes('Previous question?'));
-    store.close();
-  });
-
-  it('only lists huddles in channels Asteria is a member of on the huddles tab', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
-    const databasePath = path.join(tempDir, 'asteria.sqlite');
-    createdPaths.push(databasePath);
-
-    const store = await createStore(databasePath);
-    store.updateSettings({
-      personal_channel_owner_id: 'UOWNER',
-      personal_channel_id: 'C123',
-    });
-
-    store.upsertHuddle({
-      callId: 'R1',
-      channelId: 'C123',
-      startedAt: 1754300000,
-      endedAt: 1754301000,
-    });
-    store.upsertHuddle({
-      callId: 'R2',
-      startedAt: 1754213600,
-    });
-
-    const client = createClient();
-    const handlers = createHandlerTestHarness({ store });
-
-    await handlers.publishTab(client, 'UOWNER', 'huddles', 'huddles');
-
-    const publishArgs = client.views.publish.mock.calls[0].arguments[0];
-    const messageText = publishArgs.view.blocks.filter((block) => block.type === 'section').at(-1).text.text;
-    assert(messageText.includes('<#C123>'));
-    assert(!messageText.includes('unknown channel'));
-    store.close();
-  });
-
-  it('links each huddle to its own page when a public host is configured', async () => {
-    const { store } = await (async () => {
-      const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-overview-'));
-      const databasePath = path.join(tempDir, 'asteria.sqlite');
-      createdPaths.push(databasePath);
-      const created = await createStore(databasePath);
-      created.updateSettings({ personal_channel_owner_id: 'UOWNER', timezone: 'UTC' });
-      return { store: created };
-    })();
-    store.upsertHuddle({
-      callId: 'R2',
-      channelId: 'C123',
-      channelName: 'general',
-      startedAt: 1754213600,
-      endedAt: 1754217200,
-    });
-
-    const client = createClient();
-    const handlers = createHandlerTestHarness({
-      store,
-      publicUrl: 'https://asteria.test',
-    });
-    await handlers.publishTab(client, 'UOWNER', 'huddles', 'huddles');
-
-    const view = client.views.publish.mock.calls.at(-1).arguments[0].view;
-    const text = view.blocks.filter((block) => block.type === 'section').at(-1).text.text;
-    assert(text.includes('<https://asteria.test/R2|open stats>'), 'the overview links to the huddle page');
-    assert(!text.includes('DM prompt'), 'and does not claim a prompt arrives by DM');
-    store.close();
-  });
-
-  it('shows no link rather than a broken one when no public host is set', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-overview-'));
-    const databasePath = path.join(tempDir, 'asteria.sqlite');
-    createdPaths.push(databasePath);
-    const store = await createStore(databasePath);
-    store.updateSettings({ personal_channel_owner_id: 'UOWNER', timezone: 'UTC' });
-    store.upsertHuddle({
-      callId: 'R2',
-      channelId: 'C123',
-      channelName: 'general',
-      startedAt: 1754213600,
-      endedAt: 1754217200,
-    });
-
-    const client = createClient();
-    const handlers = createHandlerTestHarness({ store, publicUrl: '' });
-    await handlers.publishTab(client, 'UOWNER', 'huddles', 'huddles');
-
-    const view = client.views.publish.mock.calls.at(-1).arguments[0].view;
-    const text = view.blocks.filter((block) => block.type === 'section').at(-1).text.text;
-    assert(!text.includes('/huddle/'), 'no link at all, rather than one that 404s');
+  it('links recent huddles to their pages, and leaves the link out with no public host', async () => {
+    const { store, handlers, client } = await setup();
+    store.upsertHuddle({ callId: 'R2', channelId: 'C123', startedAt: 1754213600, endedAt: 1754217200 });
+    await handlers.publishTab(client, 'UADMIN', 'more', 'recent');
+    assert(lastText(client).includes('<#C123>'));
+    assert(!lastText(client).includes('open stats'));
+    const linked = createHandlerTestHarness({ store, publicUrl: 'https://asteria.test' });
+    await linked.publishTab(client, 'UADMIN', 'more', 'recent');
+    assert(lastText(client).includes('<https://asteria.test/R2|open stats>'));
     store.close();
   });
 });
 
-describe('App Home categories and huddle channel controls', () => {
+describe('App Home tabs and huddle channel controls', () => {
   async function createHarness({ ownerId = 'UOWNER', botChannelIds = ['Crandom', 'Csecond'] } = {}) {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-categories-'));
     const databasePath = path.join(tempDir, 'asteria.sqlite');
@@ -1150,37 +471,99 @@ describe('App Home categories and huddle channel controls', () => {
     );
   }
 
-  it('gives the app owner two category tabs, each with sub-tabs', async () => {
+  it('gives each person the tabs they can use, in the same order', async () => {
     const { store, handlers, client } = await createHarness();
+    store.setAdminIds(['UADMIN']);
+    store.upsertHuddleChannel({ channelId: 'Crandom', ownerIds: ['UMANAGER'] });
+    const tabs = async (userId) => {
+      await handlers.publishTab(client, userId, 'home');
+      return lastView(client)
+        .blocks.find((block) => block.block_id === 'navigation')
+        .elements.map((element) => element.action_id.replace('navigate_', ''));
+    };
+    assert.deepEqual(await tabs('UMEMBER'), ['home', 'notifications']);
+    assert.deepEqual(await tabs('UMANAGER'), ['home', 'channels', 'notifications']);
+    assert.deepEqual(await tabs('UADMIN'), ['home', 'channels', 'notifications', 'more']);
+    assert.deepEqual(await tabs('UOWNER'), ['home', 'channels', 'notifications', 'more']);
 
-    await handlers.publishTab(client, 'UOWNER', 'channels', 'daily-update');
-    let labels = buttonLabels(client.views.publish.mock.calls.at(-1).arguments[0].view.blocks);
-    assert(labels.includes('Asteria Channel Management'), 'category tab');
-    assert(labels.includes('Asteria Huddles'), 'category tab');
-    assert(labels.includes('Daily Update'), 'sub-category tab');
-    assert(labels.includes('Daily Question'));
-    assert(!labels.includes('Logs'), 'the channels category has no Logs sub-tab');
-
-    await handlers.publishTab(client, 'UOWNER', 'huddles', 'huddle-channels');
-    labels = buttonLabels(client.views.publish.mock.calls.at(-1).arguments[0].view.blocks);
-    assert(labels.includes('Channels'), 'huddle channel controls sub-tab');
-    assert(labels.includes('Leaderboard'));
-    assert(labels.includes('Logs'));
-    assert(!labels.includes('Welcomer'), 'no channel-manager sub-tabs leak into huddles');
+    await handlers.publishTab(client, 'UADMIN', 'more');
+    assert(lastText(client).includes('more/logs'));
+    assert(!lastText(client).includes('more/sync'), 'an admin is not offered the pages with secrets');
+    await handlers.publishTab(client, 'UADMIN', 'more', 'sync');
+    assert.equal(lastView(client).callback_id, 'asteria_home_more', 'nor shown them when asking directly');
+    await handlers.publishTab(client, 'UOWNER', 'more');
+    assert(lastText(client).includes('more/sync'));
     store.close();
   });
 
-  it('shows a non-owner who owns a channel the huddle category only', async () => {
+  it('answers every navigation button it draws, including ones from before an update', async () => {
     const { store, handlers, client } = await createHarness();
-    store.upsertHuddleChannel({ channelId: 'Crandom', ownerIds: ['UOWNER', 'UOTHER'] });
+    await handlers.publishTab(client, 'UOWNER', 'channels', 'daily');
+    const buttons = lastView(client)
+      .blocks.flatMap((block) => block.elements || [])
+      .filter((element) => element.action_id?.startsWith('navigate_'));
+    assert(buttons.length >= 6);
+    for (const { action_id, value } of [
+      ...buttons,
+      { action_id: 'navigate_sub_daily_update', value: 'channels/daily-update' },
+      { action_id: 'navigate_category_huddles', value: 'huddles' },
+    ]) {
+      const before = client.views.publish.mock.callCount();
+      await handlers['action:/^navigate_/']({
+        ack: mock.fn(),
+        body: { user: { id: 'UOWNER' }, actions: [{ action_id, value }] },
+        client,
+      });
+      assert.equal(client.views.publish.mock.callCount(), before + 1, action_id);
+    }
+    store.close();
+  });
 
-    await handlers.publishTab(client, 'UOTHER', 'huddles', 'huddle-channels');
-    const view = client.views.publish.mock.calls.at(-1).arguments[0].view;
-    const labels = buttonLabels(view.blocks);
-    assert.equal(view.callback_id, 'asteria_home_huddle_channels');
-    assert(labels.includes('Asteria Huddles'));
-    assert(!labels.includes('Asteria Channel Management'), 'no channel manager for a non app owner');
-    assert(!labels.includes('Logs'), 'logs stay app-owner only');
+  it('switches channel from the picker and stays on the same page', async () => {
+    const { store, handlers, client } = await createHarness();
+    store.upsertHuddleChannel({ channelId: 'Crandom', name: 'random', ownerIds: ['UMANAGER'] });
+    store.upsertHuddleChannel({ channelId: 'Csecond', name: 'second', ownerIds: ['UMANAGER'] });
+    store.upsertHuddleChannel({ channelId: 'Ctheirs', name: 'theirs', ownerIds: ['USOMEONE'] });
+    const pick = (value) =>
+      handlers['action:select_channel']({
+        ack: mock.fn(),
+        body: { user: { id: 'UMANAGER' }, actions: [{ selected_option: { value } }] },
+        client,
+      });
+    await handlers.publishTab(client, 'UMANAGER', 'channels', 'daily');
+    assert(lastText(client).includes('*<#Crandom>*'));
+    await pick('Csecond');
+    assert(lastText(client).includes('*<#Csecond>*'));
+    assert.equal(lastView(client).callback_id, 'asteria_home_channels_daily');
+    await pick('Ctheirs');
+    assert(!lastText(client).includes('Ctheirs'), 'a channel that is not theirs changes nothing');
+    store.close();
+  });
+
+  it('fits more channels in the picker than one Slack menu holds', async () => {
+    const ids = Array.from({ length: 230 }, (_unused, index) => `C${String(index).padStart(4, '0')}`);
+    const { store, handlers, client } = await createHarness({ botChannelIds: ids });
+    await handlers.publishTab(client, 'UOWNER', 'channels', 'huddles');
+    const picker = lastView(client)
+      .blocks.flatMap((block) => block.elements || [])
+      .find((element) => element.action_id === 'select_channel');
+    assert.deepEqual(
+      picker.option_groups.map((group) => group.options.length),
+      [100, 100, 30],
+    );
+    assert(picker.initial_option);
+    store.close();
+  });
+
+  it('shows everyone their own points and place', async () => {
+    const { store, handlers, client } = await createHarness();
+    store.awardHuddlePoints('UTOP', 30, 'Crandom');
+    store.awardHuddlePoints('UMEMBER', 12, 'Crandom');
+    await handlers.publishTab(client, 'UMEMBER', 'home');
+    assert(lastText(client).includes('You have 12 points'));
+    assert(lastText(client).includes('number 2 of 2'));
+    await handlers.publishTab(client, 'UNEW', 'home');
+    assert(lastText(client).includes('no points yet'));
     store.close();
   });
 
@@ -1189,33 +572,31 @@ describe('App Home categories and huddle channel controls', () => {
     store.upsertHuddleChannel({ channelId: 'Crandom', name: 'random', ownerIds: ['UOWNER'] });
     store.upsertHuddleChannel({ channelId: 'Csecond', name: 'second', ownerIds: ['UOWNER'] });
 
-    const subTabs = [
-      'daily-update',
-      'daily-question',
-      'welcomer',
-      'home-assistant',
-      'sync',
-      'settings',
-      'delete',
-      'huddle-channels',
-      'huddles',
-      'leaderboard',
-      'logs',
+    store.saveDraft('Crandom', { main_update_text: 'Today' });
+    const pages = [
+      ['home', ''],
+      ['channels', 'huddles'],
+      ['channels', 'daily'],
+      ['notifications', ''],
+      ['more', ''],
+      ...MORE_PAGES.map((entry) => ['more', entry.id]),
     ];
-    for (const sub of subTabs) {
-      for (const category of ['channels', 'huddles']) {
-        await handlers.publishTab(client, 'UOWNER', category, sub);
-        const view = client.views.publish.mock.calls.at(-1).arguments[0].view;
-        const ids = view.blocks.map((block) => block.block_id).filter(Boolean);
-        const duplicates = ids.filter((id, index) => ids.indexOf(id) !== index);
-        assert.deepEqual(duplicates, [], `${category}/${sub} repeats a block_id`);
-
-        const actionIds = view.blocks.flatMap((block) =>
-          (block.elements || []).map((element) => element.action_id).filter(Boolean),
-        );
-        const duplicateActions = actionIds.filter((id, index) => actionIds.indexOf(id) !== index);
-        assert.deepEqual(duplicateActions, [], `${category}/${sub} repeats an action_id`);
+    for (const [tab, page] of pages) {
+      await handlers.publishTab(client, 'UOWNER', tab, page);
+      const { blocks } = lastView(client);
+      const ids = blocks.map((block) => block.block_id).filter(Boolean);
+      assert.equal(new Set(ids).size, ids.length, `${tab}/${page} repeats a block_id`);
+      const elements = blocks.flatMap((block) => [...(block.elements || []), block.accessory].filter(Boolean));
+      for (const block of blocks.filter((entry) => entry.type === 'actions')) {
+        const actionIds = block.elements.map((element) => element.action_id);
+        assert.equal(new Set(actionIds).size, actionIds.length, `${tab}/${page} repeats an action_id`);
+        assert(actionIds.length > 0, `${tab}/${page} has an empty row`);
       }
+      for (const element of elements.filter((entry) => entry.type === 'button')) {
+        assert(element.text.text.length <= 75);
+      }
+      const primary = elements.filter((entry) => entry.style === 'primary' && !entry.action_id.startsWith('navigate_'));
+      assert(primary.length <= 1, `${tab}/${page} has one main button`);
     }
     store.close();
   });
@@ -1226,7 +607,7 @@ describe('App Home categories and huddle channel controls', () => {
     store.recordTriggerLog({ userId: 'U1', action: 'huddle_join', detail: 'Rin', channelId: 'Crandom' });
     store.recordTriggerLog({ userId: 'U2', action: 'huddle_join', detail: 'Rout', channelId: 'Celsewhere' });
 
-    await handlers.publishTab(client, owner, 'huddles', 'logs');
+    await handlers.publishTab(client, owner, 'more', 'logs');
     const view = client.views.publish.mock.calls.at(-1).arguments[0].view;
     const text = JSON.stringify(view);
 
@@ -1241,7 +622,7 @@ describe('App Home categories and huddle channel controls', () => {
     const owner = store.getSettings().personal_channel_owner_id;
     store.recordTriggerLog({ userId: 'U1', action: 'huddle_join', detail: 'Rin', channelId: 'Crandom' });
 
-    await handlers.publishTab(client, owner, 'huddles', 'logs');
+    await handlers.publishTab(client, owner, 'more', 'logs');
     const view = client.views.publish.mock.calls.at(-1).arguments[0].view;
 
     assert(!JSON.stringify(view).includes('Rin'), 'never falls back to every channel we know');
@@ -1255,7 +636,7 @@ describe('App Home categories and huddle channel controls', () => {
     store.awardHuddlePoints('Ubotchannel', 5, 'Csecond');
     store.awardHuddlePoints('Uelsewhere', 99, 'Celsewhere');
 
-    await handlers.publishTab(client, owner, 'huddles', 'leaderboard');
+    await handlers.publishTab(client, owner, 'home');
     const view = client.views.publish.mock.calls.at(-1).arguments[0].view;
     const text = JSON.stringify(view);
 
@@ -1270,7 +651,7 @@ describe('App Home categories and huddle channel controls', () => {
     store.awardHuddlePoints('Ubotchannel', 30, 'Crandom');
     store.awardHuddlePoints('Uelsewhere', 99, 'Celsewhere');
 
-    await handlers.publishTab(client, 'USTRANGER', 'huddles', 'leaderboard');
+    await handlers.publishTab(client, 'USTRANGER', 'home');
     const view = client.views.publish.mock.calls.at(-1).arguments[0].view;
     const text = JSON.stringify(view);
 
@@ -1282,24 +663,10 @@ describe('App Home categories and huddle channel controls', () => {
   it('explains an empty leaderboard when the bot memberships cannot be checked', async () => {
     const { handlers, client } = await createHarness({ botChannelIds: [] });
 
-    await handlers.publishTab(client, 'UOWNER', 'huddles', 'leaderboard');
+    await handlers.publishTab(client, 'UOWNER', 'home');
     const view = client.views.publish.mock.calls.at(-1).arguments[0].view;
 
     assert(JSON.stringify(view).includes("couldn't check which channels I'm in"), 'says why it is empty');
-  });
-
-  it('gives a random non-owner the leaderboard plus their notifications tab', async () => {
-    const { store, handlers, client } = await createHarness();
-
-    await handlers.publishTab(client, 'USTRANGER', 'huddles', 'leaderboard');
-    const view = client.views.publish.mock.calls.at(-1).arguments[0].view;
-    assert.equal(view.callback_id, 'asteria_home_leaderboard');
-    const labels = buttonLabels(view.blocks);
-    assert(labels.includes('Leaderboard'), 'can open the leaderboard');
-    assert(labels.includes('Notifications'), 'can manage huddle notifications');
-    assert(!labels.includes('Channels'), 'no manager tabs for someone with nothing to manage');
-    assert(!labels.includes('Huddles'), 'no manager tabs for someone with nothing to manage');
-    store.close();
   });
 
   it('only shows a channel owner the channels they own', async () => {
@@ -1310,42 +677,39 @@ describe('App Home categories and huddle channel controls', () => {
     store.upsertHuddleChannel({ channelId: 'Ctheirs', ownerIds: ['USOMEONE'] });
     store.upsertHuddle({ callId: 'R1', channelId: 'Cunconfigured', startedAt: 1000 });
 
-    await handlers.publishTab(client, 'UOTHER', 'huddles', 'huddle-channels');
+    await handlers.publishTab(client, 'UOTHER', 'channels', 'huddles');
     let viewText = JSON.stringify(client.views.publish.mock.calls.at(-1).arguments[0].view);
     assert(viewText.includes('Cmine'), 'sees their own channel');
     assert(!viewText.includes('Ctheirs'), 'never sees a channel they do not own');
 
-    await handlers.publishTab(client, 'UOWNER', 'huddles', 'huddle-channels');
+    await handlers.publishTab(client, 'UOWNER', 'channels', 'huddles');
     viewText = JSON.stringify(client.views.publish.mock.calls.at(-1).arguments[0].view);
     assert(viewText.includes('Ctheirs'), 'the app owner sees every tracked channel');
     assert(viewText.includes('Cunconfigured'), 'including ones nobody configured yet');
     store.close();
   });
 
-  it('renders per-channel controls for tracking, replies, pause and permissions', async () => {
+  it('renders per-channel status and controls', async () => {
     const { store, handlers, client } = await createHarness();
     store.upsertHuddleChannel({ channelId: 'Crandom', ownerIds: ['UOWNER'] });
 
-    await handlers.publishTab(client, 'UOWNER', 'huddles', 'huddle-channels');
+    await handlers.publishTab(client, 'UOWNER', 'channels', 'huddles');
     const view = client.views.publish.mock.calls.at(-1).arguments[0].view;
     const actionIds = view.blocks
       .flatMap((block) => (block.elements || []).map((element) => element.action_id))
       .filter(Boolean);
     assert(actionIds.includes('huddle_channel_configure_Crandom'));
     assert(actionIds.includes('huddle_channel_toggle_tracking_Crandom'));
-    assert(actionIds.includes('huddle_channel_toggle_auto_replies_Crandom'));
-    assert(actionIds.includes('huddle_channel_toggle_restrict_Crandom'));
-    assert(actionIds.includes('huddle_channel_toggle_condensed_Crandom'));
-    assert(actionIds.includes('huddle_channel_pause_Crandom_15'));
     assert(!actionIds.some((id) => id.startsWith('huddle_channel_resume')), 'no resume while not paused');
+    assert(lastText(client).includes('Managers: <@UOWNER>'), 'shows who runs the channel');
 
-    const viewText = JSON.stringify(view);
-    assert(viewText.includes('channel owner(s): <@UOWNER>'), 'shows who owns the channel');
-    assert(viewText.includes('Pause 15m'), 'offers a temporary pause');
+    store.setHuddleChannelFlag('Crandom', 'paused_until', Math.floor(Date.now() / 1000) + 600);
+    await handlers.publishTab(client, 'UOWNER', 'channels', 'huddles');
+    assert(lastText(client).includes('huddle_channel_resume_Crandom'));
     store.close();
   });
 
-  it('toggles tracking, pauses and resumes from the app home, logging each change', async () => {
+  it('toggles tracking and resumes from the app home, logging each change', async () => {
     const { store, handlers, client } = await createHarness();
     store.upsertHuddleChannel({ channelId: 'Crandom', ownerIds: ['UOWNER'] });
 
@@ -1356,34 +720,7 @@ describe('App Home categories and huddle channel controls', () => {
     });
     assert.equal(store.getHuddleChannel('Crandom').enabled, 0, 'tracking off');
 
-    await handlers.handleHuddleChannelAction('toggle_auto_replies', {
-      ack: mock.fn(),
-      body: { user: { id: 'UOWNER' }, actions: [{ value: 'Crandom' }] },
-      client,
-    });
-    assert.equal(store.getHuddleChannel('Crandom').auto_replies, 0, 'replies off');
-
-    await handlers.handleHuddleChannelAction('toggle_restrict', {
-      ack: mock.fn(),
-      body: { user: { id: 'UOWNER' }, actions: [{ value: 'Crandom' }] },
-      client,
-    });
-    assert.equal(store.getHuddleChannel('Crandom').restrict_triggers, 1, 'owners only');
-
-    await handlers.handleHuddleChannelAction('toggle_condensed', {
-      ack: mock.fn(),
-      body: { user: { id: 'UOWNER' }, actions: [{ value: 'Crandom' }] },
-      client,
-    });
-    assert.equal(store.getHuddleChannel('Crandom').condensed_review, 1, 'condensed on');
-
-    await handlers.handleHuddleChannelAction('pause', {
-      ack: mock.fn(),
-      body: { user: { id: 'UOWNER' }, actions: [{ value: 'Crandom:60' }] },
-      client,
-    });
-    assert(store.getHuddleChannel('Crandom').paused_until > Math.floor(Date.now() / 1000), 'paused for an hour');
-
+    store.setHuddleChannelFlag('Crandom', 'paused_until', Math.floor(Date.now() / 1000) + 600);
     await handlers.handleHuddleChannelAction('resume', {
       ack: mock.fn(),
       body: { user: { id: 'UOWNER' }, actions: [{ value: 'Crandom' }] },
@@ -1393,13 +730,9 @@ describe('App Home categories and huddle channel controls', () => {
 
     const logs = store.listTriggerLog(50, ['Crandom']);
     const configLogs = logs.filter((entry) => entry.action === 'huddle_channel_config');
-    assert.equal(configLogs.length, 6, 'every change is logged');
+    assert.equal(configLogs.length, 2, 'every change is logged');
     assert.equal(configLogs[0].user_id, 'UOWNER');
     assert(configLogs.some((entry) => entry.detail.includes('tracking off')));
-    assert(configLogs.some((entry) => entry.detail.includes('auto replies off')));
-    assert(configLogs.some((entry) => entry.detail.includes('trigger access owners only')));
-    assert(configLogs.some((entry) => entry.detail.includes('condensed reviews on')));
-    assert(configLogs.some((entry) => entry.detail.includes('paused')));
     assert(configLogs.some((entry) => entry.detail.includes('resumed')));
     store.close();
   });
@@ -1451,7 +784,7 @@ describe('App Home categories and huddle channel controls', () => {
           state: {
             values: {
               huddle_channel_owners_block: {
-                huddle_channel_owners_value: { value: 'UOTHER, <@UTHIRD>' },
+                huddle_channel_owners_value: { selected_users: ['UOTHER', 'UTHIRD'] },
               },
               huddle_channel_tracking_block: {
                 huddle_channel_tracking_value: { selected_option: { value: 'off' } },
@@ -1461,6 +794,9 @@ describe('App Home categories and huddle channel controls', () => {
               },
               huddle_channel_restrict_block: {
                 huddle_channel_restrict_value: { selected_option: { value: 'owners' } },
+              },
+              huddle_channel_condensed_block: {
+                huddle_channel_condensed_value: { selected_option: { value: 'on' } },
               },
               huddle_channel_pause_block: {
                 huddle_channel_pause_value: { selected_option: { value: '15' } },
@@ -1473,7 +809,8 @@ describe('App Home categories and huddle channel controls', () => {
     });
 
     const row = store.getHuddleChannel('Crandom');
-    assert.deepEqual(JSON.parse(row.owner_ids), ['UOTHER', 'UTHIRD'], 'parses ids out of messy input');
+    assert.deepEqual(JSON.parse(row.owner_ids), ['UOTHER', 'UTHIRD']);
+    assert.equal(row.condensed_review, 1);
     assert.equal(row.enabled, 0);
     assert.equal(row.auto_replies, 0);
     assert.equal(row.restrict_triggers, 1);
@@ -1524,20 +861,28 @@ describe('App Home categories and huddle channel controls', () => {
         },
       }),
       dailyUpdate: buildDailyUpdateModal({ draft: '' }),
+      dailyQuestion: buildDailyQuestionModal({ settings }),
+      reminder: buildReminderModal({ settings }),
+      general: buildGeneralModal({ settings }),
+      sync: buildSyncModal({ settings: { enabled: true } }),
+      homeAssistant: buildHomeAssistantModal({ settings }),
       threadMessage: buildThreadMessageModal({ settings }),
       welcomeMessage: buildWelcomeMessageModal({ settings }),
       pingGroup: buildPingGroupModal({}),
-      personalChannel: buildPersonalChannelModal({ settings }),
       questionTest: buildQuestionTestModal(),
       questionPreview: buildQuestionPreviewModal({ questionText: 'q' }),
       questionTestError: buildQuestionTestErrorModal({ text: 'e' }),
     };
 
     for (const [name, view] of Object.entries(modals)) {
+      assert(view.title.text.length <= 24, `${name}: Slack allows 24 characters in a title`);
       for (const block of view.blocks || []) {
         const element = block.element;
         if (!element) {
           continue;
+        }
+        if (element.type === 'checkboxes') {
+          assert.equal(block.optional, true, `${name}/${block.block_id}: Slack would refuse an unticked box`);
         }
         const preselected = [element.initial_option, ...(element.initial_options || [])].filter(Boolean);
         for (const option of preselected) {
@@ -1564,13 +909,13 @@ describe('App Home categories and huddle channel controls', () => {
     assert.equal(modal.private_metadata, 'Cmine');
     const modalText = JSON.stringify(modal);
     assert(modalText.includes('UOTHER'), 'prefilled with the current owners');
-    assert(modalText.includes('owners'), 'can restrict triggers to owners');
+    assert(modalText.includes('Managers only'), 'can restrict triggers to managers');
 
     // Slack rejects the whole modal with invalid_arguments ("missing required field: text
     // [json-pointer:/view/blocks/N/element/initial_option]") and nothing opens, so every
     // pre-selected option has to be a real option object.
     const selects = modal.blocks.filter((block) => block.element?.type === 'static_select');
-    assert.equal(selects.length, 4, 'the modal has four selects');
+    assert.equal(selects.length, 5, 'the modal has five selects');
     for (const select of selects) {
       const { initial_option: initial, options } = select.element;
       assert(initial, `${select.block_id} has an initial option`);
@@ -1616,7 +961,7 @@ describe('Huddle notification settings in App Home', () => {
       message: 'come join',
     });
 
-    await handlers.publishTab(client, 'USTRANGER', 'huddles', 'notifications');
+    await handlers.publishTab(client, 'USTRANGER', 'notifications');
     const view = client.views.publish.mock.calls.at(-1).arguments[0].view;
     assert.equal(view.callback_id, 'asteria_home_notifications');
     const text = JSON.stringify(view);
@@ -1747,8 +1092,8 @@ describe('App Home robustness', () => {
       detail: `${index} ${'x'.repeat(120)}`,
     }));
     const view = buildHomeView({
-      category: 'huddles',
-      sub: 'logs',
+      tab: 'more',
+      page: 'logs',
       settings: { timezone: 'UTC', personal_channel_owner_id: 'UOWNER' },
       syncSettings: {},
       draft: null,
@@ -1756,6 +1101,7 @@ describe('App Home robustness', () => {
       recentQuestions: [],
       notice: '',
       isOwner: true,
+      isAdmin: true,
       leaderboard: [],
       logs,
     });
@@ -1780,27 +1126,27 @@ describe('App Home robustness', () => {
       throw error;
     });
     const handlers = createHandlerTestHarness({ store });
-    const ok = await handlers.publishTab(client, 'UOWNER', 'channels', 'daily-update');
+    const ok = await handlers.publishTab(client, 'UOWNER', 'channels', 'daily');
     assert.equal(ok, false, 'failure is returned, not thrown');
     store.close();
   });
 
-  it('does not touch Slack channel lists to publish the default daily update tab', async () => {
+  it('says so when there is no channel to show', async () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-apphome-'));
     const databasePath = path.join(tempDir, 'asteria.sqlite');
     createdPaths.push(databasePath);
     const store = await createStore(databasePath);
     store.updateSettings({ personal_channel_owner_id: 'UOWNER', timezone: 'UTC' });
     const client = createClient();
-    const harness = createHandlerTestHarness({ store, botChannelIds: ['Crandom'] });
-    await harness.publishTab(client, 'UOWNER', 'channels', 'daily-update');
-    assert.equal(harness.botChannels.list.mock.callCount(), 0, 'daily update needs no channel lookup');
+    const harness = createHandlerTestHarness({ store, botChannelIds: [] });
+    await harness.publishTab(client, 'UOWNER', 'channels', 'daily');
+    assert(lastText(client).includes('No channels yet'));
     store.close();
   });
 });
 
 describe('App Home: things that used to go wrong once more people used it', () => {
-  async function setup({ botChannelIds = ['Crandom', 'Csecond'] } = {}) {
+  async function setup({ botChannelIds = ['Crandom', 'Csecond', 'C123'] } = {}) {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-home-scale-'));
     const databasePath = path.join(tempDir, 'asteria.sqlite');
     createdPaths.push(databasePath);
@@ -1808,9 +1154,9 @@ describe('App Home: things that used to go wrong once more people used it', () =
     store.updateSettings({
       personal_channel_owner_id: 'UOWNER',
       personal_channel_id: 'C123',
-      daily_update_ping_user_group_id: 'S123',
       timezone: 'UTC',
     });
+    store.updateDailySettings('C123', { daily_update_ping_user_group_id: 'S123' });
     return { store, handlers: createHandlerTestHarness({ store, botChannelIds }), client: createClient() };
   }
 
@@ -1870,7 +1216,7 @@ describe('App Home: things that used to go wrong once more people used it', () =
 
   it('does not tell a new member they were added when the add failed', async () => {
     const { store, handlers, client } = await setup();
-    store.updateSettings({ welcomer_enabled: true, welcome_message_content: 'Welcome!' });
+    store.updateDailySettings('C123', { welcomer_enabled: true, welcome_message_content: 'Welcome!' });
     client.usergroups.users = {
       list: mock.fn(async () => {
         throw new Error('permission_denied');
@@ -1925,7 +1271,7 @@ describe('App Home: things that used to go wrong once more people used it', () =
           private_metadata: 'Crandom',
           state: {
             values: {
-              huddle_channel_owners_block: { huddle_channel_owners_value: { value: 'UOWNER' } },
+              huddle_channel_owners_block: { huddle_channel_owners_value: { selected_users: ['UOWNER'] } },
               huddle_channel_pause_block: { huddle_channel_pause_value: { selected_option: pause.initial_option } },
             },
           },
@@ -1951,13 +1297,13 @@ describe('App Home: things that used to go wrong once more people used it', () =
     store.updateSettings({ home_assistant_url: 'https://ha.example', home_assistant_token: 'ha-secret-token' });
     store.updateSyncSettings({ todoist_api_token: 'todoist-secret-token', webhook_secret: 'hook-secret-value' });
 
-    await handlers.publishTab(client, 'UOWNER', 'channels', 'sync');
+    await handlers.publishTab(client, 'UOWNER', 'more', 'sync');
     assert(!JSON.stringify(lastHome(client)).includes('todoist-secret-token'));
     assert(!JSON.stringify(lastHome(client)).includes('hook-secret-value'));
-    await handlers.publishTab(client, 'UOWNER', 'channels', 'home-assistant');
+    await handlers.publishTab(client, 'UOWNER', 'more', 'home-assistant');
     assert(!JSON.stringify(lastHome(client)).includes('ha-secret-token'));
 
-    await handlers['action:save_sync_settings']({
+    await handlers['view:edit_sync_submit']({
       ack: mock.fn(),
       body: {
         user: { id: 'UOWNER' },
@@ -1977,7 +1323,7 @@ describe('App Home: things that used to go wrong once more people used it', () =
     assert.equal(store.getSyncSettings().webhook_secret, 'hook-secret-value');
     assert.equal(store.getSyncSettings().slack_list_id, 'F123');
 
-    await handlers['action:save_home_assistant_settings']({
+    await handlers['view:edit_home_assistant_submit']({
       ack: mock.fn(),
       body: {
         user: { id: 'UOWNER' },
@@ -1995,7 +1341,7 @@ describe('App Home: things that used to go wrong once more people used it', () =
     assert.equal(store.getSettings().home_assistant_token, 'ha-secret-token');
     assert.equal(store.getSettings().home_assistant_url, 'https://ha2.example');
 
-    await handlers['action:save_home_assistant_settings']({
+    await handlers['view:edit_home_assistant_submit']({
       ack: mock.fn(),
       body: {
         user: { id: 'UOWNER' },
@@ -2009,8 +1355,8 @@ describe('App Home: things that used to go wrong once more people used it', () =
 
   it('trims a view Slack would refuse instead of publishing nothing', async () => {
     const { store, handlers, client } = await setup();
-    store.saveDraft({ main_update_text: 'x'.repeat(9000) });
-    await handlers.publishTab(client, 'UOWNER', 'channels', 'daily-update');
+    store.saveDraft('C123', { main_update_text: 'x'.repeat(9000) });
+    await handlers.publishTab(client, 'UOWNER', 'channels', 'daily');
     for (const block of lastHome(client).blocks) {
       if (block.type === 'section' && block.text) {
         assert(block.text.text.length <= 3000, `section of ${block.text.text.length} characters`);
@@ -2035,7 +1381,7 @@ describe('App Home: things that used to go wrong once more people used it', () =
     for (const id of ids) {
       store.upsertHuddleChannel({ channelId: id, name: `chan-${id}`, ownerIds: ['UOWNER'] });
     }
-    await handlers.publishTab(client, 'UOWNER', 'huddles', 'huddle-channels');
+    await handlers.publishTab(client, 'UOWNER', 'channels', 'huddles');
     assert(lastHome(client).blocks.length <= 100, `${lastHome(client).blocks.length} blocks`);
     store.close();
   });
@@ -2043,13 +1389,13 @@ describe('App Home: things that used to go wrong once more people used it', () =
   it('opens the App Home on the tab the person was last on', async () => {
     const { store, handlers, client } = await setup();
     await handlers['event:app_home_opened']({ event: { tab: 'home', user: 'UOWNER' }, client });
-    assert.equal(lastHome(client).callback_id, 'asteria_home_daily_update');
+    assert.equal(lastHome(client).callback_id, 'asteria_home_home');
 
-    await handlers.publishTab(client, 'UOWNER', 'channels', 'welcomer');
-    const welcomer = lastHome(client).callback_id;
+    await handlers.publishTab(client, 'UOWNER', 'channels', 'daily');
+    const daily = lastHome(client).callback_id;
     await handlers['event:app_home_opened']({ event: { tab: 'home', user: 'UOWNER' }, client });
-    assert.equal(lastHome(client).callback_id, welcomer);
-    assert.notEqual(welcomer, 'asteria_home_daily_update');
+    assert.equal(lastHome(client).callback_id, daily);
+    assert.equal(daily, 'asteria_home_channels_daily');
     store.close();
   });
 
@@ -2059,34 +1405,16 @@ describe('App Home: things that used to go wrong once more people used it', () =
     const listRecent = mock.method(store, 'listRecentHuddles');
     const passthrough = mock.method(store, 'listPassthroughRequests');
 
-    await handlers.publishTab(client, 'UOWNER', 'channels', 'settings');
-    await handlers.publishTab(client, 'UMEMBER', 'huddles', 'leaderboard');
+    await handlers.publishTab(client, 'UOWNER', 'more', 'general');
+    await handlers.publishTab(client, 'UMEMBER', 'home');
     assert.equal(listHuddles.mock.callCount(), 0);
     assert.equal(listRecent.mock.callCount(), 0);
     assert.equal(passthrough.mock.callCount(), 0);
 
-    await handlers.publishTab(client, 'UOWNER', 'huddles', 'huddles');
+    await handlers.publishTab(client, 'UOWNER', 'more', 'recent');
     assert.equal(listHuddles.mock.callCount(), 0);
     assert.equal(listRecent.mock.callCount(), 1);
     store.close();
-  });
-
-  it('gives a channel manager the Huddles list only if they are the owner', () => {
-    const managerTabs = buildNavigationBlocks({
-      category: 'huddles',
-      sub: 'huddle-channels',
-      isAppOwner: false,
-      isChannelOwner: true,
-    })
-      .flatMap((block) => block.elements)
-      .map((element) => element.text.text);
-    assert(!managerTabs.includes('Huddles'));
-    assert(managerTabs.includes('Channels'));
-
-    const ownerTabs = buildNavigationBlocks({ category: 'huddles', sub: 'huddles', isAppOwner: true })
-      .flatMap((block) => block.elements)
-      .map((element) => element.text.text);
-    assert(ownerTabs.includes('Huddles'));
   });
 
   it('does not show a manager of one channel the private channels they are not in', async () => {
@@ -2130,8 +1458,11 @@ describe('App Home: things that used to go wrong once more people used it', () =
 
   it('counts the Daily Update as sent when only the follow-up message fails', async () => {
     const { store, handlers, client } = await setup();
-    store.updateSettings({ daily_update_thread_enabled: true, daily_update_thread_message: 'thread here' });
-    store.saveDraft({ main_update_text: 'Today update' });
+    store.updateDailySettings('C123', {
+      daily_update_thread_enabled: true,
+      daily_update_thread_message: 'thread here',
+    });
+    store.saveDraft('C123', { main_update_text: 'Today update' });
     let posts = 0;
     client.chat.postMessage = mock.fn(async () => {
       posts += 1;
@@ -2143,12 +1474,12 @@ describe('App Home: things that used to go wrong once more people used it', () =
 
     await handlers['action:send_daily_update']({
       ack: mock.fn(),
-      body: { user: { id: 'UOWNER' }, view: { state: { values: THREAD_TOGGLE_STATE } } },
+      body: { user: { id: 'UOWNER' }, actions: [{ value: 'C123' }] },
       client,
       logger: { error: mock.fn() },
     });
 
-    assert.equal(store.getDraft().main_update_text, '', 'the draft is cleared, so Send cannot post it twice');
+    assert.equal(store.getDraft('C123').main_update_text, '', 'the draft is cleared, so Send cannot post it twice');
     assert(JSON.stringify(lastHome(client)).includes('follow-up message could not be posted'));
     store.close();
   });
@@ -2178,7 +1509,7 @@ describe('App Home: what a second review found', () => {
       members: mock.fn(async () => ({ members: ['USOMEONE'] })),
     };
 
-    await handlers.publishTab(client, 'UMANAGER', 'huddles', 'notifications');
+    await handlers.publishTab(client, 'UMANAGER', 'notifications');
 
     assert.deepEqual(
       store.listHuddleSubscriptionsForUser('UMANAGER').map((sub) => sub.channelId),
@@ -2200,25 +1531,20 @@ describe('App Home: what a second review found', () => {
       }),
     };
 
-    await handlers.publishTab(client, 'UMEMBER', 'huddles', 'notifications');
+    await handlers.publishTab(client, 'UMEMBER', 'notifications');
 
     assert.equal(store.listHuddleSubscriptionsForUser('UMEMBER').length, 1, 'a blip is not a reason to delete it');
     store.close();
   });
 
-  it('loads the tab it is going to draw, not the one that was asked for', async () => {
-    const { store, handlers, client } = await setup({ botChannelIds: ['Cmine'] });
-    store.upsertHuddleChannel({ channelId: 'Cmine', name: 'mine', isPrivate: false, ownerIds: ['UMANAGER'] });
-
-    // A manager has no Channel Management tabs. Sent to one, they are shown
-    // their channels, which used to be drawn empty because nothing was loaded.
-    await handlers.publishTab(client, 'UMANAGER', 'channels', 'daily-update');
+  it('loads the page it is going to draw, not the one that was asked for', async () => {
+    const { store, handlers, client } = await setup();
+    store.awardHuddlePoints('UTOP', 30, 'Crandom');
+    await handlers.publishTab(client, 'UMEMBER', 'channels', 'daily');
     const asked = lastHome(client);
-    await handlers.publishTab(client, 'UMANAGER', 'huddles', 'huddle-channels');
-    const direct = lastHome(client);
-
-    assert(!asked.includes('No huddle channels yet'));
-    assert.equal(asked, direct, 'the same view either way');
+    await handlers.publishTab(client, 'UMEMBER', 'home');
+    assert(asked.includes('UTOP'));
+    assert.equal(asked, lastHome(client), 'the same view either way');
     store.close();
   });
 
@@ -2232,7 +1558,7 @@ describe('App Home: what a second review found', () => {
       store.upsertHuddleSubscription({ userId: 'UMEMBER', channelId, mode: 'dm', message: '' });
     }
 
-    await handlers.publishTab(client, 'UMEMBER', 'huddles', 'notifications');
+    await handlers.publishTab(client, 'UMEMBER', 'notifications');
 
     const view = client.views.publish.mock.calls.at(-1).arguments[0].view;
     assert(view.blocks.length <= 100);

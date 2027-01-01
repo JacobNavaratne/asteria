@@ -69,7 +69,7 @@ const send = (route, body, cookie) =>
 
 describe('tabbed pages', () => {
   it('sends a signed out visitor to sign in', async () => {
-    for (const route of ['/j-log', '/huddles', '/admin']) {
+    for (const route of ['/daily', '/huddles', '/admin']) {
       const res = await get(route);
       assert.equal(res.status, 302, `${route} should redirect`);
       assert.match(res.headers.get('location'), /^\/login\?next=/);
@@ -78,7 +78,7 @@ describe('tabbed pages', () => {
 
   it('serves each tab to the owner with the tab marked current', async () => {
     for (const [route, label] of [
-      ['/j-log', 'Daily update'],
+      ['/daily', 'Daily update'],
       ['/huddles', 'Huddles'],
       ['/channels', 'Channels'],
       ['/feedback', 'Feedback'],
@@ -122,15 +122,43 @@ describe('tabbed pages', () => {
     assert.equal(data.unconfigured[0].name, 'loose');
   });
 
-  it('saves the j-log draft and settings', async () => {
-    assert.equal((await send('/api/j-log/draft', { main_update_text: 'today' }, ownerCookie)).status, 200);
-    const data = await (await get('/api/j-log', ownerCookie)).json();
+  it('saves a draft and settings for one channel and leaves the others alone', async () => {
+    const draft = await send('/api/daily/draft', { channelId: CHANNEL, main_update_text: 'today' }, ownerCookie);
+    assert.equal(draft.status, 200);
+    await send(
+      '/api/daily/settings',
+      { channelId: CHANNEL, daily_question_enabled: 1, daily_question_send_time: '07:30' },
+      ownerCookie,
+    );
+    const data = await (await get(`/api/daily?channel=${CHANNEL}`, ownerCookie)).json();
+    assert.equal(data.channelId, CHANNEL);
     assert.equal(data.draft.main_update_text, 'today');
+    assert.equal(data.settings.daily_question_send_time, '07:30');
+    assert.equal(data.settings.daily_question_enabled, true);
 
-    await send('/api/j-log/settings', { daily_question_enabled: 0, daily_question_send_time: '07:30' }, ownerCookie);
-    const after = await (await get('/api/j-log', ownerCookie)).json();
-    assert.equal(after.settings.daily_question_send_time, '07:30');
-    assert.equal(Number(after.settings.daily_question_enabled), 0);
+    const other = data.channels.find((channel) => channel.id !== CHANNEL);
+    const untouched = await (await get(`/api/daily?channel=${other.id}`, ownerCookie)).json();
+    assert.equal(untouched.channelId, other.id);
+    assert.equal(untouched.draft.main_update_text, '');
+    assert.equal(untouched.settings.daily_question_enabled, false);
+  });
+
+  it('keeps the formatting of a draft written in Slack unless that box is edited', async () => {
+    const rich = JSON.stringify([
+      { type: 'rich_text_section', elements: [{ type: 'text', text: 'Shipped', style: { bold: true } }] },
+    ]);
+    store.saveDraft(CHANNEL, { main_update_text: rich });
+    const shown = await (await get(`/api/daily?channel=${CHANNEL}`, ownerCookie)).json();
+    assert.match(shown.draft.main_update_text, /Shipped/);
+    assert(!shown.draft.main_update_text.includes('rich_text'), 'people see words, not blocks');
+    await send('/api/daily/draft', { channelId: CHANNEL, song_text: 'A song' }, ownerCookie);
+    assert.equal(store.getDraft(CHANNEL).main_update_text, rich);
+    assert.equal(store.getDraft(CHANNEL).song_text, 'A song');
+  });
+
+  it('sends people with the old daily update address to the new one', async () => {
+    const res = await get('/j-log', ownerCookie);
+    assert.equal(res.headers.get('location'), '/daily');
   });
 
   it('toggles a channel flag and a pause', async () => {
@@ -192,23 +220,42 @@ describe('tabbed pages', () => {
     const html = await (await get('/channels', managerCookie)).text();
     assert(html.includes('href="/channels"'), 'the channels tab is there');
     assert(html.includes('href="/huddles"'), 'and the huddles tab');
-    assert(!html.includes('href="/j-log"'), 'no daily update tab for a manager');
+    assert(html.includes('href="/daily"'), 'and daily update');
     assert(!html.includes('href="/admin"'), 'no admin tab');
 
-    for (const route of ['/j-log', '/admin', '/users', '/messages']) {
+    for (const route of ['/admin', '/users', '/messages']) {
       assert.equal((await get(route, managerCookie)).status, 403, `${route} is owner only`);
     }
   });
 
-  it('keeps the global settings away from a channel manager', async () => {
-    assert.equal((await get('/api/j-log', managerCookie)).status, 403);
-    assert.equal((await send('/api/j-log/settings', { timezone: 'UTC' }, managerCookie)).status, 403);
+  it('lets a manager run daily messages in their own channel and nowhere else', async () => {
+    const data = await (await get('/api/daily?channel=Cloose', managerCookie)).json();
+    assert.deepEqual(
+      data.channels.map((channel) => channel.id),
+      [CHANNEL],
+    );
+    assert.equal(data.channelId, CHANNEL, 'asking for somebody else’s channel shows their own');
+    assert.equal(data.groups, null, 'only admins pick who is pinged');
 
-    // The old endpoint took the raw body into updateSettings, so any manager
-    // could post personal_channel_owner_id and become the owner.
-    const escalation = await send('/api/j-log/settings', { personal_channel_owner_id: MANAGER }, managerCookie);
-    assert.equal(escalation.status, 403, 'the attempt is refused');
+    for (const route of ['draft', 'settings', 'send']) {
+      const res = await send(`/api/daily/${route}`, { channelId: 'Cloose', welcomer_enabled: 1 }, managerCookie);
+      assert.equal(res.status, 403, route);
+    }
+    const saved = await send(
+      '/api/daily/settings',
+      {
+        channelId: CHANNEL,
+        welcomer_enabled: true,
+        daily_update_ping_user_group_id: 'SEVERYONE',
+        personal_channel_owner_id: MANAGER,
+      },
+      managerCookie,
+    );
+    assert.equal(saved.status, 200);
+    assert.equal(store.getDailySettings(CHANNEL).welcomer_enabled, true);
+    assert.equal(store.getDailySettings(CHANNEL).daily_update_ping_user_group_id, '', 'not theirs to set');
     assert.equal(store.getSettings().personal_channel_owner_id, OWNER, 'the owner did not change');
+    assert.equal((await send('/api/admin/general', { timezone: 'UTC' }, managerCookie)).status, 403);
   });
 
   it('changes one flag without resetting the rest of the channel', async () => {
@@ -267,7 +314,7 @@ describe('tabbed pages', () => {
     // The role applies to the session they already have.
     const page = await (await get('/admin', adminCookie)).text();
     assert(page.includes('>admin<'), 'the role pill says admin');
-    for (const route of ['/users', '/j-log', '/messages', '/channels', '/huddles', '/api/admin', '/api/admin/users']) {
+    for (const route of ['/users', '/daily', '/messages', '/channels', '/huddles', '/api/admin', '/api/admin/users']) {
       assert.equal((await get(route, adminCookie)).status, 200, `${route} opens`);
     }
     const before = store.getHuddleChannel(CHANNEL).enabled;
@@ -303,7 +350,7 @@ describe('tabbed pages', () => {
   });
 
   it('names the daily update tab in plain language', async () => {
-    const html = await (await get('/j-log', ownerCookie)).text();
+    const html = await (await get('/daily', ownerCookie)).text();
     assert(html.includes('Daily update'));
     assert(!html.includes('j-log manager'), 'the old label is gone');
   });

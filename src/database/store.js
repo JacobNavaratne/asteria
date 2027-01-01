@@ -39,6 +39,35 @@ const DEFAULT_SETTINGS = {
   updated_at: new Date().toISOString(),
 };
 
+/**
+ * What a channel's daily messages look like before anybody sets them up: all
+ * off. An empty timezone follows the general one.
+ */
+const DEFAULT_DAILY_SETTINGS = {
+  timezone: '',
+  daily_question_enabled: 0,
+  daily_question_prompt: DEFAULT_QUESTION_PROMPT,
+  daily_question_include_in_daily_update: 0,
+  daily_question_send_time: '09:00',
+  daily_question_reply_text: 'Reply to this message in a thread!',
+  welcomer_enabled: 0,
+  welcome_message_content: DEFAULT_SETTINGS.welcome_message_content,
+  rules_canvas_url: '',
+  daily_update_ping_user_group_id: '',
+  daily_update_thread_enabled: 0,
+  daily_update_thread_message: ':thread: here please!!',
+  daily_update_reminder_enabled: 0,
+  daily_update_reminder_time: '17:00',
+};
+const DAILY_SETTING_KEYS = Object.keys(DEFAULT_DAILY_SETTINGS);
+const DAILY_BOOLEAN_KEYS = [
+  'daily_question_enabled',
+  'daily_question_include_in_daily_update',
+  'welcomer_enabled',
+  'daily_update_thread_enabled',
+  'daily_update_reminder_enabled',
+];
+
 const DEFAULT_SYNC_SETTINGS = {
   enabled: 0,
   todoist_api_token: '',
@@ -143,13 +172,7 @@ function sanitizeSettingsPatch(patch, stored = {}) {
     sanitizedPatch.daily_question_prompt = trimmedPrompt || DEFAULT_QUESTION_PROMPT;
   }
 
-  for (const booleanKey of [
-    'daily_question_enabled',
-    'daily_question_include_in_daily_update',
-    'welcomer_enabled',
-    'daily_update_thread_enabled',
-    'daily_update_reminder_enabled',
-  ]) {
+  for (const booleanKey of DAILY_BOOLEAN_KEYS) {
     if (booleanKey in sanitizedPatch) {
       sanitizedPatch[booleanKey] = toBooleanInteger(sanitizedPatch[booleanKey]);
     }
@@ -160,6 +183,19 @@ function sanitizeSettingsPatch(patch, stored = {}) {
   }
 
   return sanitizedPatch;
+}
+
+function dailySettingsFrom(row, general) {
+  const settings = {
+    ...row,
+    timezone: row.timezone || general.timezone,
+    bot_display_name: general.bot_display_name,
+    contact_user_id: row.contact_user_id || '',
+  };
+  for (const key of DAILY_BOOLEAN_KEYS) {
+    settings[key] = parseBoolean(row[key]);
+  }
+  return settings;
 }
 
 function sanitizeSyncSettingsPatch(patch) {
@@ -478,6 +514,41 @@ export async function createStore(databasePath, options = {}) {
 
     CREATE INDEX IF NOT EXISTS idx_huddle_subscriptions_channel ON huddle_subscriptions(channel_id);
 
+    -- Daily messages, one row per channel that has set any up. The matching
+    -- columns in app_settings are from when only one channel had them; they are
+    -- copied here once and not read again.
+    CREATE TABLE IF NOT EXISTS channel_daily_settings (
+      channel_id TEXT PRIMARY KEY,
+      timezone TEXT NOT NULL,
+      daily_question_enabled INTEGER NOT NULL,
+      daily_question_prompt TEXT NOT NULL,
+      daily_question_include_in_daily_update INTEGER NOT NULL,
+      daily_question_send_time TEXT NOT NULL,
+      daily_question_reply_text TEXT NOT NULL,
+      welcomer_enabled INTEGER NOT NULL,
+      welcome_message_content TEXT NOT NULL,
+      rules_canvas_url TEXT NOT NULL,
+      daily_update_ping_user_group_id TEXT NOT NULL,
+      daily_update_thread_enabled INTEGER NOT NULL,
+      daily_update_thread_message TEXT NOT NULL,
+      daily_update_reminder_enabled INTEGER NOT NULL,
+      daily_update_reminder_time TEXT NOT NULL,
+      -- Who switched the question or the reminder on. The bot DMs them about
+      -- it and nobody else: people complained about DMs they never asked for.
+      contact_user_id TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS channel_daily_drafts (
+      channel_id TEXT PRIMARY KEY,
+      main_update_text TEXT NOT NULL DEFAULT '',
+      song_text TEXT NOT NULL DEFAULT '',
+      event_text TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    -- The single shared draft from before, kept only to be copied.
     CREATE TABLE IF NOT EXISTS daily_update_drafts (
       id INTEGER PRIMARY KEY CHECK (id = 1),
       main_update_text TEXT NOT NULL DEFAULT '',
@@ -498,7 +569,8 @@ export async function createStore(databasePath, options = {}) {
       event_text TEXT NOT NULL DEFAULT '',
       question_text TEXT NOT NULL DEFAULT '',
       user_group_id TEXT NOT NULL DEFAULT '',
-      sent_by_user_id TEXT NOT NULL DEFAULT ''
+      sent_by_user_id TEXT NOT NULL DEFAULT '',
+      channel_id TEXT NOT NULL DEFAULT ''
     );
 
     CREATE TABLE IF NOT EXISTS daily_question_history (
@@ -511,7 +583,8 @@ export async function createStore(databasePath, options = {}) {
       question_hash TEXT NOT NULL,
       message_ts TEXT,
       generated_at_utc TEXT NOT NULL,
-      sent_at_utc TEXT
+      sent_at_utc TEXT,
+      channel_id TEXT NOT NULL DEFAULT ''
     );
 
     CREATE TABLE IF NOT EXISTS scheduled_job_runs (
@@ -920,6 +993,16 @@ export async function createStore(databasePath, options = {}) {
     bindAndRun(database, "ALTER TABLE app_settings ADD COLUMN home_assistant_steps_entity TEXT NOT NULL DEFAULT ''");
   }
 
+  if (!existingSettingColumns.includes('daily_moved')) {
+    bindAndRun(database, 'ALTER TABLE app_settings ADD COLUMN daily_moved INTEGER NOT NULL DEFAULT 0');
+  }
+  for (const table of ['daily_update_history', 'daily_question_history']) {
+    const columns = bindAndFetchAll(database, `PRAGMA table_info(${table})`).map((column) => column.name);
+    if (!columns.includes('channel_id')) {
+      bindAndRun(database, `ALTER TABLE ${table} ADD COLUMN channel_id TEXT NOT NULL DEFAULT ''`);
+    }
+  }
+
   const huddleColumns = bindAndFetchAll(database, 'PRAGMA table_info(huddles)').map((column) => column.name);
   if (!huddleColumns.includes('last_reply_ts')) {
     bindAndRun(database, "ALTER TABLE huddles ADD COLUMN last_reply_ts TEXT NOT NULL DEFAULT ''");
@@ -1314,19 +1397,6 @@ export async function createStore(databasePath, options = {}) {
         personal_channel_id = $personal_channel_id,
         timezone = $timezone,
         bot_display_name = $bot_display_name,
-        daily_question_enabled = $daily_question_enabled,
-        daily_question_prompt = $daily_question_prompt,
-        daily_question_include_in_daily_update = $daily_question_include_in_daily_update,
-        daily_question_send_time = $daily_question_send_time,
-        daily_question_reply_text = $daily_question_reply_text,
-        welcomer_enabled = $welcomer_enabled,
-        welcome_message_content = $welcome_message_content,
-        rules_canvas_url = $rules_canvas_url,
-        daily_update_ping_user_group_id = $daily_update_ping_user_group_id,
-        daily_update_thread_enabled = $daily_update_thread_enabled,
-        daily_update_thread_message = $daily_update_thread_message,
-        daily_update_reminder_enabled = $daily_update_reminder_enabled,
-        daily_update_reminder_time = $daily_update_reminder_time,
         home_assistant_url = $home_assistant_url,
         home_assistant_token = $home_assistant_token,
         home_assistant_steps_entity = $home_assistant_steps_entity,
@@ -1338,14 +1408,23 @@ export async function createStore(databasePath, options = {}) {
     persist();
   };
 
-  const getDraftRow = () => bindAndFetchOne(database, 'SELECT * FROM daily_update_drafts WHERE id = 1');
+  const emptyDraft = (channelId) => ({
+    channel_id: channelId,
+    main_update_text: '',
+    song_text: '',
+    event_text: '',
+  });
+  const getDraftRow = (channelId) =>
+    bindAndFetchOne(database, 'SELECT * FROM channel_daily_drafts WHERE channel_id = $channel_id', {
+      $channel_id: channelId,
+    });
   const upsertDraftRow = (params) => {
     bindAndRun(
       database,
       `
-      INSERT INTO daily_update_drafts (id, main_update_text, song_text, event_text, created_at, updated_at)
-      VALUES (1, $main_update_text, $song_text, $event_text, $created_at, $updated_at)
-      ON CONFLICT(id) DO UPDATE SET
+      INSERT INTO channel_daily_drafts (channel_id, main_update_text, song_text, event_text, created_at, updated_at)
+      VALUES ($channel_id, $main_update_text, $song_text, $event_text, $created_at, $updated_at)
+      ON CONFLICT(channel_id) DO UPDATE SET
         main_update_text = excluded.main_update_text,
         song_text = excluded.song_text,
         event_text = excluded.event_text,
@@ -1370,7 +1449,8 @@ export async function createStore(databasePath, options = {}) {
         event_text,
         question_text,
         user_group_id,
-        sent_by_user_id
+        sent_by_user_id,
+        channel_id
       ) VALUES (
         $sent_at_utc,
         $local_date,
@@ -1381,7 +1461,8 @@ export async function createStore(databasePath, options = {}) {
         $event_text,
         $question_text,
         $user_group_id,
-        $sent_by_user_id
+        $sent_by_user_id,
+        $channel_id
       )
     `,
       params,
@@ -1402,7 +1483,8 @@ export async function createStore(databasePath, options = {}) {
         question_hash,
         message_ts,
         generated_at_utc,
-        sent_at_utc
+        sent_at_utc,
+        channel_id
       ) VALUES (
         $local_date,
         $question_text,
@@ -1412,7 +1494,8 @@ export async function createStore(databasePath, options = {}) {
         $question_hash,
         $message_ts,
         $generated_at_utc,
-        $sent_at_utc
+        $sent_at_utc,
+        $channel_id
       )
     `,
       params,
@@ -1514,17 +1597,110 @@ export async function createStore(databasePath, options = {}) {
     persist();
   };
 
+  /**
+   * Daily messages used to belong to one channel and live in app_settings. Give
+   * them to that channel, once. Today's jobs are renamed along with them, so a
+   * question already asked this morning is not asked again after the update.
+   */
+  function moveDailyMessagesToTheirChannel() {
+    const legacy = getSettingsRow();
+    const channelId = legacy.personal_channel_id;
+    if (legacy.daily_moved) {
+      return;
+    }
+    if (!channelId) {
+      // Nothing was ever set up. Remembered, so a channel chosen later is not
+      // overwritten by these defaults at the next start.
+      bindAndRun(database, 'UPDATE app_settings SET daily_moved = 1 WHERE id = 1');
+      persistNow();
+      return;
+    }
+    store.updateDailySettings(channelId, legacy, { userId: legacy.personal_channel_owner_id });
+    const draft = bindAndFetchOne(database, 'SELECT * FROM daily_update_drafts WHERE id = 1');
+    if (draft) {
+      store.saveDraft(channelId, draft);
+    }
+    const params = { $channel_id: channelId };
+    bindAndRun(database, "UPDATE daily_update_history SET channel_id = $channel_id WHERE channel_id = ''", params);
+    bindAndRun(database, "UPDATE daily_question_history SET channel_id = $channel_id WHERE channel_id = ''", params);
+    for (const job of ['daily-question', 'daily-reminder']) {
+      bindAndRun(
+        database,
+        `UPDATE scheduled_job_runs SET job_name = '${job}:' || $channel_id || ':' || local_date
+         WHERE job_name = '${job}:' || local_date`,
+        params,
+      );
+    }
+    bindAndRun(database, 'UPDATE app_settings SET daily_moved = 1 WHERE id = 1');
+    persistNow();
+  }
+
   const store = {
     getSettings() {
-      const settingsRow = getSettingsRow();
-      return {
-        ...settingsRow,
-        daily_question_enabled: parseBoolean(settingsRow.daily_question_enabled),
-        daily_question_include_in_daily_update: parseBoolean(settingsRow.daily_question_include_in_daily_update),
-        welcomer_enabled: parseBoolean(settingsRow.welcomer_enabled),
-        daily_update_thread_enabled: parseBoolean(settingsRow.daily_update_thread_enabled),
-        daily_update_reminder_enabled: parseBoolean(settingsRow.daily_update_reminder_enabled),
-      };
+      const settings = { ...getSettingsRow() };
+      for (const key of DAILY_SETTING_KEYS) {
+        if (key !== 'timezone') {
+          delete settings[key];
+        }
+      }
+      return settings;
+    },
+
+    /** One channel's daily messages. A channel nobody has set up reads as all off. */
+    getDailySettings(channelId) {
+      const row = bindAndFetchOne(database, 'SELECT * FROM channel_daily_settings WHERE channel_id = $channel_id', {
+        $channel_id: channelId,
+      });
+      return dailySettingsFrom(row || { ...DEFAULT_DAILY_SETTINGS, channel_id: channelId }, getSettingsRow());
+    },
+
+    /** Every channel that has set up daily messages. */
+    listDailySettings() {
+      const general = getSettingsRow();
+      return bindAndFetchAll(database, 'SELECT * FROM channel_daily_settings ORDER BY channel_id').map((row) =>
+        dailySettingsFrom(row, general),
+      );
+    },
+
+    /** Change some of one channel's daily messages. Unknown keys are ignored. */
+    updateDailySettings(channelId, patch = {}, { userId = '', takeOver = false } = {}) {
+      if (!channelId) {
+        throw new Error('updateDailySettings needs a channel');
+      }
+      const current = this.getDailySettings(channelId);
+      const merged = {};
+      for (const key of DAILY_SETTING_KEYS) {
+        merged[key] = key in patch ? patch[key] : current[key];
+      }
+      const clean = sanitizeSettingsPatch(merged, current);
+      if (clean.timezone === getSettingsRow().timezone) {
+        clean.timezone = '';
+      }
+      const switchedOn = ['daily_question_enabled', 'daily_update_reminder_enabled'].some(
+        (key) => clean[key] && !current[key],
+      );
+      const contact =
+        userId && (switchedOn || takeOver || !current.contact_user_id) ? userId : current.contact_user_id || '';
+      const params = Object.fromEntries(DAILY_SETTING_KEYS.map((key) => [`$${key}`, clean[key] ?? '']));
+      bindAndRun(
+        database,
+        `
+        INSERT INTO channel_daily_settings (channel_id, updated_at, contact_user_id, ${DAILY_SETTING_KEYS.join(', ')})
+        VALUES ($channel_id, $updated_at, $contact_user_id, ${DAILY_SETTING_KEYS.map((key) => `$${key}`).join(', ')})
+        ON CONFLICT(channel_id) DO UPDATE SET
+          updated_at = excluded.updated_at,
+          contact_user_id = excluded.contact_user_id,
+          ${DAILY_SETTING_KEYS.map((key) => `${key} = excluded.${key}`).join(',\n          ')}
+      `,
+        {
+          ...params,
+          $channel_id: channelId,
+          $contact_user_id: contact,
+          $updated_at: new Date().toISOString(),
+        },
+      );
+      persist();
+      return this.getDailySettings(channelId);
     },
 
     /** Slack ids the owner has made admins. */
@@ -1928,65 +2104,63 @@ export async function createStore(databasePath, options = {}) {
       }));
     },
 
-    getDraft() {
-      return getDraftRow();
+    getDraft(channelId) {
+      return getDraftRow(channelId) || emptyDraft(channelId);
     },
 
-    saveDraft(payload = {}) {
+    saveDraft(channelId, payload = {}) {
       const mainUpdateText = payload.mainUpdateText ?? payload.main_update_text ?? '';
       const songText = payload.songText ?? payload.song_text ?? '';
       const eventText = payload.eventText ?? payload.event_text ?? '';
-      const existingDraft = getDraftRow();
+      const existingDraft = getDraftRow(channelId);
       const nowIso = new Date().toISOString();
       upsertDraftRow({
+        $channel_id: channelId,
         $main_update_text: mainUpdateText,
         $song_text: songText,
         $event_text: eventText,
         $created_at: existingDraft?.created_at ?? nowIso,
         $updated_at: nowIso,
       });
-      return getDraftRow();
+      return getDraftRow(channelId);
     },
 
-    clearDraft() {
-      const nowIso = new Date().toISOString();
-      upsertDraftRow({
-        $main_update_text: '',
-        $song_text: '',
-        $event_text: '',
-        $created_at: getDraftRow()?.created_at ?? nowIso,
-        $updated_at: nowIso,
-      });
-      return getDraftRow();
+    clearDraft(channelId) {
+      return this.saveDraft(channelId, {});
     },
 
     recordDailyUpdateSend(payload) {
-      insertDailyUpdateRow(payload);
+      insertDailyUpdateRow({ channel_id: '', ...payload });
     },
 
-    hasDailyUpdateOnDate(localDate) {
+    hasDailyUpdateOnDate(channelId, localDate) {
       const row = bindAndFetchOne(
         database,
-        'SELECT COUNT(1) AS count FROM daily_update_history WHERE local_date = $local_date',
-        { $local_date: localDate },
+        'SELECT COUNT(1) AS count FROM daily_update_history WHERE channel_id = $channel_id AND local_date = $local_date',
+        { $channel_id: channelId, $local_date: localDate },
       );
       return row.count > 0;
     },
 
-    getRecentDailyQuestionTexts(limit = 5) {
+    getRecentDailyQuestionTexts(channelId, limit = 5) {
       const rows = bindAndFetchAll(
         database,
-        'SELECT question_text FROM daily_question_history ORDER BY id DESC LIMIT $limit',
-        { $limit: limit },
+        'SELECT question_text FROM daily_question_history WHERE channel_id = $channel_id ORDER BY id DESC LIMIT $limit',
+        { $channel_id: channelId, $limit: limit },
       );
       return rows.map((row) => row.question_text);
     },
 
-    getLastDailyQuestion() {
-      return bindAndFetchOne(database, 'SELECT * FROM daily_question_history ORDER BY id DESC LIMIT 1');
+    getLastDailyQuestion(channelId) {
+      return bindAndFetchOne(
+        database,
+        'SELECT * FROM daily_question_history WHERE channel_id = $channel_id ORDER BY id DESC LIMIT 1',
+        { $channel_id: channelId },
+      );
     },
 
     recordDailyQuestion({
+      channelId,
       localDate,
       questionText,
       topics,
@@ -2006,6 +2180,7 @@ export async function createStore(databasePath, options = {}) {
         $message_ts: messageTs,
         $generated_at_utc: new Date().toISOString(),
         $sent_at_utc: sentAtUtc,
+        $channel_id: channelId,
       });
     },
 
@@ -5662,6 +5837,8 @@ export async function createStore(databasePath, options = {}) {
   if (Object.keys(seedPatch).length > 0) {
     store.updateSettings(seedPatch);
   }
+
+  moveDailyMessagesToTheirChannel();
 
   const currentSyncSettings = store.getSyncSettings();
   const seedSyncPatch = {};

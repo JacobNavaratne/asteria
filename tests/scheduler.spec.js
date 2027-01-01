@@ -1,7 +1,29 @@
 import assert from 'node:assert';
 import { describe, it, mock } from 'node:test';
 import { DateTime } from 'luxon';
-import { createScheduler } from '../src/scheduler.js';
+import { createScheduler as createRealScheduler } from '../src/scheduler.js';
+
+/** These tests are about one channel, so its settings are kept with the general ones. */
+function createScheduler({ store, ...rest }) {
+  return createRealScheduler({
+    ...rest,
+    store: {
+      getHuddleChannel: () => null,
+      getAdminIds: () => [],
+      listDailySettings: () => {
+        const settings = store.getSettings();
+        return [
+          {
+            ...settings,
+            channel_id: settings.personal_channel_id,
+            contact_user_id: settings.personal_channel_owner_id,
+          },
+        ];
+      },
+      ...store,
+    },
+  });
+}
 
 describe('scheduler', () => {
   it('sends a reminder only once per local day', async () => {
@@ -322,7 +344,7 @@ describe('scheduler', () => {
 
     await scheduler.tick();
     assert.equal(postMessageAttempts, 2);
-    const reminderJobName = `daily-reminder:${now.toISODate()}`;
+    const reminderJobName = `daily-reminder:C123:${now.toISODate()}`;
     assert.equal(jobStatuses.get(`${reminderJobName}:${now.toISODate()}`), 'completed');
   });
 
@@ -443,5 +465,76 @@ describe('scheduler with no AI key', () => {
     assert.equal(client.chat.postMessage.mock.callCount(), 0);
     assert.equal(store.recordDailyQuestion.mock.callCount(), 0);
     assert.equal(store.claimScheduledJob.mock.callCount(), 0, 'the day is not used up either');
+  });
+});
+
+describe('scheduler with several channels', () => {
+  const baseStore = (rows, extra = {}) => {
+    const claimed = new Set();
+    return {
+      getSettings: () => ({ timezone: 'UTC', personal_channel_owner_id: '', personal_channel_id: '' }),
+      listDailySettings: () => rows,
+      getHuddleChannel: (id) => ({ bot_banned: id === 'CBANNED' ? 1 : 0, owner_ids: '["UMANAGER"]' }),
+      getAdminIds: () => [],
+      getScheduledJob: () => null,
+      claimScheduledJob: (key) => !claimed.has(key) && Boolean(claimed.add(key)),
+      hasDailyUpdateOnDate: () => false,
+      getRecentDailyQuestionTexts: () => [],
+      recordDailyQuestion: mock.fn(),
+      completeScheduledJob: mock.fn(),
+      failScheduledJob: mock.fn(),
+      ...extra,
+    };
+  };
+  const question = (channelId) => ({
+    channel_id: channelId,
+    contact_user_id: 'UMANAGER',
+    timezone: 'UTC',
+    daily_question_enabled: true,
+    daily_question_send_time: '00:00',
+    daily_update_reminder_enabled: false,
+    daily_update_reminder_time: '00:00',
+  });
+  const run = (store, client) =>
+    createRealScheduler({
+      store,
+      client,
+      aiService: { generateDailyQuestion: mock.fn(async () => ({ questionText: 'Q?', questionHash: 'h' })) },
+      logger: { error: mock.fn(), warn: mock.fn() },
+      environment: { pollIntervalSeconds: 1 },
+    });
+
+  it('asks once in each channel, past one that fails, and not in one that is switched off', async () => {
+    const store = baseStore(['CBAD', 'CONE', 'CBANNED', 'CTWO'].map(question));
+    const posts = [];
+    const client = {
+      conversations: { open: mock.fn(async () => ({ channel: { id: 'D1' } })) },
+      chat: {
+        postMessage: mock.fn(async ({ channel }) => {
+          if (channel === 'CBAD') {
+            throw Object.assign(new Error('no'), { data: { error: 'not_in_channel' } });
+          }
+          posts.push(channel);
+          return { ts: '1.1' };
+        }),
+      },
+    };
+    const scheduler = run(store, client);
+    await scheduler.tick();
+    await scheduler.tick();
+    assert.deepEqual(posts, ['D1', 'CONE', 'CTWO'], 'the person who set up CBAD is told, the rest get theirs');
+    assert.equal(client.conversations.open.mock.calls[0].arguments[0].users, 'UMANAGER');
+  });
+
+  it('stops reminding somebody who no longer runs the channel', async () => {
+    const reminder = { ...question('CONE'), daily_question_enabled: false, daily_update_reminder_enabled: true };
+    const client = {
+      conversations: { open: mock.fn(async () => ({ channel: { id: 'D1' } })) },
+      chat: { postMessage: mock.fn(async () => ({ ts: '1.1' })) },
+    };
+    await run(baseStore([{ ...reminder, contact_user_id: 'UFORMER' }]), client).tick();
+    assert.equal(client.chat.postMessage.mock.callCount(), 0);
+    await run(baseStore([reminder]), client).tick();
+    assert.equal(client.chat.postMessage.mock.callCount(), 1);
   });
 });

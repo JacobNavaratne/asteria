@@ -3,6 +3,7 @@ import {
   formatDailyQuestionMessage,
   formatDailyUpdateMessage,
   formatUserGroupMention,
+  neutralizeBroadcasts,
   replaceWelcomePlaceholders,
 } from '../utils/messages.js';
 
@@ -151,9 +152,9 @@ export async function ensureDirectMessageChannel(client, userId) {
  * The only sanctioned way for this bot to DM a person. Members complained about
  * unsolicited DMs, so the policy is enforced here rather than at each call site:
  *
- * - `reminder`: the bot is nudging somebody who did not ask. Owner only, and the
- *   owner is the configured personal-channel owner, so reminders can only ever
- *   reach Jacob.
+ * - `reminder`: the bot is nudging somebody who did not ask just now. Only ever
+ *   the person who switched that channel's daily messages on, whom the caller
+ *   names as `ownerUserId`.
  * - `reply`: the person already started the conversation or clicked the button
  *   that asked for this (sign-in code, "why are you quiet?", "yes, review my
  *   huddle"). Never used for anything the bot decides on its own.
@@ -273,29 +274,41 @@ export async function sendDailyUpdate(
   settings,
   draft,
   questionText,
-  { sentByUserId, stepsText = '', opencodeText = '' },
+  { sentByUserId, stepsText = '', opencodeText = '', mayBroadcast = false },
 ) {
-  const text = buildDailyUpdateText(settings, draft, questionText, stepsText, opencodeText);
+  // The ping group is added after the writer's own words are made safe.
+  const safe = (value) => (mayBroadcast ? value : neutralizeBroadcasts(contentToMrkdwn(value)));
+  const text = buildDailyUpdateText(
+    settings,
+    {
+      main_update_text: safe(draft.main_update_text),
+      song_text: safe(draft.song_text),
+      event_text: safe(draft.event_text),
+    },
+    neutralizeBroadcasts(questionText),
+    stepsText,
+    opencodeText,
+  );
   const botName = settings.bot_display_name || 'Asteria';
-  const ownerIdentity = await fetchOwnerIdentity(client, settings.personal_channel_owner_id);
+  const ownerIdentity = await fetchOwnerIdentity(client, sentByUserId);
   const dailyUpdateIdentity = buildDailyUpdateIdentity(ownerIdentity, botName);
 
   const response = await client.chat.postMessage({
-    channel: settings.personal_channel_id,
+    channel: settings.channel_id,
     text,
     ...dailyUpdateIdentity,
   });
 
   let threadTs = null;
   let followUpFailed = false;
-  const followUpMessage = contentToMrkdwn(settings.daily_update_thread_message).trim();
+  const followUpMessage = safe(contentToMrkdwn(settings.daily_update_thread_message)).trim();
   if (settings.daily_update_thread_enabled && followUpMessage) {
     // The update itself is already in the channel. If this second post threw,
     // the whole send was reported as failed with the draft kept, and pressing
     // Send again posted the Daily Update, and pinged the group, a second time.
     try {
       const followUpResponse = await client.chat.postMessage({
-        channel: settings.personal_channel_id,
+        channel: settings.channel_id,
         text: followUpMessage,
         username: botName,
       });
@@ -316,9 +329,9 @@ export async function sendDailyUpdate(
 }
 
 export async function sendDailyQuestion(client, settings, questionText) {
-  const text = formatDailyQuestionMessage(questionText, settings.daily_question_reply_text);
+  const text = neutralizeBroadcasts(formatDailyQuestionMessage(questionText, settings.daily_question_reply_text));
   const response = await client.chat.postMessage({
-    channel: settings.personal_channel_id,
+    channel: settings.channel_id,
     text,
     username: settings.bot_display_name || 'Asteria',
   });
@@ -330,15 +343,18 @@ export async function sendDailyQuestion(client, settings, questionText) {
 }
 
 export async function sendWelcomeMessage(client, settings, { userId }) {
-  const welcomeText = replaceWelcomePlaceholders(contentToMrkdwn(settings.welcome_message_content), { userId });
+  const welcomeText = replaceWelcomePlaceholders(
+    neutralizeBroadcasts(contentToMrkdwn(settings.welcome_message_content)),
+    { userId },
+  );
   const messageParts = [welcomeText];
 
   if (settings.rules_canvas_url?.trim()) {
-    messageParts.push(`📖 Please read the rules here:\n${settings.rules_canvas_url.trim()}`);
+    messageParts.push(`📖 Please read the rules here:\n${neutralizeBroadcasts(settings.rules_canvas_url.trim())}`);
   }
 
   const response = await client.chat.postMessage({
-    channel: settings.personal_channel_id,
+    channel: settings.channel_id,
     text: messageParts.join('\n\n'),
     username: settings.bot_display_name || 'Asteria',
   });

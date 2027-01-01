@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, it } from 'node:test';
+import initSqlJs from 'sql.js';
 import { createStore } from '../src/database/store.js';
 import { DEFAULT_QUESTION_PROMPT } from '../src/services/ai.js';
 
@@ -91,14 +92,15 @@ describe('Asteria store', () => {
       personal_channel_owner_id: 'UOWNER',
       personal_channel_id: 'C123',
       timezone: 'Europe/London',
-      daily_update_ping_user_group_id: 'S123',
     });
-    store.saveDraft({
+    store.updateDailySettings('C123', { daily_update_ping_user_group_id: 'S123' });
+    store.saveDraft('C123', {
       mainUpdateText: 'Hello world',
       songText: 'Song',
       eventText: 'Event',
     });
     store.recordDailyUpdateSend({
+      channel_id: 'C123',
       sent_at_utc: '2026-08-03T12:00:00Z',
       local_date: '2026-08-03',
       message_ts: '111.222',
@@ -114,14 +116,57 @@ describe('Asteria store', () => {
 
     store = await createStore(databasePath);
     const settings = store.getSettings();
-    const draft = store.getDraft();
+    const draft = store.getDraft('C123');
 
     assert.equal(settings.personal_channel_owner_id, 'UOWNER');
     assert.equal(settings.personal_channel_id, 'C123');
     assert.equal(settings.timezone, 'Europe/London');
-    assert.equal(settings.daily_update_ping_user_group_id, 'S123');
+    assert.equal(store.getDailySettings('C123').daily_update_ping_user_group_id, 'S123');
     assert.equal(draft.main_update_text, 'Hello world');
-    assert.equal(store.hasDailyUpdateOnDate('2026-08-03'), true);
+    assert.equal(store.hasDailyUpdateOnDate('C123', '2026-08-03'), true);
+    store.close();
+  });
+
+  it('moves one-channel daily messages to their channel once, and drops the old view-only role', async () => {
+    const seed = { ownerId: 'UOWNER', channelId: 'CHOME' };
+    const { store: first, databasePath } = await open(seed);
+    first.close();
+    // Put the file back to how it looked before each channel had its own.
+    const SQL = await initSqlJs();
+    const old = new SQL.Database(fs.readFileSync(databasePath));
+    old.run(`
+      DELETE FROM channel_daily_settings;
+      DELETE FROM channel_daily_drafts;
+      ALTER TABLE app_settings DROP COLUMN daily_moved;
+      ALTER TABLE app_settings ADD COLUMN fake_admin_ids TEXT NOT NULL DEFAULT '["UFAKE"]';
+      UPDATE app_settings SET timezone = 'Europe/London', daily_question_enabled = 1,
+        daily_question_prompt = 'Old prompt', daily_update_ping_user_group_id = 'S1';
+      INSERT INTO scheduled_job_runs (job_name, local_date, status, claimed_at_utc)
+        VALUES ('daily-question:2026-12-31', '2026-12-31', 'completed', '2026-12-31T09:00:00Z');
+    `);
+    fs.writeFileSync(databasePath, Buffer.from(old.export()));
+    old.close();
+
+    let store = await createStore(databasePath, seed);
+    const moved = store.getDailySettings('CHOME');
+    assert.equal(moved.daily_question_enabled, true);
+    assert.equal(moved.daily_question_prompt, 'Old prompt');
+    assert.equal(moved.daily_update_ping_user_group_id, 'S1');
+    assert.equal(moved.timezone, 'Europe/London');
+    assert.equal(store.claimScheduledJob('daily-question:CHOME:2026-12-31', '2026-12-31', {}), false, 'no second post');
+    assert.equal(store.getDailySettings('COTHER').daily_question_enabled, false, 'every other channel starts off');
+    assert.deepEqual(store.getAdminIds(), [], 'nobody is promoted by the move');
+    assert.equal('fake_admin_ids' in store.getSettings(), false);
+    store.updateDailySettings('CHOME', { daily_question_prompt: 'Changed since' });
+    store.updateSettings({ personal_channel_id: 'CNEW' });
+    store.close();
+
+    store = await createStore(databasePath, seed);
+    assert.equal(store.getDailySettings('CHOME').daily_question_prompt, 'Changed since', 'a restart does not redo it');
+    assert.deepEqual(
+      store.listDailySettings().map((row) => row.channel_id),
+      ['CHOME'],
+    );
     store.close();
   });
 
@@ -149,15 +194,15 @@ describe('Asteria store', () => {
     createdPaths.push(databasePath);
 
     let store = await createStore(databasePath);
-    assert.equal(store.getSettings().daily_question_prompt, DEFAULT_QUESTION_PROMPT);
-    store.updateSettings({ daily_question_prompt: 'Ask about robotics in one sentence.' });
-    assert.equal(store.getSettings().daily_question_prompt, 'Ask about robotics in one sentence.');
+    assert.equal(store.getDailySettings('C1').daily_question_prompt, DEFAULT_QUESTION_PROMPT);
+    store.updateDailySettings('C1', { daily_question_prompt: 'Ask about robotics in one sentence.' });
+    assert.equal(store.getDailySettings('C1').daily_question_prompt, 'Ask about robotics in one sentence.');
     store.close();
 
     store = await createStore(databasePath);
-    assert.equal(store.getSettings().daily_question_prompt, 'Ask about robotics in one sentence.');
-    store.updateSettings({ daily_question_prompt: '   ' });
-    assert.equal(store.getSettings().daily_question_prompt, DEFAULT_QUESTION_PROMPT);
+    assert.equal(store.getDailySettings('C1').daily_question_prompt, 'Ask about robotics in one sentence.');
+    store.updateDailySettings('C1', { daily_question_prompt: '   ' });
+    assert.equal(store.getDailySettings('C1').daily_question_prompt, DEFAULT_QUESTION_PROMPT);
     store.close();
   });
 

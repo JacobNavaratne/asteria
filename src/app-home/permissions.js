@@ -14,6 +14,7 @@ export function createChannelPermissions({ store }) {
     isOwner: permissions.isOwner,
     isAdmin: permissions.isAdmin,
     isChannelOwner: permissions.isChannelOwner,
+    channelOwners: permissions.channelOwners,
     mayConfigureChannel: permissions.mayConfigureChannel,
   };
 }

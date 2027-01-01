@@ -4,14 +4,17 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DateTime } from 'luxon';
+import { createDailyService } from '../daily/service.js';
 import { loadRemoteAsset, remoteDatabaseConfigured, remoteDatabaseStats } from '../database/remote-store.js';
 import { describeHuddleChannels } from '../huddles/channels.js';
 import { awardItems, POINT_RULES } from '../huddles/points.js';
 import { TARGETS } from '../huddles/targets.js';
 import { createPermissions, isSlackUserId, parseOwnerIds } from '../permissions.js';
 import { createChannelMembers } from '../services/channel-members.js';
+import { fetchUserGroups } from '../services/slack.js';
 import { buildStatusRss, readStatusEvents } from '../status/status-core.js';
-import { getLocalDateKey } from '../utils/time.js';
+import { contentToMrkdwn } from '../utils/messages.js';
+import { getLocalDateKey, isValidTimeZone } from '../utils/time.js';
 import { buildHuddleTimeline, renderAdminHuddleDetail, renderAdminHuddlesIndex } from './admin-huddles.js';
 import { createDashboardAuth } from './auth.js';
 import { createCachetDirectory } from './cachet.js';
@@ -80,7 +83,7 @@ let wrappedAudioCache = null;
 const PAGES = {
   '/dashboard': 'dashboard',
   '/settings': 'settings',
-  '/j-log': 'j-log',
+  '/daily': 'daily',
   '/huddles': 'huddles',
   '/channels': 'channels',
   '/feedback': 'feedback',
@@ -119,6 +122,8 @@ export function createDashboardServer({
   todoistWebhook = null,
   // Shared with the App Home, so a channel's member list is read once for both.
   channelMembers: injectedChannelMembers = null,
+  // Shared with the App Home, so one channel cannot be sent to from both at once.
+  daily: injectedDaily = null,
 }) {
   let requestCount = 0;
   const eventsFilePath = process.env.ASTERIA_STATUS_FILE || path.join(repoRoot, 'data', 'status-events.json');
@@ -376,6 +381,7 @@ export function createDashboardServer({
   // settings is a per channel question, so it is asked here rather than trusted
   // from whatever list happened to be in the session cookie.
   const permissions = createPermissions({ store });
+  const daily = injectedDaily || createDailyService({ store, client, permissions, logger });
 
   /**
    * Display names for a set of channels, merging what we already saved in the
@@ -856,6 +862,50 @@ export function createDashboardServer({
   function channelIdFrom(body) {
     const value = body?.channelId;
     return typeof value === 'string' && /^[A-Za-z0-9]{1,32}$/.test(value) ? value : '';
+  }
+
+  function describeGeneral() {
+    const settings = store.getSettings();
+    return { bot_display_name: settings.bot_display_name, timezone: settings.timezone };
+  }
+
+  /** The Daily update page: the channels to pick from, and everything about one of them. */
+  async function describeDailySettings(channelId) {
+    const settings = store.getDailySettings(channelId);
+    const id = settings.contact_user_id;
+    const profile = id ? (await cachet.list([id]).catch(() => ({})))[id] : null;
+    return {
+      ...readableDailySettings(settings),
+      contact_name: profile?.displayName || profile?.realName || store.getDashboardUser?.(id)?.display_name || id,
+    };
+  }
+
+  async function describeDaily(session, requestedId) {
+    const { channels, available } = await describeHuddleChannels({
+      store,
+      botChannels,
+      userId: session.session.slack_user_id,
+    });
+    const options = [...channels, ...available].map(({ channelId, name }) => ({ id: channelId, name }));
+    const has = (id) => options.some((option) => option.id === id);
+    const home = store.getSettings().personal_channel_id;
+    const channelId = has(requestedId) ? requestedId : has(home) ? home : options[0]?.id || '';
+    if (!channelId) {
+      return { channels: [], channelId: '' };
+    }
+    const mayPing = isAdmin(session);
+    return {
+      channels: options,
+      channelId,
+      banned: daily.isBanned(channelId),
+      settings: await describeDailySettings(channelId),
+      draft: readableDraft(store.getDraft(channelId)),
+      recentQuestions: store.getRecentDailyQuestionTexts(channelId, 5),
+      // Only an admin chooses who gets pinged, so only an admin is sent the list.
+      groups: mayPing
+        ? (await fetchUserGroups(client)).map((group) => ({ id: group.id, name: group.handle || group.name }))
+        : null,
+    };
   }
 
   async function describeHuddleConfig(session) {
@@ -2473,8 +2523,13 @@ export function createDashboardServer({
     }
 
     // The tabbed pages. All three are signed-in only: they are settings, not a
-    // public readout. The admin panel and the j-log manager are owner only; the
-    // huddle tab belongs to whoever manages at least one channel.
+    // public readout. The admin pages are for admins; huddles, channels and
+    // daily updates belong to whoever manages at least one channel.
+    if (route === '/j-log' && method === 'GET') {
+      // Its old address. People have it bookmarked.
+      redirect(res, '/daily');
+      return;
+    }
     if (PAGES[route] && method === 'GET') {
       if (!auth_) {
         redirect(res, `/login?next=${encodeURIComponent(route)}`);
@@ -2489,8 +2544,8 @@ export function createDashboardServer({
         sendHtml(res, 404, renderErrorPage({ title: 'Feedback off', heading: 'Feedback is turned off', status: 404 }));
         return;
       }
-      const adminPage = ['/admin', '/users', '/opencode', '/j-log', '/messages'].includes(route);
-      const managerPage = route === '/huddles' || route === '/channels';
+      const adminPage = ['/admin', '/users', '/opencode', '/messages'].includes(route);
+      const managerPage = ['/huddles', '/channels', '/daily'].includes(route);
       const pageAllowed = (!adminPage || isAdmin(auth_)) && (!managerPage || auth_.permissions.isManager);
       if (!pageAllowed) {
         sendHtml(
@@ -2559,75 +2614,87 @@ export function createDashboardServer({
       return;
     }
 
-    if (route === '/api/j-log' && method === 'GET') {
-      if (!isAdmin(auth_)) {
-        if (!auth_) {
-          sendJson(res, 401, { error: 'Sign in first' });
+    if (route === '/api/daily' && method === 'GET') {
+      if (!requireManager(res, auth_)) return;
+      sendJson(res, 200, await describeDaily(auth_, url.searchParams.get('channel')));
+      return;
+    }
+
+    if (route.startsWith('/api/daily/') && method === 'POST') {
+      if (!requireManager(res, auth_)) return;
+      const body = await readJsonBody(req, 65536);
+      const channelId = channelIdFrom(body);
+      if (!channelId || !canManageChannel(auth_, channelId)) {
+        sendJson(res, 403, { error: 'Not your channel' });
+        return;
+      }
+      const userId = auth_.session.slack_user_id;
+
+      if (route === '/api/daily/draft') {
+        // Only what was sent is changed. A draft written in Slack keeps its
+        // formatting unless that box was edited here.
+        const draft = body.clear ? {} : { ...store.getDraft(channelId) };
+        for (const key of ['main_update_text', 'song_text', 'event_text']) {
+          if (!body.clear && key in body) {
+            draft[key] = String(body[key] ?? '').slice(0, 12000);
+          }
+        }
+        sendJson(res, 200, { ok: true, draft: readableDraft(store.saveDraft(channelId, draft)) });
+        return;
+      }
+
+      if (route === '/api/daily/settings') {
+        const patch = {};
+        for (const key of DAILY_TEXT_KEYS) {
+          if (key in body) patch[key] = String(body[key] ?? '').slice(0, 3000);
+        }
+        for (const key of DAILY_SWITCH_KEYS) {
+          if (key in body) patch[key] = [true, 1, '1'].includes(body[key]);
+        }
+        if ('timezone' in patch && !isValidTimeZone(patch.timezone.trim())) {
+          sendJson(res, 400, { error: 'Use a timezone like Europe/London' });
           return;
         }
-        sendJson(res, 403, { error: 'Admins only' });
+        const result = daily.saveSettings({ channelId, userId, patch });
+        if (!result.ok) {
+          sendJson(res, result.status, { error: result.error });
+          return;
+        }
+        sendJson(res, 200, {
+          ok: true,
+          startsTomorrow: result.startsTomorrow,
+          settings: await describeDailySettings(channelId),
+        });
         return;
       }
-      // Only what the page shows. The settings row also holds the Home Assistant
-      // token, the Todoist token and the webhook secret, and this route is
-      // readable by people who are not the owner.
-      const settings = store.getSettings();
-      sendJson(res, 200, {
-        settings: Object.fromEntries(J_LOG_SETTING_KEYS.map((key) => [key, settings[key] ?? null])),
-        draft: store.getDraft() || null,
-        recentQuestions: store.getRecentDailyQuestionTexts(5) || [],
-      });
+
+      if (route === '/api/daily/send') {
+        const result = await daily.sendUpdate({ channelId, userId });
+        sendJson(
+          res,
+          result.ok ? 200 : result.status,
+          result.ok ? { ok: true, followUpFailed: Boolean(result.followUpFailed) } : { error: result.error },
+        );
+        return;
+      }
+      sendJson(res, 404, { error: 'Not found' });
       return;
     }
 
-    if (route === '/api/j-log/draft' && method === 'POST') {
-      if (!requireAdmin(res, auth_)) return;
-      const body = await readJsonBody(req, 16384);
-      if (body?.clear) {
-        store.clearDraft();
-        sendJson(res, 200, { ok: true, draft: null });
-        return;
-      }
-      const saved = store.saveDraft({
-        main_update_text: String(body?.main_update_text ?? ''),
-        song_text: String(body?.song_text ?? ''),
-        event_text: String(body?.event_text ?? ''),
-      });
-      sendJson(res, 200, { ok: true, draft: saved || null });
-      return;
-    }
-
-    if (route === '/api/j-log/settings' && method === 'POST') {
+    if (route === '/api/admin/general' && method === 'POST') {
       if (!requireAdmin(res, auth_)) return;
       const body = await readJsonBody(req);
-      // The App Home and the dashboard share one settings row. Only the fields
-      // this page actually edits may be written, so a stray key cannot reach
-      // personal_channel_owner_id and hand the caller the whole bot.
       const patch = {};
-      for (const key of [
-        'daily_question_enabled',
-        'daily_question_include_in_daily_update',
-        'daily_question_prompt',
-        'daily_question_send_time',
-        'daily_question_reply_text',
-        'daily_update_thread_enabled',
-        'daily_update_reminder_enabled',
-        'daily_update_reminder_time',
-        'timezone',
-        'bot_display_name',
-        'welcomer_enabled',
-        'welcome_message_content',
-        'rules_canvas_url',
-      ]) {
-        if (key in (body || {})) {
-          patch[key] = body[key];
+      if ('bot_display_name' in body) patch.bot_display_name = String(body.bot_display_name ?? '').slice(0, 80);
+      if ('timezone' in body) {
+        patch.timezone = String(body.timezone ?? '').trim();
+        if (!isValidTimeZone(patch.timezone)) {
+          sendJson(res, 400, { error: 'Use a timezone like Europe/London' });
+          return;
         }
       }
-      const merged = store.updateSettings(patch);
-      sendJson(res, 200, {
-        ok: true,
-        settings: Object.fromEntries(J_LOG_SETTING_KEYS.map((key) => [key, merged[key] ?? null])),
-      });
+      store.updateSettings(patch);
+      sendJson(res, 200, { ok: true, general: describeGeneral() });
       return;
     }
 
@@ -2699,7 +2766,7 @@ export function createDashboardServer({
         sendJson(res, 403, { error: 'Admins only' });
         return;
       }
-      sendJson(res, 200, await describeAdmin());
+      sendJson(res, 200, { ...(await describeAdmin()), general: describeGeneral() });
       return;
     }
 
@@ -2716,7 +2783,6 @@ export function createDashboardServer({
       }
       if (action === 'clear-caches') {
         infoCache.clear();
-        memberCache.clear();
         invalidateStats();
         sendJson(res, 200, { ok: true, action, at });
         return;
@@ -3247,21 +3313,39 @@ function wantsHtml(req) {
 
 // The settings the Daily Update page reads and writes. Nothing else in the
 // settings row leaves the server through that page.
-const J_LOG_SETTING_KEYS = [
-  'daily_question_enabled',
-  'daily_question_include_in_daily_update',
+const DAILY_TEXT_KEYS = [
   'daily_question_prompt',
   'daily_question_send_time',
   'daily_question_reply_text',
-  'daily_update_thread_enabled',
-  'daily_update_reminder_enabled',
+  'daily_update_thread_message',
   'daily_update_reminder_time',
+  'daily_update_ping_user_group_id',
   'timezone',
-  'bot_display_name',
-  'welcomer_enabled',
   'welcome_message_content',
   'rules_canvas_url',
 ];
+const DAILY_SWITCH_KEYS = [
+  'daily_question_enabled',
+  'daily_question_include_in_daily_update',
+  'daily_update_thread_enabled',
+  'daily_update_reminder_enabled',
+  'welcomer_enabled',
+];
+
+/** Text written in Slack's editor is stored as blocks. The website shows it as text. */
+function readableDraft(draft) {
+  return Object.fromEntries(
+    ['main_update_text', 'song_text', 'event_text'].map((key) => [key, contentToMrkdwn(draft?.[key])]),
+  );
+}
+
+function readableDailySettings(settings) {
+  return {
+    ...Object.fromEntries([...DAILY_TEXT_KEYS, ...DAILY_SWITCH_KEYS].map((key) => [key, settings[key]])),
+    daily_update_thread_message: contentToMrkdwn(settings.daily_update_thread_message),
+    welcome_message_content: contentToMrkdwn(settings.welcome_message_content),
+  };
+}
 
 /** decodeURIComponent that answers '' for a malformed escape instead of throwing. */
 function safeDecode(value) {

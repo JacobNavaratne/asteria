@@ -93,38 +93,19 @@ describe('Asteria core helpers', () => {
     assert.match(getLocalDateKey(new Date('2026-08-03T12:00:00Z'), 'UTC'), /^2026-08-03$/);
   });
 
-  it('shows the Leaderboard to non-owners on the App Home', () => {
+  it('shows the leaderboard to everyone on the App Home', () => {
     const view = buildHomeView({
-      tab: 'leaderboard',
-      settings: {
-        personal_channel_owner_id: 'UOWNER',
-        timezone: 'UTC',
-        daily_question_enabled: true,
-        welcomer_enabled: true,
-        daily_update_reminder_enabled: true,
-      },
-      draft: { main_update_text: '', song_text: '', event_text: '' },
-      questionPreview: '',
-      recentQuestions: [],
-      notice: '',
-      userGroups: [],
-      isOwner: false,
+      tab: 'home',
+      settings: { personal_channel_owner_id: 'UOWNER', timezone: 'UTC' },
+      standing: { points: 17, rank: 2, ranked: 2 },
       leaderboard: [
         { user_id: 'UFRED', points: 42 },
         { user_id: 'UJAC', points: 17 },
       ],
     });
-
     assert.equal(view.type, 'home');
-    assert.equal(view.callback_id, 'asteria_home_leaderboard');
-    assert(view.blocks.some((block) => block.type === 'section' && block.text?.text.includes('<@UFRED> · *42 pts*')));
-    const navLabels = view.blocks
-      .flatMap((block) => block.elements || [])
-      .filter((element) => element.action_id)
-      .map((element) => element.text?.text);
-    assert(navLabels.includes('Leaderboard'), 'non-owners get the leaderboard tab');
-    assert(navLabels.includes('Notifications'), 'and their own notifications tab');
-    assert(!navLabels.includes('Channels'), 'but no manager tabs');
+    assert.equal(view.callback_id, 'asteria_home_home');
+    assert(JSON.stringify(view).includes('1. <@UFRED> · *42*'));
   });
 
   it('parses Slack message permalinks into channel and ts', () => {
