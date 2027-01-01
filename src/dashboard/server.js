@@ -903,7 +903,11 @@ export function createDashboardServer({
       recentQuestions: store.getRecentDailyQuestionTexts(channelId, 5),
       // Only an admin chooses who gets pinged, so only an admin is sent the list.
       groups: mayPing
-        ? (await fetchUserGroups(client)).map((group) => ({ id: group.id, name: group.handle || group.name }))
+        ? (await fetchUserGroups(client)).map((group) => ({
+            id: group.id,
+            name: group.handle || group.name,
+            title: group.name || '',
+          }))
         : null,
     };
   }
