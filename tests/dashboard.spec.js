@@ -971,6 +971,7 @@ describe('the rebuilt site', () => {
     ]) {
       assert(owner.includes('>' + label + '<'), `owner sees ${label}`);
     }
+    assert.equal(owner.split('>Asteria<').length - 1, 1, 'the sidebar says Asteria once, in the logo');
     const manager = renderApp({ signedIn: true, role: 'manager', view: 'dashboard' });
     assert(manager.includes('>Channels<'));
     assert(!manager.includes('>Users<'), 'a manager has no user administration');
