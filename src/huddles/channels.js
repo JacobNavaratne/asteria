@@ -1,4 +1,4 @@
-import { parseOwnerIds } from '../permissions.js';
+import { createPermissions, parseOwnerIds } from '../permissions.js';
 
 /**
  * The one channel list both surfaces use.
@@ -13,18 +13,16 @@ import { parseOwnerIds } from '../permissions.js';
  *   - only channels the bot is currently in are listed, because it cannot track
  *     or announce anywhere else;
  *   - a channel with no settings row is not silently dropped, it is offered as
- *     `available` (owner only) so it can be adopted;
- *   - a manager sees exactly the channels they own; the owner sees all of them.
+ *     `available` (admins only) so it can be adopted;
+ *   - a manager sees exactly the channels they own; an admin sees all of them.
  *
  * `names` comes from Slack so a channel never renders as a raw C… id when the
  * settings row was created without one.
  */
-export async function describeHuddleChannels({ store, botChannels, userId = '', isAdminViewer = false }) {
+export async function describeHuddleChannels({ store, botChannels, userId = '' }) {
   const viewerId = String(userId || '');
-  // An admin viewer (the fake admin role) gets the owner's view: every channel,
-  // and the list of channels that have no settings yet.
-  const isOwner =
-    Boolean(isAdminViewer) || (Boolean(viewerId) && viewerId === store.getSettings().personal_channel_owner_id);
+  // An admin sees every channel, and the list of channels with no settings yet.
+  const isAdmin = createPermissions({ store }).isAdmin(viewerId);
 
   let botIds = null;
   let names = {};
@@ -50,7 +48,7 @@ export async function describeHuddleChannels({ store, botChannels, userId = '', 
 
   const channels = rows
     .filter((row) => !inBot || inBot.has(row.channel_id))
-    .filter((row) => isOwner || parseOwnerIds(row.owner_ids).includes(viewerId))
+    .filter((row) => isAdmin || parseOwnerIds(row.owner_ids).includes(viewerId))
     .map((row) => {
       const pausedUntil = Number(row.paused_until) || 0;
       return {
@@ -71,12 +69,12 @@ export async function describeHuddleChannels({ store, botChannels, userId = '', 
     .sort((a, b) => (a.name || a.channelId).localeCompare(b.name || b.channelId));
 
   const available =
-    isOwner && inBot
+    isAdmin && inBot
       ? botIds
           .filter((id) => !shownIds.has(id))
           .map((id) => ({ channelId: id, name: names[id] || 'Unknown channel' }))
           .sort((a, b) => (a.name || a.channelId).localeCompare(b.name || b.channelId))
       : [];
 
-  return { channels, available, isOwner, membershipKnown: Boolean(inBot) };
+  return { channels, available, isAdmin, membershipKnown: Boolean(inBot) };
 }

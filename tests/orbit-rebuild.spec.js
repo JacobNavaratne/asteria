@@ -278,35 +278,6 @@ describe('users admin, moderation and access', () => {
       await harness.stop();
     }
   });
-
-  it('lets the owner grant specific admin permissions without handing over everything', async () => {
-    const harness = await createHarness({
-      seedStore(store) {
-        store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
-      },
-    });
-    try {
-      const owner = harness.cookieFor('UOWNER');
-      const grant = await post(harness, '/api/admin/users/UHELPER1', { permissions: ['manage_targets'] }, owner);
-      assert.equal(grant.status, 200);
-      const helper = harness.cookieFor('UHELPER1');
-      assert.equal((await get(harness, '/admin', helper)).status, 200, 'granted users can open admin');
-      assert.equal((await get(harness, '/api/admin/targets', helper)).status, 200);
-      const targetSave = await post(
-        harness,
-        '/api/admin/targets',
-        { targetId: 'fastest-typer', enabled: false },
-        helper,
-      );
-      assert.equal(targetSave.status, 200, 'their permission covers targets');
-      const userWrite = await post(harness, '/api/admin/users/UBAN001', { banned: true }, helper);
-      assert.equal(userWrite.status, 403, 'but not user management');
-      const triggerWrite = await post(harness, '/api/admin/triggers', { name: 'x', triggerWords: ['x'] }, helper);
-      assert.equal(triggerWrite.status, 403);
-    } finally {
-      await harness.stop();
-    }
-  });
 });
 
 describe('targets, triggers, feedback and channel ban', () => {
@@ -663,21 +634,9 @@ describe('manual points and admin huddle timeline', () => {
     });
     try {
       const owner = harness.cookieFor('UOWNER');
-      const fakeId = 'UFAKEADM1';
-      harness.store.setFakeAdminIds([fakeId]);
-      const fake = harness.cookieFor(fakeId);
-      assert.equal(
-        (await post(harness, '/api/admin/points', { userId: 'UUSER0001', points: 5, reason: 'helped test' }, fake))
-          .status,
-        403,
-      );
-      const blocked = await post(
-        harness,
-        '/api/admin/points',
-        { userId: 'UUSER0001', points: 5, reason: 'helped test' },
-        fake,
-      );
-      assert.equal((await blocked.json()).readOnly, true);
+      const member = harness.cookieFor('UMEMBER01');
+      const refused = { userId: 'UUSER0001', points: 5, reason: 'helped test' };
+      assert.equal((await post(harness, '/api/admin/points', refused, member)).status, 403);
 
       const missing = await post(harness, '/api/admin/points', { userId: 'UUSER0001', points: 5 }, owner);
       assert.equal(missing.status, 400, 'a reason is required');
@@ -811,10 +770,8 @@ describe('admin points panel and feature toggles', () => {
       const current = await (await get(harness, '/api/admin/features', owner)).json();
       assert(current.features.wrapped && current.features.feedback && current.features.publicLeaderboard);
 
-      harness.store.setFakeAdminIds(['UFAKEADM1']);
-      const fake = harness.cookieFor('UFAKEADM1');
-      const blocked = await post(harness, '/api/admin/features', { features: { wrapped: false } }, fake);
-      assert.equal((await blocked.json()).readOnly, true);
+      const member = harness.cookieFor('UMEMBER01');
+      assert.equal((await post(harness, '/api/admin/features', { features: { wrapped: false } }, member)).status, 403);
 
       const res = await post(
         harness,
@@ -862,7 +819,7 @@ describe('admin points panel and feature toggles', () => {
 });
 
 describe('AI mention replies', () => {
-  it('exposes AI settings in admin, validates access and blocks fake admins', async () => {
+  it('exposes AI settings in admin, validates access and blocks members', async () => {
     const harness = await createHarness({
       seedStore(store) {
         store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
@@ -875,10 +832,8 @@ describe('AI mention replies', () => {
       assert.equal(initial.settings.model, 'qwen/qwen4-35b-a3b');
       assert(initial.models.some((model) => model.id === 'qwen/qwen4-35b-a3b'));
 
-      harness.store.setFakeAdminIds(['UFAKEADM1']);
-      const fake = harness.cookieFor('UFAKEADM1');
-      const blocked = await post(harness, '/api/admin/ai', { enabled: false }, fake);
-      assert.equal((await blocked.json()).readOnly, true);
+      const member = harness.cookieFor('UMEMBER01');
+      assert.equal((await post(harness, '/api/admin/ai', { enabled: false }, member)).status, 403);
 
       const saved = await post(
         harness,

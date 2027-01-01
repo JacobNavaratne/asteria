@@ -20,6 +20,7 @@ export async function buildDashboardStats({
   viewerId = '',
 }) {
   const isOwner = permissions.role === ROLES.OWNER;
+  const isAdmin = isOwner || permissions.role === ROLES.ADMIN;
   const isManager = permissions.role === ROLES.MANAGER;
   const channelIds = await botChannels.list();
   const now = Date.now();
@@ -37,7 +38,7 @@ export async function buildDashboardStats({
   // extra rows: they are already in the workspace, while the public page should
   // not publish the existence of channels it has no history for.
   const trackedChannelIds = new Set(trackedChannels.map((channel) => channel.channel_id));
-  const canSeeEmptyChannels = isOwner || isManager || permissions.role != null;
+  const canSeeEmptyChannels = isAdmin || isManager || permissions.role != null;
   const untrackedChannels = canSeeEmptyChannels
     ? channelIds
         .filter((id) => !trackedChannelIds.has(id))
@@ -130,7 +131,7 @@ export async function buildDashboardStats({
   // Slack display name the workspace can see everywhere else.
   const leaderboard = rawLeaderboard.map((row) => ({ ...row, key: row.userId }));
 
-  const logs = isOwner ? store.listTriggerLog(25, channelIds) : [];
+  const logs = isAdmin ? store.listTriggerLog(25, channelIds) : [];
 
   const incidents = statusEvents
     .filter((event) => event.state !== 'ok' && event.state !== 'operational')
@@ -244,7 +245,7 @@ export async function buildDashboardStats({
       const fromSlack = slackSizes.has(channel.channel_id);
       const isPrivate = Number(channel.is_private) !== 0;
       const managedByViewer =
-        isOwner ||
+        isAdmin ||
         (isManager && Array.isArray(permissions.managedChannelIds)
           ? permissions.managedChannelIds.includes(channel.channel_id)
           : false);
@@ -257,7 +258,7 @@ export async function buildDashboardStats({
       }
       const detailed = canSeeChannelDetail({
         isPrivate,
-        isOwner,
+        isAdmin,
         isManager,
         permissions,
         channelId: channel.channel_id,
@@ -325,7 +326,7 @@ export async function buildDashboardStats({
       role: permissions.role,
       isOwner,
       isManager,
-      fakeAdmin: Boolean(permissions.fakeAdmin),
+      isAdmin,
       managedChannelIds: permissions.managedChannelIds,
     },
     uptime: {
@@ -348,7 +349,7 @@ export async function buildDashboardStats({
       members: membersSeen.size,
     },
     channels: channelCards,
-    botChannels: { count: channelIds.length, ids: isOwner ? channelIds : [] },
+    botChannels: { count: channelIds.length, ids: isAdmin ? channelIds : [] },
     // Slack deep links need the workspace team id, which only auth.test knows.
     teamId: typeof botChannels.team === 'function' ? await botChannels.team() : '',
     leaderboard: leaderboard.map((row) => ({ ...row, channelManager: managerSet.has(row.userId) })),

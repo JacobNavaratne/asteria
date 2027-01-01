@@ -398,8 +398,8 @@ export async function createStore(databasePath, options = {}) {
       personal_channel_id TEXT NOT NULL DEFAULT '',
       timezone TEXT NOT NULL DEFAULT 'UTC',
       bot_display_name TEXT NOT NULL DEFAULT 'Asteria',
-      -- People who can look at the admin surfaces but cannot change anything.
-      fake_admin_ids TEXT NOT NULL DEFAULT '[]',
+      -- Members the owner has made admins.
+      admin_ids TEXT NOT NULL DEFAULT '[]',
       -- Target ids the super admin has switched off. Empty means every target
       -- in the pool is eligible when a huddle draws one.
       disabled_targets TEXT NOT NULL DEFAULT '[]',
@@ -659,7 +659,6 @@ export async function createStore(databasePath, options = {}) {
       profile_public INTEGER NOT NULL DEFAULT 0,
       banned INTEGER NOT NULL DEFAULT 0,
       is_bot INTEGER NOT NULL DEFAULT 0,
-      permissions TEXT NOT NULL DEFAULT '[]',
       last_login_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
@@ -895,8 +894,13 @@ export async function createStore(databasePath, options = {}) {
   if (!existingSettingColumns.includes('bot_display_name')) {
     bindAndRun(database, "ALTER TABLE app_settings ADD COLUMN bot_display_name TEXT NOT NULL DEFAULT 'Asteria'");
   }
-  if (!existingSettingColumns.includes('fake_admin_ids')) {
-    bindAndRun(database, "ALTER TABLE app_settings ADD COLUMN fake_admin_ids TEXT NOT NULL DEFAULT '[]'");
+  if (!existingSettingColumns.includes('admin_ids')) {
+    bindAndRun(database, "ALTER TABLE app_settings ADD COLUMN admin_ids TEXT NOT NULL DEFAULT '[]'");
+  }
+  // The old view-only role. Nobody on that list becomes an admin by default:
+  // it gave read access only, so each person has to be promoted on purpose.
+  if (existingSettingColumns.includes('fake_admin_ids')) {
+    bindAndRun(database, 'ALTER TABLE app_settings DROP COLUMN fake_admin_ids');
   }
   if (!existingSettingColumns.includes('daily_question_prompt')) {
     bindAndRun(database, "ALTER TABLE app_settings ADD COLUMN daily_question_prompt TEXT NOT NULL DEFAULT ''");
@@ -953,12 +957,15 @@ export async function createStore(databasePath, options = {}) {
     ['profile_public', 'ALTER TABLE dashboard_users ADD COLUMN profile_public INTEGER NOT NULL DEFAULT 0'],
     ['banned', 'ALTER TABLE dashboard_users ADD COLUMN banned INTEGER NOT NULL DEFAULT 0'],
     ['is_bot', 'ALTER TABLE dashboard_users ADD COLUMN is_bot INTEGER NOT NULL DEFAULT 0'],
-    ['permissions', "ALTER TABLE dashboard_users ADD COLUMN permissions TEXT NOT NULL DEFAULT '[]'"],
   ];
   for (const [column, sql] of dashboardUserMigrations) {
     if (!dashboardUserColumns.includes(column)) {
       bindAndRun(database, sql);
     }
+  }
+  // Per-person permission lists, replaced by the admin role.
+  if (dashboardUserColumns.includes('permissions')) {
+    bindAndRun(database, 'ALTER TABLE dashboard_users DROP COLUMN permissions');
   }
   bindAndRun(
     database,
@@ -1520,27 +1527,14 @@ export async function createStore(databasePath, options = {}) {
       };
     },
 
-    /**
-     * Slack ids allowed to view the admin surfaces without changing anything.
-     *
-     * Read from the settings row and from ORBIT_FAKE_ADMINS, unioned. The env
-     * list is the safety net: the settings row lives in a database the bot holds
-     * in memory, and a process that started before the row was written has
-     * silently overwritten it once already.
-     */
-    getFakeAdminIds() {
-      const stored = parseOwnerIds(this.getSettings().fake_admin_ids);
-      const fromEnv = String(process.env.ASTERIA_FAKE_ADMINS || process.env.ORBIT_FAKE_ADMINS || '')
-        .split(/[,\s]+/)
-        .filter((id) => /^[UW][A-Z0-9]+$/.test(id));
-      return [...new Set([...stored, ...fromEnv])];
+    /** Slack ids the owner has made admins. */
+    getAdminIds() {
+      return parseOwnerIds(this.getSettings().admin_ids);
     },
 
-    setFakeAdminIds(ids) {
-      const clean = [...new Set((ids || []).filter((id) => typeof id === 'string' && /^[UW][A-Z0-9]+$/.test(id)))];
-      bindAndRun(database, 'UPDATE app_settings SET fake_admin_ids = $ids WHERE id = 1', {
-        $ids: JSON.stringify(clean),
-      });
+    setAdminIds(ids) {
+      const clean = [...new Set((ids || []).filter(isSlackUserId))];
+      bindAndRun(database, 'UPDATE app_settings SET admin_ids = $ids WHERE id = 1', { $ids: JSON.stringify(clean) });
       persist();
       return clean;
     },
@@ -5208,7 +5202,7 @@ export async function createStore(databasePath, options = {}) {
         database,
         `SELECT slack_user_id, display_name, leaderboard_opt_in, theme, join_prompt_done,
                 hackclub_id, email, slack_username, username, profile_public, banned, is_bot,
-                permissions, last_login_at, created_at
+                last_login_at, created_at
          FROM dashboard_users WHERE slack_user_id = $id`,
         { $id: slackUserId },
       );
@@ -5305,39 +5299,6 @@ export async function createStore(databasePath, options = {}) {
       }
       persist();
       return this.getDashboardUser(slackUserId);
-    },
-
-    setDashboardPermissions(slackUserId, permissions) {
-      const list = [
-        ...new Set(
-          (Array.isArray(permissions) ? permissions : [])
-            .map((permission) => String(permission || '').trim())
-            .filter(Boolean),
-        ),
-      ];
-      bindAndRun(
-        database,
-        `
-        INSERT INTO dashboard_users (slack_user_id, permissions, last_login_at)
-        VALUES ($id, $permissions, CURRENT_TIMESTAMP)
-        ON CONFLICT(slack_user_id) DO UPDATE SET permissions = excluded.permissions
-      `,
-        { $id: slackUserId, $permissions: JSON.stringify(list) },
-      );
-      persist();
-      return this.getDashboardUser(slackUserId);
-    },
-
-    getDashboardPermissions(slackUserId) {
-      const raw = bindAndFetchOne(database, 'SELECT permissions FROM dashboard_users WHERE slack_user_id = $id', {
-        $id: slackUserId,
-      })?.permissions;
-      try {
-        const parsed = JSON.parse(raw || '[]');
-        return Array.isArray(parsed) ? parsed.filter((permission) => typeof permission === 'string' && permission) : [];
-      } catch {
-        return [];
-      }
     },
 
     isDashboardUserBlocked(slackUserId) {
@@ -5639,7 +5600,7 @@ export async function createStore(databasePath, options = {}) {
         database,
         `SELECT slack_user_id, display_name, leaderboard_opt_in, theme, join_prompt_done,
                 hackclub_id, email, slack_username, username, profile_public, banned, is_bot,
-                permissions, last_login_at, created_at
+                last_login_at, created_at
          FROM dashboard_users ORDER BY last_login_at DESC LIMIT 500`,
       );
     },
@@ -5691,7 +5652,8 @@ export async function createStore(databasePath, options = {}) {
   const { ownerId = '', channelId = '' } = options;
   const currentSettings = store.getSettings();
   const seedPatch = {};
-  if (!currentSettings.personal_channel_owner_id && ownerId) {
+  // The environment decides who the owner is, on every start and not just the first.
+  if (ownerId && currentSettings.personal_channel_owner_id !== ownerId) {
     seedPatch.personal_channel_owner_id = ownerId;
   }
   if (!currentSettings.personal_channel_id && channelId) {

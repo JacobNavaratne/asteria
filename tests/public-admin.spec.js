@@ -351,14 +351,14 @@ describe('admin huddle timeline pages', () => {
     }
   });
 
-  it('lets a fake admin view the pages but exposes no write endpoint', async () => {
+  it('lets an admin open the huddle browser and a timeline', async () => {
     const harness = await setup();
     try {
-      harness.store.setFakeAdminIds(['UFAKE']);
-      const fake = harness.cookieFor('UFAKE');
-      const list = await fetch(`${harness.base}/admin/huddles`, { headers: { cookie: fake } });
+      harness.store.setAdminIds(['UADMIN']);
+      const admin = harness.cookieFor('UADMIN');
+      const list = await fetch(`${harness.base}/admin/huddles`, { headers: { cookie: admin } });
       assert.equal(list.status, 200);
-      const detail = await fetch(`${harness.base}/admin/huddles/${CALL}`, { headers: { cookie: fake } });
+      const detail = await fetch(`${harness.base}/admin/huddles/${CALL}`, { headers: { cookie: admin } });
       assert.equal(detail.status, 200);
     } finally {
       await harness.stop();

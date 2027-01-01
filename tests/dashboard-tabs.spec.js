@@ -250,69 +250,45 @@ describe('tabbed pages', () => {
     assert.equal(channel.restrict_triggers, true, 'the triggers flag survived');
   });
 
-  it('gives a fake admin the view and refuses every write as read only', async () => {
-    const FAKE = 'U0FAKEADM1';
-    store.setFakeAdminIds([FAKE]);
-    const fakeCookie = `asteria_session=${server.auth.completeLogin({
-      slackUserId: FAKE,
-      displayName: FAKE,
-      permissions: resolvePermissions({ store, slackUserId: FAKE }),
-    })}`;
+  it('lets an admin run every channel and admin page, but not choose admins', async () => {
+    const ADMIN = 'U0REALADM1';
+    const cookieFor = (id) =>
+      `asteria_session=${server.auth.completeLogin({
+        slackUserId: id,
+        displayName: id,
+        permissions: resolvePermissions({ store, slackUserId: id }),
+      })}`;
+    const adminCookie = cookieFor(ADMIN);
+    assert.equal((await get('/admin', adminCookie)).status, 403, 'a member starts with nothing');
 
-    // Looks like the owner from the outside.
-    const page = await (await get('/admin', fakeCookie)).text();
-    assert(page.includes('href="/admin"'), 'the admin tab is there');
-    assert(page.includes('>owner<'), 'and the role pill says owner');
-    assert.equal((await get('/users', fakeCookie)).status, 200, 'the users tab opens');
-    assert.equal((await get('/j-log', fakeCookie)).status, 200, 'and the channels tab');
-    assert.equal(page.includes('You get view, but not real'), false, 'the old joke overlay is gone');
+    assert.equal((await send('/api/admin/admins', { userId: ADMIN, enabled: true }, ownerCookie)).status, 200);
+    assert.deepEqual(store.getAdminIds(), [ADMIN]);
 
-    assert.equal((await get('/api/admin', fakeCookie)).status, 200, 'admin data is readable');
-    assert.equal((await get('/api/j-log', fakeCookie)).status, 200, 'the channels page has data');
-    const fakeConfig = await (await get('/api/huddles/config', fakeCookie)).json();
-    assert(fakeConfig.channels.length > 0, 'the huddle page has real channel cards to click');
-    const users = await get('/api/admin/users', fakeCookie);
-    assert.equal(users.status, 200);
-    assert((await users.json()).users.some((user) => user.role === 'owner'));
-
-    const beforeTz = store.getSettings().timezone;
-    const beforeEnabled = store.getHuddleChannel(CHANNEL).enabled;
-    for (const [route, body] of [
-      ['/api/j-log/settings', { timezone: 'UTC' }],
-      ['/api/j-log/draft', { main_update_text: 'nope' }],
-      ['/api/huddles/config', { channelId: CHANNEL, enabled: 0 }],
-      ['/api/huddles/owners', { channelId: CHANNEL, add: 'U0NEWFAKE' }],
-      ['/api/admin/fake-admins', { userId: 'U0NEWFAKE', enabled: true }],
-      ['/api/admin/messages', { userId: 'U0NEWFAKE', text: 'hello' }],
-    ]) {
-      const res = await send(route, body, fakeCookie);
-      assert.equal(res.status, 403, `${route} is refused`);
-      const payload = await res.json();
-      assert.equal(payload.readOnly, true, `${route} is refused as read only`);
-      assert.equal(payload.error, 'Read only');
-      assert.match(payload.message, /cannot make changes/i);
+    // The role applies to the session they already have.
+    const page = await (await get('/admin', adminCookie)).text();
+    assert(page.includes('>admin<'), 'the role pill says admin');
+    for (const route of ['/users', '/j-log', '/messages', '/channels', '/huddles', '/api/admin', '/api/admin/users']) {
+      assert.equal((await get(route, adminCookie)).status, 200, `${route} opens`);
     }
+    const before = store.getHuddleChannel(CHANNEL).enabled;
+    const toggle = (enabled) => send('/api/huddles/config', { channelId: CHANNEL, enabled }, adminCookie);
+    assert.equal((await toggle(before ? 0 : 1)).status, 200, 'an admin can change a channel they do not manage');
+    assert.notEqual(Boolean(store.getHuddleChannel(CHANNEL).enabled), Boolean(before));
+    await toggle(before ? 1 : 0);
 
-    // Nothing changed.
-    assert.equal(store.getSettings().timezone, beforeTz);
-    assert.equal(store.getHuddleChannel(CHANNEL).enabled, beforeEnabled);
-    store.setFakeAdminIds([]);
-  });
+    assert.equal((await send('/api/admin/admins', { userId: 'U0FRIEND01', enabled: true }, adminCookie)).status, 403);
+    assert.equal((await send('/api/admin/admins', { userId: ADMIN, enabled: false }, adminCookie)).status, 403);
+    assert.deepEqual(store.getAdminIds(), [ADMIN]);
 
-  it('lets the real owner grant and revoke the fake admin role', async () => {
-    assert.equal(
-      (await send('/api/admin/fake-admins', { userId: 'U0NEWFAKE', enabled: true }, ownerCookie)).status,
-      200,
-    );
-    assert.deepEqual(store.getFakeAdminIds(), ['U0NEWFAKE']);
-    const listed = await (await get('/api/admin/users', ownerCookie)).json();
-    assert(listed.users.find((user) => user.id === 'U0NEWFAKE')?.fakeAdmin, 'the owner is told the truth');
+    // Nor can one admin get rid of another by banning them.
+    store.setAdminIds([ADMIN, 'U0OTHERADM']);
+    assert.equal((await send('/api/admin/users/U0OTHERADM', { banned: true }, adminCookie)).status, 403);
+    assert.equal((await send('/api/admin/users/U0OTHERADM', { banned: true }, ownerCookie)).status, 200);
+    assert.deepEqual(store.getAdminIds(), [ADMIN], 'a banned admin is not an admin');
+    assert.equal((await send('/api/admin/admins', { userId: 'U0OTHERADM', enabled: true }, ownerCookie)).status, 400);
 
-    assert.equal(
-      (await send('/api/admin/fake-admins', { userId: 'U0NEWFAKE', enabled: false }, ownerCookie)).status,
-      200,
-    );
-    assert.deepEqual(store.getFakeAdminIds(), []);
+    assert.equal((await send('/api/admin/admins', { userId: ADMIN, enabled: false }, ownerCookie)).status, 200);
+    assert.equal((await get('/admin', adminCookie)).status, 403, 'and it stops straight away');
   });
 
   it('does not let a plain user near the admin surfaces', async () => {

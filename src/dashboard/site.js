@@ -584,12 +584,9 @@ const NAV_ICONS = {
   settings: '🎨',
 };
 
-function navItems(view, { role, isAdminViewer, grants = [], features = {} }) {
-  const owner = role === 'owner';
-  const manager = role === 'manager' || owner || grants.includes('manage_channels');
-  const admin = owner || isAdminViewer;
-  const fullAdmin = owner || role === 'fake_admin' || grants.includes('view_admin');
-  const usersAccess = fullAdmin || grants.includes('manage_users');
+function navItems(view, { role, features = {} }) {
+  const admin = role === 'owner' || role === 'admin';
+  const manager = admin || role === 'manager';
   const groups = [
     {
       label: 'Asteria',
@@ -610,10 +607,10 @@ function navItems(view, { role, isAdminViewer, grants = [], features = {} }) {
       label: 'Admin',
       items: [
         ['admin', 'Admin', admin],
-        ['users', 'Users', usersAccess],
-        ['messages', 'Messages', fullAdmin],
-        ['j-log', 'Daily update', owner || role === 'fake_admin'],
-        ['opencode', 'OpenCode', fullAdmin],
+        ['users', 'Users', admin],
+        ['messages', 'Messages', admin],
+        ['j-log', 'Daily update', admin],
+        ['opencode', 'OpenCode', admin],
       ],
     },
     {
@@ -644,21 +641,18 @@ function navItems(view, { role, isAdminViewer, grants = [], features = {} }) {
 export function renderApp({
   signedIn = false,
   role = null,
-  displayRole = null,
   displayName = '',
   userProfile = null,
   theme = 'gruvbox',
   joinPrompt = null,
-  isAdminViewer = false,
-  grants = [],
   features = {},
   view = 'dashboard',
 } = {}) {
-  const body = VIEWS[view] ? VIEWS[view]({ role, isAdminViewer, features }) : VIEWS.dashboard({ features });
+  const body = VIEWS[view] ? VIEWS[view]({ role, features }) : VIEWS.dashboard({ features });
   const themeId = ORBIT_THEMES.some((entry) => entry.id === theme) ? theme : 'gruvbox';
   const themeAttr = ` data-theme="${escapeAttr(themeId)}"`;
-  const who = userProfile?.displayName || userProfile?.realName || displayName || displayRole || role || 'member';
-  const roleLabel = displayRole || role || 'member';
+  const who = userProfile?.displayName || userProfile?.realName || displayName || role || 'member';
+  const roleLabel = role || 'member';
   const avatarHtml = userProfile?.imageUrl
     ? `<img class="avatar-dot" src="${escapeAttr(userProfile.imageUrl)}" alt="" style="object-fit:cover">`
     : `<span class="avatar-dot">${ORBIT_MARK_SVG}</span>`;
@@ -678,7 +672,7 @@ export function renderApp({
 </div>`
     : '';
   return `<!doctype html>
-<html lang="en" data-view="${escapeAttr(view)}"${themeAttr}>
+<html lang="en" data-view="${escapeAttr(view)}" data-role="${escapeAttr(role || '')}"${themeAttr}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -694,7 +688,7 @@ ${THEME_BOOT}
   <aside class="sidebar">
     <a class="brand" href="/dashboard"><span class="brand-mark">${ORBIT_MARK_SVG}</span><span>Asteria</span></a>
     <div class="sidebar-label">Asteria</div>
-    <nav class="side-nav" aria-label="Sections">${navItems(view, { role, isAdminViewer, grants, features })}</nav>
+    <nav class="side-nav" aria-label="Sections">${navItems(view, { role, features })}</nav>
     <div class="sidebar-foot">
       <div class="user-chip">
         ${avatarHtml}
@@ -845,7 +839,7 @@ const APP_STYLES = `
 
 const VIEWS = {
   dashboard: ({ role, features = {} } = {}) => {
-    const manager = role === 'manager' || role === 'owner';
+    const manager = ['manager', 'admin', 'owner'].includes(role);
     return `  <div class="page-head">
     <div>
       <p class="kicker">dashboard</p>
@@ -1602,7 +1596,7 @@ async function initDashboard(){
       // The switch is on when you are on the board, so the label has to read as
       // the thing the switch does, not its opposite.
       slot.innerHTML = '<div class="optin-row">' +
-        '<span class="small muted">' + (data.viewer.isOwner ? 'You see every score' : 'Show me on the leaderboard') + '</span>' +
+        '<span class="small muted">' + (data.viewer.isAdmin ? 'You see every score' : 'Show me on the leaderboard') + '</span>' +
         '<label class="sw"><input type="checkbox" id="optin" aria-label="Show me on the leaderboard"' + (data.viewer.leaderboardOptIn ? ' checked' : '') + '><i></i></label></div>';
       const input = $('optin');
       if (input) input.addEventListener('change', function () {
@@ -1809,12 +1803,12 @@ async function initUsers(){
   const modalBody = $('user-modal-body');
   const modalTitle = $('user-modal-title');
   let activeId = '';
+  const isOwnerView = document.documentElement.dataset.role === 'owner';
   function closeModal(){ modal.classList.add('hidden'); activeId = ''; }
   function statusTags(user){
     const tags = [];
     if (user.banned) tags.push('<span class="tag bad">banned</span>');
     if (user.isBot) tags.push('<span class="tag warn">user bot</span>');
-    if (user.fakeAdmin) tags.push('<span class="tag">admin</span>');
     if (!tags.length) tags.push('<span class="tag">active</span>');
     return tags.join(' ');
   }
@@ -1834,7 +1828,7 @@ async function initUsers(){
       return '<tr data-user="' + esc(user.id) + '" style="cursor:pointer">' +
         '<td data-label="Person"><span class="cell-person">' + avatar + '<span class="stack"><span class="name">' + esc(user.name || user.id) + '</span><span class="sub">' + esc(user.pronouns ? user.pronouns + ' · ' : '') + esc(user.id) + '</span></span></span></td>' +
         '<td data-label="Points" class="num">' + num.format(user.points || 0) + '</td>' +
-        '<td data-label="Role"><span class="tag' + (user.role === 'owner' ? ' ok' : '') + '">' + esc(user.role) + '</span></td>' +
+        '<td data-label="Role"><span class="tag' + (user.role === 'owner' || user.role === 'admin' ? ' ok' : '') + '">' + esc(user.role) + '</span></td>' +
         '<td data-label="Status">' + statusTags(user) + '</td>' +
         '<td data-label="Profile">' + profile + '</td>' +
         '<td data-label="Last sign in" class="nowrap small muted">' + (user.lastLoginAt ? esc(String(user.lastLoginAt).slice(0, 16)) : 'never') + '</td>' +
@@ -1843,11 +1837,6 @@ async function initUsers(){
     }).join('') || '<tr><td colspan="7" class="empty-cell">No people found.</td></tr>';
   }
   function renderDetail(u){
-    const perms = (u.permissionChoices || data.permissionChoices || []).map(function (perm) {
-      const checked = (u.permissions || []).includes(perm.id) ? ' checked' : '';
-      return '<label class="check-item"><input type="checkbox" data-ud-perm value="' + esc(perm.id) + '"' + checked + '>' +
-        '<span><span class="ci-name">' + esc(perm.label) + '</span><span class="ci-desc">' + esc(perm.description || '') + '</span></span></label>';
-    }).join('');
     const channels = (u.channels || []).map(function (c) {
       return '<div class="ud-huddle"><span>#' + esc(c.channelName) + '</span><span class="muted">' + num.format(c.huddles) + ' huddles · ' + num.format(c.points) + ' pts · ' + dur(c.seconds) + '</span></div>';
     }).join('') || '<p class="small muted">No huddles recorded.</p>';
@@ -1897,10 +1886,10 @@ async function initUsers(){
         '</div>' +
         '<div class="ud-actions"><button class="btn tiny" type="button" id="ud-save-flags">Save moderation</button><span class="saved" id="ud-flags-status"></span></div>' +
       '</div>' +
-      '<div class="ud-block"><h3>Access</h3><p class="small muted" style="margin-bottom:8px">Give this person access to specific parts of Asteria.</p>' +
-        '<div class="ud-perms">' + perms + '</div>' +
-        '<div class="ud-actions" style="margin-top:10px"><button class="btn tiny" type="button" id="ud-save-perms">Save access</button><span class="saved" id="ud-perms-status"></span></div>' +
-      '</div>' +
+      (isOwnerView && u.role !== 'owner'
+        ? '<div class="ud-block"><h3>Admin</h3><p class="small muted" style="margin-bottom:8px">Admins can do everything except choose other admins and change stored tokens.</p>' +
+          '<div class="ud-actions"><button class="btn tiny' + (u.role === 'admin' ? ' ghost' : '') + '" type="button" id="ud-admin">' + (u.role === 'admin' ? 'Remove admin' : 'Make admin') + '</button><span class="saved" id="ud-admin-status"></span></div></div>'
+        : '') +
       '<div class="ud-block"><h3>Public profile</h3>' +
         '<div class="split" style="align-items:end">' +
           '<div class="field"><label for="ud-username">Username</label><input class="input" id="ud-username" maxlength="30" value="' + esc(u.username || '') + '" placeholder="username"></div>' +
@@ -1928,10 +1917,18 @@ async function initUsers(){
     if (flagsBtn) flagsBtn.onclick = function () {
       save({ banned: Boolean($('ud-banned').checked), isBot: Boolean($('ud-isbot').checked) }, 'ud-flags-status');
     };
-    const permsBtn = $('ud-save-perms');
-    if (permsBtn) permsBtn.onclick = function () {
-      const chosen = Array.from(modalBody.querySelectorAll('[data-ud-perm]')).filter(function (el) { return el.checked; }).map(function (el) { return el.value; });
-      save({ permissions: chosen }, 'ud-perms-status');
+    const adminBtn = $('ud-admin');
+    if (adminBtn) adminBtn.onclick = function () {
+      const enabled = u.role !== 'admin';
+      if (!window.confirm((enabled ? 'Make ' : 'Stop ') + (u.name || u.id) + (enabled ? ' an admin?' : ' being an admin?'))) return;
+      adminBtn.disabled = true;
+      api('/api/admin/admins', { method: 'POST', body: JSON.stringify({ userId: u.id, enabled: enabled }) })
+        .then(function () { refreshList(); return openUser(u.id); })
+        .catch(function (error) {
+          const statusEl = $('ud-admin-status');
+          if (statusEl) { statusEl.textContent = (error && error.message) || 'failed'; statusEl.classList.add('on'); }
+          adminBtn.disabled = false;
+        });
     };
     const profileBtn = $('ud-save-profile');
     if (profileBtn) profileBtn.onclick = function () {

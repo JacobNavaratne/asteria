@@ -177,7 +177,7 @@ describe('Asteria store', () => {
     store.close();
   });
 
-  it('does not overwrite existing owner or channel with environment values', async () => {
+  it('takes the owner from the environment on every start, but keeps the chosen channel', async () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asteria-store-'));
     const databasePath = path.join(tempDir, 'asteria.sqlite');
     createdPaths.push(databasePath);
@@ -195,7 +195,7 @@ describe('Asteria store', () => {
     });
     const settings = store.getSettings();
 
-    assert.equal(settings.personal_channel_owner_id, 'UOWNER');
+    assert.equal(settings.personal_channel_owner_id, 'UOTHER');
     assert.equal(settings.personal_channel_id, 'CRUNTIME');
     store.close();
   });

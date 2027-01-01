@@ -12,6 +12,7 @@ export function createChannelPermissions({ store }) {
   const permissions = createPermissions({ store });
   return {
     isOwner: permissions.isOwner,
+    isAdmin: permissions.isAdmin,
     isChannelOwner: permissions.isChannelOwner,
     mayConfigureChannel: permissions.mayConfigureChannel,
   };
