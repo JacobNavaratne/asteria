@@ -94,15 +94,30 @@ describe('finding people by name', () => {
 });
 
 describe('the backstage question', () => {
-  const setup = ({ inside = false, invite, post, channelId = 'CBACK', manages = true } = {}) => {
+  const setup = ({
+    inside = false,
+    invite,
+    post,
+    channelId = 'CBACK',
+    manages = true,
+    owners = [],
+    seeds = true,
+  } = {}) => {
     const asked = new Set();
     const handlers = {};
+    const seed = mock.fn(() => seeds);
     const client = {
       chat: { postMessage: post || mock.fn(async () => ({ ts: '1.1' })), update: mock.fn(async () => ({})) },
-      conversations: { invite: invite || mock.fn(async () => ({})) },
+      conversations: {
+        invite: invite || mock.fn(async () => ({})),
+        info: async () => ({ channel: { creator: 'UNEW' } }),
+      },
     };
     const backstage = createBackstage({
       app: {
+        event: (id, handler) => {
+          handlers[id] = handler;
+        },
         action: (id, handler) => {
           handlers[id] = handler;
         },
@@ -111,9 +126,10 @@ describe('the backstage question', () => {
       store: {
         wasAskedBackstage: (id) => asked.has(id),
         claimBackstageAsk: (id) => !asked.has(id) && Boolean(asked.add(id)),
+        seedHuddleChannelOwner: seed,
         releaseBackstageAsk: (id) => asked.delete(id),
       },
-      permissions: { isAdmin: () => false, isChannelOwner: () => manages },
+      permissions: { isAdmin: () => false, isChannelOwner: () => manages, channelOwners: () => owners },
       channelMembers: { check: async () => inside, invalidate: mock.fn() },
       channelId,
       logger,
@@ -124,7 +140,12 @@ describe('the backstage question', () => {
         body: { user: { id: 'UNEW' }, channel: { id: 'D1' }, message: { ts: '1.1' } },
       });
     const ask = () => backstage.ask({ userId: 'UNEW', managedChannelId: 'C1', addedBy: 'UADMIN' });
-    return { client, ask, press };
+    const joined = (event) =>
+      handlers.member_joined_channel({
+        event: { channel: 'C1', user: 'UBOT', inviter: 'UNEW', ...event },
+        context: { botUserId: 'UBOT' },
+      });
+    return { client, ask, press, joined, seed };
   };
   const said = (client) => client.chat.update.mock.calls.at(-1).arguments[0].text;
 
@@ -141,6 +162,36 @@ describe('the backstage question', () => {
     await press('backstage_join');
     assert.deepEqual(client.conversations.invite.mock.calls[0].arguments[0], { channel: 'CBACK', users: 'UNEW' });
     assert.match(said(client), /You are in/);
+  });
+
+  it('makes the creator who invited Asteria a manager and asks them', async () => {
+    const { client, joined, seed } = setup();
+    await joined();
+    assert.deepEqual(seed.mock.calls[0].arguments, ['C1', 'UNEW']);
+    assert.match(client.chat.postMessage.mock.calls[0].arguments[0].text, /Thanks for adding me to <#C1>/);
+    await joined({ channel: 'C2' });
+    assert.equal(client.chat.postMessage.mock.callCount(), 1, 'a second channel does not ask again');
+  });
+
+  it('asks an existing manager who invited Asteria, without changing the manager list', async () => {
+    const { client, joined, seed } = setup({ owners: ['UHELPER'] });
+    await joined({ inviter: 'UHELPER' });
+    assert.equal(client.chat.postMessage.mock.calls[0].arguments[0].channel, 'UHELPER');
+    assert.equal(seed.mock.callCount(), 0);
+  });
+
+  it('ignores other inviters, other people joining, and channels whose managers were already chosen', async () => {
+    for (const [options, event] of [
+      [{}, { inviter: 'USOMEONE' }],
+      [{}, { inviter: undefined }],
+      [{}, { user: 'UPERSON' }],
+      [{}, { channel: 'CBACK' }],
+      [{ seeds: false }, {}],
+    ]) {
+      const { client, joined } = setup(options);
+      await joined(event);
+      assert.equal(client.chat.postMessage.mock.callCount(), 0);
+    }
   });
 
   it('adds nobody who says no or who stopped being a manager', async () => {

@@ -1,6 +1,9 @@
 /**
  * Asking new channel managers whether they want to join the backstage channel.
  *
+ * That is somebody who was just made a manager, or who invited Asteria to a
+ * channel they created.
+ *
  * It is a question and not an automatic invite: nobody is added to a channel
  * without pressing the button, and each person is asked once, ever.
  */
@@ -17,7 +20,7 @@
  */
 export function createBackstage({ app, client, store, permissions, channelMembers, channelId, logger = console }) {
   /** DM one new manager. Never throws: adding a manager must not fail because of this. */
-  async function ask({ userId, managedChannelId, addedBy }) {
+  async function ask({ userId, managedChannelId, addedBy = '', invitedAsteria = false }) {
     try {
       if (!channelId || !userId || store.wasAskedBackstage(userId)) {
         return false;
@@ -31,10 +34,12 @@ export function createBackstage({ app, client, store, permissions, channelMember
       if (inside || !store.claimBackstageAsk(userId)) {
         return false;
       }
-      const intro =
-        addedBy && addedBy !== userId
-          ? `Hi! <@${addedBy}> made you a manager of <#${managedChannelId}> in Asteria.`
-          : `Hi! You are now a manager of <#${managedChannelId}> in Asteria.`;
+      let intro = `Hi! You are now a manager of <#${managedChannelId}> in Asteria.`;
+      if (invitedAsteria) {
+        intro = `Hi! Thanks for adding me to <#${managedChannelId}>. You can manage it in Asteria.`;
+      } else if (addedBy && addedBy !== userId) {
+        intro = `Hi! <@${addedBy}> made you a manager of <#${managedChannelId}> in Asteria.`;
+      }
       const question =
         'There is also a private backstage channel. It is only for people who manage a channel with Asteria. Would you like to join it?';
       try {
@@ -71,6 +76,32 @@ export function createBackstage({ app, client, store, permissions, channelMember
     } catch (error) {
       logger.warn?.(`[backstage] could not ask ${userId}: ${error?.data?.error || error?.message || error}`);
       return false;
+    }
+  }
+
+  /**
+   * Asteria was invited somewhere. If the person who did it created the channel
+   * they become its manager now, instead of whenever the dashboard next loads,
+   * and are asked. Anybody else inviting Asteria gets nothing.
+   */
+  async function handleJoinedChannel({ event, context }) {
+    const { channel, user, inviter } = event || {};
+    if (!channelId || !channel || !inviter || channel === channelId || user !== context?.botUserId) {
+      return;
+    }
+    try {
+      if (!permissions.channelOwners(channel).includes(inviter)) {
+        const info = await client.conversations.info({ channel });
+        // The seed refuses a channel whose managers were already chosen by hand.
+        if (info?.channel?.creator !== inviter || !store.seedHuddleChannelOwner(channel, inviter)) {
+          return;
+        }
+      }
+      await ask({ userId: inviter, managedChannelId: channel, invitedAsteria: true });
+    } catch (error) {
+      logger.warn?.(
+        `[backstage] could not check who owns ${channel}: ${error?.data?.error || error?.message || error}`,
+      );
     }
   }
 
@@ -119,6 +150,7 @@ export function createBackstage({ app, client, store, permissions, channelMember
     await answer(body, 'No problem. An Asteria admin can add you later if you change your mind.');
   }
 
+  app?.event('member_joined_channel', handleJoinedChannel);
   app?.action('backstage_join', handleJoin);
   app?.action('backstage_decline', handleDecline);
 

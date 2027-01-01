@@ -102,7 +102,7 @@ If you change scopes in the manifest later, reinstall the app in Slack so the ne
 | `SLACK_SIGNING_SECRET`          | No       | Not needed in Socket Mode.                                | None                               |
 | `PERSONAL_CHANNEL_OWNER_ID`     | Yes      | Slack user ID of the owner, who can do everything.        | None                               |
 | `PERSONAL_CHANNEL_ID`           | Yes      | The owner's channel. Steps, AI spend and status posts go here. | None                               |
-| `ASTERIA_BACKSTAGE_CHANNEL_ID`  | Optional | Private channel that new channel managers are asked to join by DM. Asteria has to be in it. | Off |
+| `ASTERIA_BACKSTAGE_CHANNEL_ID`  | Optional | Private channel that new channel managers, and people who invite Asteria to a channel they created, are asked to join by DM. Asteria has to be in it. | Off |
 | `HACKCLUB_AUTH_CLIENT_ID`       | Optional | Hack Club Auth app client ID.                              | None                               |
 | `HACKCLUB_AUTH_CLIENT_SECRET`   | Optional | Hack Club Auth app client secret.                          | None                               |
 | `HACKCLUB_AUTH_REDIRECT_URI`    | Optional | Override the registered Hack Club Auth callback URL.       | `<PUBLIC_URL>/auth/hackclub/callback` |
