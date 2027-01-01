@@ -25,6 +25,7 @@ import { createFlaronDirectory } from './flaron.js';
 import { renderHuddlePage } from './huddle-page.js';
 import { buildOrchardStats } from './orchard-stats.js';
 import { resolvePermissions } from './permissions.js';
+import { buildPluginChannel, buildPluginUser } from './plugin-data.js';
 import { isChannelPublic } from './privacy.js';
 import { buildPublicData } from './public-data.js';
 import { isLegacyHost, legacyRedirectTarget, mainSiteUrl } from './rebrand.js';
@@ -44,6 +45,11 @@ import { buildWrappedReport, wrappedYear, wrappedYearBounds } from './wrapped-da
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const SESSION_COOKIE = 'asteria_session';
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
+const PLUGIN_CORS_HEADERS = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-methods': 'GET, OPTIONS',
+  'cache-control': 'public, max-age=30',
+};
 const WRAPPED_AUDIO_PATH = path.join(repoRoot, 'assets/audio/wrapped.mp3');
 const STATIC_ASSETS = new Map([
   ...[
@@ -1519,6 +1525,36 @@ export function createDashboardServer({
         total: result.costUsd,
         delta: result.delta,
       });
+      return;
+    }
+
+    // Public read-only endpoints for the Slick (Slack client mod) plugin.
+    // No session is needed; both responses are aggregate/public-channel only.
+    if (route.startsWith('/api/plugin/') && method === 'OPTIONS') {
+      res.writeHead(204, PLUGIN_CORS_HEADERS);
+      res.end();
+      return;
+    }
+    const pluginUserMatch = /^\/api\/plugin\/user\/([UW][A-Z0-9]{1,32})$/.exec(route);
+    if (pluginUserMatch && method === 'GET') {
+      const data = await buildPluginUser({
+        store,
+        botChannels,
+        cachet,
+        userId: pluginUserMatch[1],
+      });
+      sendJson(res, 200, data, PLUGIN_CORS_HEADERS);
+      return;
+    }
+    const pluginChannelMatch = /^\/api\/plugin\/channel\/([A-Z0-9]{1,32})$/.exec(route);
+    if (pluginChannelMatch && method === 'GET') {
+      const data = await buildPluginChannel({
+        store,
+        botChannels,
+        cachet,
+        channelId: pluginChannelMatch[1],
+      });
+      sendJson(res, 200, data, PLUGIN_CORS_HEADERS);
       return;
     }
 
