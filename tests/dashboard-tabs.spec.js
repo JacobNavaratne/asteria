@@ -31,7 +31,9 @@ before(async () => {
 
   server = createDashboardServer({
     store,
-    client: {},
+    client: {
+      usergroups: { list: async () => ({ usergroups: [{ id: 'S1', name: 'Daily Crew', handle: 'daily' }] }) },
+    },
     botChannels: {
       list: async () => [CHANNEL, 'C0UNCONFIGURED'],
       // Must match the real botChannels.names, which returns a plain object keyed
@@ -336,6 +338,12 @@ describe('tabbed pages', () => {
 
     assert.equal((await send('/api/admin/admins', { userId: ADMIN, enabled: false }, ownerCookie)).status, 200);
     assert.equal((await get('/admin', adminCookie)).status, 403, 'and it stops straight away');
+  });
+
+  it('gives the ping group search both the handle and the name of each group', async () => {
+    const data = await (await get('/api/daily', ownerCookie)).json();
+    assert.deepEqual(data.groups, [{ id: 'S1', name: 'daily', title: 'Daily Crew' }]);
+    assert.match(await (await get('/daily', ownerCookie)).text(), /id="d-group-search"/);
   });
 
   it('has no fake admin role or endpoint', async () => {

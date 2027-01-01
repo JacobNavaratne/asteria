@@ -813,7 +813,11 @@ const APP_STYLES = `
 #d-body textarea{min-height:110px}
 #d-questions li{display:block}
 #d-questions .n{white-space:normal;font-weight:400}
-#d-contact:empty{display:none}
+#d-contact:empty,#d-group-results:empty,#d-group-count:empty{display:none}
+#d-group-results{display:grid;gap:2px;padding:4px;border:1px solid var(--border-default);border-radius:12px;background:var(--bg-sheet)}
+#d-group-results button{display:block;width:100%;min-height:38px;padding:7px 10px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;font-size:13px;text-align:left;cursor:pointer;overflow-wrap:anywhere}
+#d-group-results button:hover,#d-group-results button:focus-visible{background:var(--accent-soft)}
+#d-group-results .muted{margin-left:6px;font-size:12px}
 .channel-card .cc-flag.danger{border-color:color-mix(in oklab,var(--crimson) 40%,transparent)}
 .channel-card .cc-managers{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
 .channel-card .cc-managers-label{font-size:11.5px;color:var(--text-muted);font-weight:500}
@@ -1338,6 +1342,8 @@ const VIEWS = {
       </div>
       <div class="section hidden" id="d-ping-section"><div class="section-head"><h2>Ping group</h2></div>
         <div class="panel" style="padding:16px;display:grid;gap:12px">
+          <div class="field"><label for="d-group-search">Find a group</label><input class="input" id="d-group-search" type="search" autocomplete="off" placeholder="Type a name or @handle">
+            <div id="d-group-results"></div><span class="hint" id="d-group-count" role="status"></span></div>
           <div class="field"><label for="d-daily_update_ping_user_group_id">Group</label><select id="d-daily_update_ping_user_group_id"></select><span class="hint">Pinged by the update. New members are added and can opt out.</span></div>
           <div style="display:flex;gap:8px;align-items:center"><button class="btn" type="button" data-save="ping">Save</button><span class="saved" id="saved-ping" role="status"></span></div>
         </div>
@@ -2617,6 +2623,7 @@ async function initDaily(){
   let channelId = new URLSearchParams(window.location.search).get('channel') || '';
   let loaded = {};
   let loadNumber = 0;
+  let pingGroups = [];
 
   function read(key){ const el = $('d-' + key); return el.type === 'checkbox' ? el.checked : el.value; }
   function write(key, value){
@@ -2671,6 +2678,9 @@ async function initDaily(){
     if (data.groups) {
       const current = data.settings.daily_update_ping_user_group_id;
       const groups = data.groups.slice();
+      pingGroups = groups;
+      $('d-group-search').value = '';
+      searchGroups();
       if (current && !groups.some(function (g) { return g.id === current; })) groups.push({ id: current, name: current });
       $('d-daily_update_ping_user_group_id').innerHTML = '<option value="">Nobody</option>' + groups.map(function (g) {
         return '<option value="' + esc(g.id) + '">@' + esc(g.name) + '</option>';
@@ -2692,6 +2702,41 @@ async function initDaily(){
   function show(){
     return load().catch(function () { $('d-message').textContent = 'Could not load this channel. Reload to try again.'; });
   }
+
+  // Matches that start with what was typed come first, then any other match.
+  function searchGroups(){
+    const query = $('d-group-search').value.trim().replace(/^@/, '').toLowerCase();
+    const found = !query ? [] : pingGroups.map(function (g) {
+      const names = [g.name, g.title || ''].map(function (name) { return name.toLowerCase(); });
+      const starts = names.some(function (name) { return name.startsWith(query); });
+      return { group: g, rank: starts ? 0 : names.some(function (name) { return name.includes(query); }) ? 1 : 2 };
+    }).filter(function (match) { return match.rank < 2; })
+      .sort(function (a, b) { return a.rank - b.rank || a.group.name.localeCompare(b.group.name); });
+    $('d-group-results').innerHTML = found.slice(0, 8).map(function (match) {
+      const g = match.group;
+      const title = g.title && g.title !== g.name ? '<span class="muted">' + esc(g.title) + '</span>' : '';
+      return '<button type="button" data-group="' + esc(g.id) + '">@' + esc(g.name) + title + '</button>';
+    }).join('');
+    $('d-group-count').textContent = !query ? '' : !found.length ? 'No groups match.'
+      : found.length > 8 ? 'Showing 8 of ' + found.length + '. Keep typing to narrow it down.' : '';
+  }
+  $('d-group-search').addEventListener('input', searchGroups);
+  $('d-group-search').addEventListener('keydown', function (event) {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    const first = $('d-group-results').querySelector('button');
+    if (first) first.click();
+  });
+  $('d-group-results').addEventListener('click', function (event) {
+    const button = event.target.closest('button');
+    if (!button) return;
+    const select = $('d-daily_update_ping_user_group_id');
+    select.value = button.dataset.group;
+    $('d-group-search').value = '';
+    searchGroups();
+    select.focus();
+    say('ping', 'not saved yet');
+  });
 
   $('d-channel').addEventListener('change', function () {
     if (unsaved() && !window.confirm('Leave without saving your changes?')) { $('d-channel').value = channelId; return; }
