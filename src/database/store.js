@@ -973,7 +973,11 @@ export async function createStore(databasePath, options = {}) {
   // The old view-only role. Nobody on that list becomes an admin by default:
   // it gave read access only, so each person has to be promoted on purpose.
   if (existingSettingColumns.includes('fake_admin_ids')) {
-    bindAndRun(database, 'ALTER TABLE app_settings DROP COLUMN fake_admin_ids');
+    try {
+      bindAndRun(database, 'ALTER TABLE app_settings DROP COLUMN fake_admin_ids');
+    } catch {
+      bindAndRun(database, "UPDATE app_settings SET fake_admin_ids = '[]'");
+    }
   }
   if (!existingSettingColumns.includes('daily_question_prompt')) {
     bindAndRun(database, "ALTER TABLE app_settings ADD COLUMN daily_question_prompt TEXT NOT NULL DEFAULT ''");

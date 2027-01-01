@@ -338,6 +338,31 @@ describe('tabbed pages', () => {
     assert.equal((await get('/admin', adminCookie)).status, 403, 'and it stops straight away');
   });
 
+  it('has no fake admin role or endpoint', async () => {
+    const FAKE = 'U0FAKEADM1';
+    const previous = process.env.ASTERIA_FAKE_ADMINS;
+    process.env.ASTERIA_FAKE_ADMINS = FAKE;
+    try {
+      const permissions = resolvePermissions({ store, slackUserId: FAKE });
+      assert.equal(permissions.role, 'user');
+      assert.equal(permissions.isOwner, false);
+      assert.equal(permissions.isManager, false);
+      assert.equal('fakeAdmin' in permissions, false, 'no fake admin flag survives');
+      const cookie = `asteria_session=${server.auth.completeLogin({
+        slackUserId: FAKE,
+        displayName: FAKE,
+        permissions,
+      })}`;
+      assert.equal((await get('/admin', cookie)).status, 403, 'no admin view');
+      assert.equal((await get('/users', cookie)).status, 403);
+      const res = await send('/api/admin/fake-admins', { userId: FAKE, enabled: true }, ownerCookie);
+      assert.equal(res.status, 404, 'the fake admin endpoint is gone');
+    } finally {
+      if (previous === undefined) delete process.env.ASTERIA_FAKE_ADMINS;
+      else process.env.ASTERIA_FAKE_ADMINS = previous;
+    }
+  });
+
   it('does not let a plain user near the admin surfaces', async () => {
     const userCookie = `asteria_session=${server.auth.completeLogin({
       slackUserId: 'U0PLAINUSR',
