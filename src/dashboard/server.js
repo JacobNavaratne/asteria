@@ -601,7 +601,7 @@ export function createDashboardServer({
       return false;
     }
     if (session.permissions.fakeAdmin) {
-      sike(res);
+      readOnly(res);
       return false;
     }
     if (!hasGrant(session, permission)) {
@@ -611,11 +611,11 @@ export function createDashboardServer({
     return true;
   }
 
-  function sike(res) {
+  function readOnly(res) {
     sendJson(res, 403, {
-      error: 'SIKE',
-      sike: true,
-      message: 'You get view, but not real. Nice try though.',
+      error: 'Read only',
+      readOnly: true,
+      message: 'This account can view the admin pages but cannot make changes.',
     });
   }
 
@@ -2614,7 +2614,7 @@ export function createDashboardServer({
           sendJson(res, 401, { error: 'Sign in first' });
           return;
         }
-        return sike(res);
+        return readOnly(res);
       }
       const timezone = store.getSettings().timezone || 'UTC';
       const today = getLocalDateKey(new Date(), timezone);
@@ -2642,7 +2642,7 @@ export function createDashboardServer({
           sendJson(res, 401, { error: 'Sign in first' });
           return;
         }
-        return sike(res);
+        return readOnly(res);
       }
       // Only what the page shows. The settings row also holds the Home Assistant
       // token, the Todoist token and the webhook secret, and this route is
@@ -2657,7 +2657,7 @@ export function createDashboardServer({
     }
 
     if (route === '/api/j-log/draft' && method === 'POST') {
-      if (auth_?.permissions.fakeAdmin) return sike(res);
+      if (auth_?.permissions.fakeAdmin) return readOnly(res);
       if (!requireOwner(res, auth_)) return;
       const body = await readJsonBody(req, 16384);
       if (body?.clear) {
@@ -2675,7 +2675,7 @@ export function createDashboardServer({
     }
 
     if (route === '/api/j-log/settings' && method === 'POST') {
-      if (auth_?.permissions.fakeAdmin) return sike(res);
+      if (auth_?.permissions.fakeAdmin) return readOnly(res);
       if (!requireOwner(res, auth_)) return;
       const body = await readJsonBody(req);
       // The App Home and the dashboard share one settings row. Only the fields
@@ -2716,7 +2716,7 @@ export function createDashboardServer({
     }
 
     if (route === '/api/huddles/config' && method === 'POST') {
-      if (auth_?.permissions.fakeAdmin) return sike(res);
+      if (auth_?.permissions.fakeAdmin) return readOnly(res);
       if (!requireManager(res, auth_)) return;
       const body = await readJsonBody(req);
       const channelId = channelIdFrom(body);
@@ -2745,7 +2745,7 @@ export function createDashboardServer({
     }
 
     if (route === '/api/huddles/owners' && method === 'POST') {
-      if (auth_?.permissions.fakeAdmin) return sike(res);
+      if (auth_?.permissions.fakeAdmin) return readOnly(res);
       if (!requireManager(res, auth_)) return;
       const body = await readJsonBody(req);
       const channelId = channelIdFrom(body);
@@ -2783,9 +2783,9 @@ export function createDashboardServer({
       return;
     }
 
-    // Owner-only maintenance actions. A fake admin sees the buttons and gets SIKE.
+    // Owner-only maintenance actions. A fake admin sees the buttons but gets a read-only error.
     if (route === '/api/admin/maintenance' && method === 'POST') {
-      if (auth_?.permissions.fakeAdmin) return sike(res);
+      if (auth_?.permissions.fakeAdmin) return readOnly(res);
       if (!requireOwner(res, auth_)) return;
       const body = await readJsonBody(req);
       const action = String(body?.action || '');
@@ -2811,7 +2811,7 @@ export function createDashboardServer({
     // The owner can DM anyone as the bot. A fake admin sees the form and gets the
     // joke when they press send.
     if (route === '/api/admin/messages' && method === 'POST') {
-      if (auth_?.permissions.fakeAdmin) return sike(res);
+      if (auth_?.permissions.fakeAdmin) return readOnly(res);
       if (!requireOwner(res, auth_)) return;
       const body = await readJsonBody(req, 8192);
       const userId = String(body?.userId || '')
@@ -2889,7 +2889,7 @@ export function createDashboardServer({
         return;
       }
       if (method === 'POST') {
-        if (auth_?.permissions.fakeAdmin) return sike(res);
+        if (auth_?.permissions.fakeAdmin) return readOnly(res);
         if (!requireOwner(res, auth_)) return;
         const body = await readJsonBody(req, 16384);
         const current = store.getAiSettings();
@@ -2948,7 +2948,7 @@ export function createDashboardServer({
         return;
       }
       if (method === 'POST') {
-        if (auth_?.permissions.fakeAdmin) return sike(res);
+        if (auth_?.permissions.fakeAdmin) return readOnly(res);
         if (!requireOwner(res, auth_)) return;
         const body = await readJsonBody(req);
         const patch = body?.features && typeof body.features === 'object' ? body.features : body;
@@ -2981,7 +2981,7 @@ export function createDashboardServer({
 
     // Manual points: admins can award or correct points with a reason.
     if (route === '/api/admin/points' && method === 'POST') {
-      if (auth_?.permissions.fakeAdmin) return sike(res);
+      if (auth_?.permissions.fakeAdmin) return readOnly(res);
       if (!requireCapability(res, auth_, 'manage_users')) return;
       const body = await readJsonBody(req, 8192);
       const userId = String(body?.userId || '')
@@ -3050,7 +3050,7 @@ export function createDashboardServer({
         return;
       }
       if (method === 'POST') {
-        if (auth_?.permissions.fakeAdmin) return sike(res);
+        if (auth_?.permissions.fakeAdmin) return readOnly(res);
         if (!requireCapability(res, auth_, 'manage_users')) return;
         if (!isSlackUserId(targetId)) {
           sendJson(res, 400, { error: 'That does not look like a Slack user id' });
@@ -3125,7 +3125,7 @@ export function createDashboardServer({
         return;
       }
       if (method === 'POST') {
-        if (auth_?.permissions.fakeAdmin) return sike(res);
+        if (auth_?.permissions.fakeAdmin) return readOnly(res);
         if (!requireCapability(res, auth_, 'manage_targets')) return;
         const body = await readJsonBody(req);
         let disabled;
@@ -3169,7 +3169,7 @@ export function createDashboardServer({
         return;
       }
       if (method === 'POST') {
-        if (auth_?.permissions.fakeAdmin) return sike(res);
+        if (auth_?.permissions.fakeAdmin) return readOnly(res);
         if (!requireCapability(res, auth_, 'manage_responses')) return;
         const body = await readJsonBody(req, 16384);
         const trigger = store.saveBotTrigger({
@@ -3194,7 +3194,7 @@ export function createDashboardServer({
 
     const triggerMatch = /^\/api\/admin\/triggers\/(\d+)$/.exec(route);
     if (triggerMatch && method === 'DELETE') {
-      if (auth_?.permissions.fakeAdmin) return sike(res);
+      if (auth_?.permissions.fakeAdmin) return readOnly(res);
       if (!requireCapability(res, auth_, 'manage_responses')) return;
       store.deleteBotTrigger(Number(triggerMatch[1]));
       sendJson(res, 200, { ok: true });
@@ -3229,7 +3229,7 @@ export function createDashboardServer({
         sendJson(res, 403, { error: 'Owner only' });
         return;
       }
-      if (auth_?.permissions.fakeAdmin) return sike(res);
+      if (auth_?.permissions.fakeAdmin) return readOnly(res);
       if (!requireCapability(res, auth_, 'manage_feedback')) return;
       const id = Number(feedbackMatch[1]);
       if (method === 'POST') {
@@ -3254,10 +3254,10 @@ export function createDashboardServer({
       return;
     }
 
-    // Grant or revoke the fake admin role. Real for the owner, SIKE for anyone
+    // Grant or revoke the fake admin role. Read-only for anyone
     // who only has the view.
     if (route === '/api/admin/fake-admins' && method === 'POST') {
-      if (auth_?.permissions.fakeAdmin) return sike(res);
+      if (auth_?.permissions.fakeAdmin) return readOnly(res);
       if (!requireOwner(res, auth_)) return;
       const body = await readJsonBody(req);
       const userId = String(body?.userId || '')

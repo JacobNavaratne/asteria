@@ -712,7 +712,6 @@ ${THEME_BOOT}
   </main>
 </div>
 ${joinModal}
-<div class="sike hidden" id="sike" role="alert"><div><b>SIKE!</b><span>You get view, but not real.</span></div></div>
 <script>${APP_SCRIPT}</script>
 </body>
 </html>`;
@@ -1391,18 +1390,8 @@ async function api(path, options){
     throw new Error('auth');
   }
   const data = await response.json().catch(function () { return {}; });
-  if (data && data.sike) { showSike(); throw new Error('sike'); }
   if (!response.ok) throw new Error(data.error || 'request failed');
   return data;
-}
-
-let sikeTimer = null;
-function showSike(){
-  const node = $('sike');
-  if (!node) return;
-  node.classList.remove('hidden');
-  clearTimeout(sikeTimer);
-  sikeTimer = setTimeout(function () { node.classList.add('hidden'); }, 2200);
 }
 
 function initJoinPrompt(){
@@ -1932,7 +1921,7 @@ async function initUsers(){
           refreshList();
         })
         .catch(function (error) {
-          if (statusEl) statusEl.textContent = (error && error.message === 'sike') ? 'SIKE' : ((error && error.message) || 'failed');
+          if (statusEl) statusEl.textContent = (error && error.message) || 'failed';
         });
     }
     const flagsBtn = $('ud-save-flags');
@@ -1958,7 +1947,7 @@ async function initUsers(){
       if (statusEl) statusEl.textContent = 'saving...';
       api('/api/admin/points', { method: 'POST', body: JSON.stringify({ userId: u.id, points: points, reason: reason }) })
         .then(function () { return openUser(u.id); })
-        .catch(function (error) { if (statusEl) statusEl.textContent = (error && error.message === 'sike') ? 'SIKE' : ((error && error.message) || 'failed'); })
+        .catch(function (error) { if (statusEl) statusEl.textContent = (error && error.message) || 'failed'; })
         .finally(function () { pointsBtn.disabled = false; });
     };
   }
@@ -2040,7 +2029,7 @@ function bindMaintenance(){
         setTimeout(function () { status.classList.remove('on'); }, 2400);
       })
       .catch(function (error) {
-        if (status) status.textContent = error && error.message === 'sike' ? '' : 'failed';
+        if (status) status.textContent = (error && error.message) || 'failed';
       })
       .finally(function () { button.disabled = false; });
   });

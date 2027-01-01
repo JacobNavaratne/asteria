@@ -324,10 +324,6 @@ td.act{text-align:right;white-space:nowrap}
 .foot{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:var(--text-muted);font-size:12px;margin-top:24px;padding-top:14px;border-top:1px solid var(--border-default)}
 .saved{font-size:12px;color:var(--green);opacity:0;transition:opacity .2s}
 .saved.on{opacity:1}
-.sike{position:fixed;inset:0;z-index:100;display:grid;place-items:center;text-align:center;padding:24px;
-  background:color-mix(in oklab,var(--bg-app) 94%,transparent);backdrop-filter:blur(4px)}
-.sike b{display:block;font-size:clamp(56px,15vw,140px);line-height:.9;font-weight:800;letter-spacing:-.05em;color:var(--accent)}
-.sike span{display:block;margin-top:14px;color:var(--text-default);font-size:18px}
 @media (prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important}}
 
 /* --- mobile (xmas-notes admin patterns) --- */

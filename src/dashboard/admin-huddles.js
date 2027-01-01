@@ -999,7 +999,7 @@ ${visualCard}
     button.disabled=true;
     if(status){ status.textContent='saving...'; status.classList.remove('on'); }
     fetch('/api/admin/points', { method:'POST', headers:{'content-type':'application/json','accept':'application/json'}, body: JSON.stringify(payload) })
-      .then(function(res){ return res.json().catch(function(){return {};}).then(function(data){ if(!res.ok) throw new Error(data.sike ? 'SIKE' : (data.error || 'failed')); }); })
+      .then(function(res){ return res.json().catch(function(){return {};}).then(function(data){ if(!res.ok) throw new Error(data.error || 'failed'); }); })
       .then(function(){ window.location.reload(); })
       .catch(function(error){ button.disabled=false; if(status) status.textContent=(error && error.message) || 'failed'; });
   });
