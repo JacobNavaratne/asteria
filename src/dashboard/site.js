@@ -812,17 +812,20 @@ const APP_STYLES = `
 #d-body textarea{min-height:110px}
 #d-questions li{display:block}
 #d-questions .n{white-space:normal;font-weight:400}
-#d-contact:empty,#d-group-results:empty,#d-group-count:empty{display:none}
-#d-group-results{display:grid;gap:2px;padding:4px;border:1px solid var(--border-default);border-radius:12px;background:var(--bg-sheet)}
-#d-group-results button{display:block;width:100%;min-height:38px;padding:7px 10px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;font-size:13px;text-align:left;cursor:pointer;overflow-wrap:anywhere}
-#d-group-results button:hover,#d-group-results button:focus-visible{background:var(--accent-soft)}
-#d-group-results .muted{margin-left:6px;font-size:12px}
+#d-contact:empty,.pick-results:empty,.pick-note:empty{display:none}
+.pick-results{display:grid;gap:2px;padding:4px;border:1px solid var(--border-default);border-radius:12px;background:var(--bg-sheet)}
+.pick-results button{display:block;width:100%;min-height:38px;padding:7px 10px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;font-size:13px;text-align:left;cursor:pointer;overflow-wrap:anywhere}
+.pick-results button:hover,.pick-results button:focus-visible{background:var(--accent-soft)}
+.pick-results .muted{margin-left:6px;font-size:12px}
+.pick-results img{width:22px;height:22px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:8px}
+.people-box{display:grid;gap:6px}
 .channel-card .cc-flag.danger{border-color:color-mix(in oklab,var(--crimson) 40%,transparent)}
 .channel-card .cc-managers{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
 .channel-card .cc-managers-label{font-size:11.5px;color:var(--text-muted);font-weight:500}
-.channel-card .cc-add{width:150px}
+.channel-card .people-box{flex:1 1 100%}
+.channel-card .people-box>*{max-width:360px}
 @media (max-width:900px){.channel-card .cc-flags{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:560px){.channel-card .cc-flags{grid-template-columns:1fr}.channel-card .cc-add{width:100%}}
+@media (max-width:560px){.channel-card .cc-flags{grid-template-columns:1fr}.channel-card .people-box>*{max-width:none}}
 @media (max-width:700px){.ud-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.ud-perms,.check-grid{grid-template-columns:1fr}}
 @media (max-width:900px){.theme-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:560px){
@@ -1015,9 +1018,7 @@ const VIEWS = {
   <div class="split">
     <div class="panel" style="padding:16px">
       <div class="field" style="margin-bottom:12px"><label for="m-user">To</label>
-        <input class="input" id="m-user" list="m-people" placeholder="U0ABC123 or a name" autocomplete="off">
-        <datalist id="m-people"></datalist>
-        <span class="hint">Pick someone from Users or paste their Slack id.</span></div>
+        <input class="input" id="m-user" type="search" placeholder="Type a name" autocomplete="off"></div>
       <div class="field" style="margin-bottom:12px"><label for="m-text">Message</label>
         <textarea id="m-text" placeholder="Write the message..."></textarea></div>
       <div style="display:flex;gap:10px;align-items:center">
@@ -1069,7 +1070,7 @@ const VIEWS = {
     <div class="section"><div class="section-head"><h2>General</h2><span class="saved" id="general-status" role="status"></span></div>
       <div class="panel" style="padding:16px;display:grid;gap:12px">
         <div class="field"><label for="general-name">Name</label><input class="input" id="general-name" maxlength="80"></div>
-        <div class="field"><label for="general-timezone">Default timezone</label><input class="input" id="general-timezone" placeholder="Europe/London"></div>
+        <div class="field"><label for="general-timezone">Default timezone</label><input class="input" id="general-timezone" placeholder="Type a city, like London"></div>
         <div><button class="btn tiny" type="button" id="general-save">Save</button></div>
       </div>
     </div>
@@ -1103,7 +1104,7 @@ const VIEWS = {
         <p class="small muted" style="margin-bottom:12px">Pick a person, enter points and a reason. Manual points count on the leaderboard and show on their profile.</p>
         <form id="admin-pts-form" class="manual-points-form">
           <div class="field"><label for="admin-pts-user">Person</label>
-            <select id="admin-pts-user" required><option value="">Loading people...</option></select></div>
+            <input class="input" id="admin-pts-user" type="search" placeholder="Type a name" autocomplete="off" required></div>
           <div class="field"><label for="admin-pts-amount">Points</label>
             <input class="input" id="admin-pts-amount" type="number" step="1" min="-100000" max="100000" value="5" required></div>
           <div class="field"><label for="admin-pts-reason">Reason</label>
@@ -1328,7 +1329,7 @@ const VIEWS = {
           <div class="cc-flag"><span>DM me if no update was sent</span><label class="sw"><input type="checkbox" id="d-daily_update_reminder_enabled" aria-label="DM me if no update was sent"><i></i></label></div>
           <p class="small muted" id="d-contact"></p>
           <div class="field"><label for="d-daily_update_reminder_time">Remind me at</label><input class="input" id="d-daily_update_reminder_time" type="time"></div>
-          <div class="field"><label for="d-timezone">Timezone for this channel</label><input class="input" id="d-timezone" placeholder="Europe/London"></div>
+          <div class="field"><label for="d-timezone">Timezone for this channel</label><input class="input" id="d-timezone" placeholder="Type a city, like London"></div>
           <div style="display:flex;gap:8px;align-items:center"><button class="btn" type="button" data-save="reminder">Save</button><span class="saved" id="saved-reminder" role="status"></span></div>
         </div>
       </div>
@@ -1342,7 +1343,7 @@ const VIEWS = {
       <div class="section hidden" id="d-ping-section"><div class="section-head"><h2>Ping group</h2></div>
         <div class="panel" style="padding:16px;display:grid;gap:12px">
           <div class="field"><label for="d-group-search">Find a group</label><input class="input" id="d-group-search" type="search" autocomplete="off" placeholder="Type a name or @handle">
-            <div id="d-group-results"></div><span class="hint" id="d-group-count" role="status"></span></div>
+            <div class="pick-results" id="d-group-results"></div><span class="hint pick-note" id="d-group-count" role="status"></span></div>
           <div class="field"><label for="d-daily_update_ping_user_group_id">Group</label><select id="d-daily_update_ping_user_group_id"></select><span class="hint">Pinged by the update. New members are added and can opt out.</span></div>
           <div style="display:flex;gap:8px;align-items:center"><button class="btn" type="button" data-save="ping">Save</button><span class="saved" id="saved-ping" role="status"></span></div>
         </div>
@@ -1729,6 +1730,97 @@ function slug(name){
   return String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
 }
 
+/**
+ * Turn a text box into a people search. Calls onPick(person, note) when
+ * somebody is chosen, where note(text) shows a line under the box.
+ */
+function findPeople(input, onPick){
+  const results = document.createElement('div');
+  results.className = 'pick-results';
+  const message = document.createElement('span');
+  message.className = 'hint pick-note';
+  message.setAttribute('role', 'status');
+  input.after(results, message);
+  let found = [];
+  let timer = null;
+  let latest = 0;
+  function note(text){ message.textContent = text; }
+  function clear(){ found = []; results.innerHTML = ''; note(''); }
+  async function search(){
+    const query = input.value.trim();
+    const mine = ++latest;
+    if (!query) { clear(); return; }
+    try {
+      const data = await api('/api/people?q=' + encodeURIComponent(query));
+      if (mine !== latest) return;
+      found = data.people;
+      results.innerHTML = found.map(function (person, index) {
+        const handle = person.handle && person.handle !== person.name ? '<span class="muted">@' + esc(person.handle) + '</span>' : '';
+        return '<button type="button" data-pick="' + index + '"><img src="/avatar?u=' + encodeURIComponent(person.id) +
+          '" alt="" loading="lazy" onerror="this.remove()">' + esc(person.name) + handle + '</button>';
+      }).join('');
+      note(data.loading ? 'Still loading everyone from Slack, so some people may be missing for a few minutes.'
+        : found.length ? '' : 'Nobody found. Try their Slack name.');
+    } catch (error) {
+      if (mine === latest) { clear(); note('Search is not working right now.'); }
+    }
+  }
+  function pick(index){
+    const person = found[index];
+    if (!person) return;
+    clearTimeout(timer);
+    latest += 1;
+    clear();
+    input.value = '';
+    onPick(person, note);
+  }
+  input.addEventListener('input', function () {
+    clearTimeout(timer);
+    // What is on screen is for the old text, so Enter must not pick from it.
+    latest += 1;
+    found = [];
+    results.innerHTML = '';
+    timer = setTimeout(search, 200);
+  });
+  input.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (found.length) pick(0);
+    } else if (event.key === 'ArrowDown' && found.length) {
+      event.preventDefault();
+      results.querySelector('button').focus();
+    }
+  });
+  results.addEventListener('click', function (event) {
+    const button = event.target.closest('button');
+    if (button) pick(Number(button.dataset.pick));
+  });
+  // Gets the member list ready before anybody types.
+  input.addEventListener('focus', function () { api('/api/people').catch(function () {}); }, { once: true });
+}
+
+/** A people search that holds on to one person, for a form. Returns { id(), clear() }. */
+function choosePerson(input){
+  let chosen = null;
+  findPeople(input, function (person) { chosen = person; input.value = person.name; });
+  input.addEventListener('input', function () { chosen = null; });
+  return { id: function () { return chosen ? chosen.id : ''; }, clear: function () { chosen = null; input.value = ''; } };
+}
+
+/** Let a timezone box be filled by typing a city. */
+function suggestTimezones(input){
+  if (!Intl.supportedValuesOf) return;
+  if (!$('timezones')) {
+    const list = document.createElement('datalist');
+    list.id = 'timezones';
+    list.innerHTML = ['UTC'].concat(Intl.supportedValuesOf('timeZone')).map(function (zone) {
+      return '<option value="' + esc(zone) + '">' + esc(zone.split('/').pop().replaceAll('_', ' ')) + '</option>';
+    }).join('');
+    document.body.append(list);
+  }
+  input.setAttribute('list', 'timezones');
+}
+
 async function initChannels(){
   const saved = $('ch-saved');
   function flash(){ if (!saved) return; saved.classList.add('on'); setTimeout(function () { saved.classList.remove('on'); }, 1200); }
@@ -1760,10 +1852,19 @@ async function initChannels(){
         '<div class="cc-head"><div><div class="cc-name">#' + esc(c.name || 'Unknown channel') + '</div></div><div>' + visTag + '</div></div>' +
         '<div class="cc-flags">' + flags + '</div>' +
         '<div class="cc-managers"><span class="cc-managers-label">Managers</span>' + (managers || '<span class="small muted">none yet</span>') +
-          '<input class="input cc-add" placeholder="U0ABC123" data-add="' + esc(c.channelId) + '"></div>' +
+          '<div class="people-box"><input class="input" type="search" autocomplete="off" placeholder="Add a manager by name" aria-label="' + esc('Add a manager to ' + (c.name || 'this channel')) + '" data-add="' + esc(c.channelId) + '"></div></div>' +
       '</article>';
     }).join('');
-    $('channels-config').innerHTML = cards || '<div class="panel"><p class="small muted">No channels configured.</p></div>';
+    const list = $('channels-config');
+    list.innerHTML = cards || '<div class="panel"><p class="small muted">No channels configured.</p></div>';
+    list.querySelectorAll('input[data-add]').forEach(function (input) {
+      findPeople(input, function (person, note) {
+        note('Adding ' + person.name + '...');
+        api('/api/huddles/owners', { method: 'POST', body: JSON.stringify({ channelId: input.dataset.add, add: person.id }) })
+          .then(load).then(flash)
+          .catch(function (error) { note(error.message); });
+      });
+    });
 
     const available = data.available || [];
     const section = $('available-section');
@@ -1800,16 +1901,6 @@ async function initChannels(){
       api('/api/huddles/owners', { method: 'POST', body: JSON.stringify({ channelId: parts[0], remove: parts[1] }) })
         .then(load).catch(function () {});
     }
-  });
-
-  container.addEventListener('keydown', function (event) {
-    const input = event.target.closest('input[data-add]');
-    if (!input || event.key !== 'Enter') return;
-    event.preventDefault();
-    const value = input.value.trim().toUpperCase();
-    if (!value) return;
-    api('/api/huddles/owners', { method: 'POST', body: JSON.stringify({ channelId: input.dataset.add, add: value }) })
-      .then(load).catch(function () {});
   });
 
   document.addEventListener('click', function (event) {
@@ -2017,23 +2108,17 @@ async function initUsers(){
 }
 
 async function initMessages(){
-  try {
-    const data = await api('/api/admin/users');
-    $('m-people').innerHTML = data.users.map(function (user) {
-      return '<option value="' + esc(user.id) + '">' + esc(user.name || user.id) + '</option>';
-    }).join('');
-  } catch (error) {}
-
+  const to = choosePerson($('m-user'));
   const preview = function () {
     const text = $('m-text').value.trim();
     $('m-preview').innerHTML = esc(text || 'Your message') + '<br><br><span class="muted">from you</span>';
   };
   $('m-text').addEventListener('input', preview);
   $('m-send').addEventListener('click', function () {
-    const userId = $('m-user').value.trim().toUpperCase();
+    const userId = to.id();
     const text = $('m-text').value.trim();
     const status = $('m-status');
-    if (!userId || !text) { status.textContent = 'need a person and a message'; return; }
+    if (!userId || !text) { status.textContent = !userId ? 'pick a person from the list' : 'write a message'; return; }
     $('m-send').disabled = true;
     status.textContent = '';
     api('/api/admin/messages', { method: 'POST', body: JSON.stringify({ userId: userId, text: text }) })
@@ -2091,12 +2176,14 @@ function bindAdminTabs(){
   });
 }
 
+let pointsPerson = null;
 async function initAdmin(){
   bindMaintenance();
   bindAdminTabs();
   const data = await api('/api/admin');
   $('general-name').value = data.general.bot_display_name;
   $('general-timezone').value = data.general.timezone;
+  suggestTimezones($('general-timezone'));
   const orc = data.orchard || {};
   const statusEl = $('orchard-status');
   if (statusEl) {
@@ -2375,15 +2462,8 @@ async function initAdmin(){
 
   // Manual points panel
   try {
-    const usersData = await api('/api/admin/users');
-    const select = $('admin-pts-user');
-    if (select) {
-      const users = usersData.users || [];
-      select.innerHTML = '<option value="">Pick a person</option>' + users.map(function (u) {
-        const label = (u.name || 'Asteria member') + (u.username ? ' (@' + u.username + ')' : '') + (u.points ? ' · ' + num.format(u.points) + ' pts' : '');
-        return '<option value="' + esc(u.id) + '">' + esc(label) + '</option>';
-      }).join('');
-    }
+    // Refresh stats runs this again on the same page.
+    if (!pointsPerson) pointsPerson = choosePerson($('admin-pts-user'));
     async function loadManualPointsHistory(){
       const slot = $('admin-pts-history');
       if (!slot) return;
@@ -2415,7 +2495,7 @@ async function initAdmin(){
       const status = $('admin-pts-status');
       const button = pointsForm.querySelector('button[type=submit]');
       const payload = {
-        userId: $('admin-pts-user').value,
+        userId: pointsPerson.id(),
         points: Number($('admin-pts-amount').value),
         reason: $('admin-pts-reason').value.trim(),
       };
@@ -2428,6 +2508,7 @@ async function initAdmin(){
       api('/api/admin/points', { method: 'POST', body: JSON.stringify(payload) })
         .then(function () {
           pointsForm.reset();
+          pointsPerson.clear();
           if (status) { status.textContent = 'points added'; status.classList.add('on'); setTimeout(function () { status.classList.remove('on'); }, 1600); }
           return loadManualPointsHistory();
         })
@@ -2623,6 +2704,7 @@ async function initDaily(){
   let loaded = {};
   let loadNumber = 0;
   let pingGroups = [];
+  suggestTimezones($('d-timezone'));
 
   function read(key){ const el = $('d-' + key); return el.type === 'checkbox' ? el.checked : el.value; }
   function write(key, value){

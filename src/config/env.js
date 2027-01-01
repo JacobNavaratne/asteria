@@ -31,6 +31,8 @@ export function loadEnvironment() {
     personalChannelId: requireValue('PERSONAL_CHANNEL_ID'),
     // Where the dashboard lives, used to build sign in links the bot DMs out.
     publicUrl: (process.env.PUBLIC_URL || process.env.ASTERIA_PUBLIC_URL || '').replace(/\/+$/, ''),
+    // Private channel that new channel managers are asked to join. Empty is off.
+    backstageChannelId: (process.env.ASTERIA_BACKSTAGE_CHANNEL_ID ?? '').trim(),
     // Without a key the Daily Question and @Asteria mention replies are off.
     hackClubAiKey: process.env.HACKCLUB_AI_KEY ?? '',
     hackClubAiModel: process.env.HACKCLUB_AI_MODEL ?? 'qwen/qwen4-35b-a3b',

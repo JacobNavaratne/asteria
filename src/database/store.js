@@ -539,6 +539,12 @@ export async function createStore(databasePath, options = {}) {
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
+    -- Who has been asked to join the backstage channel, so nobody is asked twice.
+    CREATE TABLE IF NOT EXISTS backstage_asks (
+      user_id TEXT PRIMARY KEY,
+      asked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
     CREATE TABLE IF NOT EXISTS channel_daily_drafts (
       channel_id TEXT PRIMARY KEY,
       main_update_text TEXT NOT NULL DEFAULT '',
@@ -4879,6 +4885,25 @@ export async function createStore(databasePath, options = {}) {
       );
       persist();
       return true;
+    },
+
+    wasAskedBackstage(userId) {
+      return bindAndFetchAll(database, 'SELECT 1 FROM backstage_asks WHERE user_id = $id', { $id: userId }).length > 0;
+    },
+
+    /** Mark somebody as asked. False when they already were. */
+    claimBackstageAsk(userId) {
+      if (this.wasAskedBackstage(userId)) {
+        return false;
+      }
+      bindAndRun(database, 'INSERT INTO backstage_asks (user_id) VALUES ($id)', { $id: userId });
+      persist();
+      return true;
+    },
+
+    releaseBackstageAsk(userId) {
+      bindAndRun(database, 'DELETE FROM backstage_asks WHERE user_id = $id', { $id: userId });
+      persist();
     },
 
     /** Replace a channel's manager list without touching any other column. */

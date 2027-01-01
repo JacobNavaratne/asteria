@@ -48,3 +48,14 @@ export function isDueAtClock(now, timeZone, timeValue) {
 
   return nowMinutes >= targetMinutes;
 }
+
+/** Timezones whose name contains what was typed, so "new york" finds America/New_York. */
+export function searchTimeZones(text, limit = 100) {
+  const words = String(text || '')
+    .toLowerCase()
+    .split(/[\s_/]+/)
+    .filter(Boolean);
+  return [...new Set(['UTC', ...Intl.supportedValuesOf('timeZone')])]
+    .filter((zone) => words.every((word) => zone.toLowerCase().includes(word)))
+    .slice(0, limit);
+}

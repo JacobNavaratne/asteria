@@ -97,6 +97,26 @@ function buildTimeInput({ blockId, actionId, label, value, fallback }) {
   };
 }
 
+export function timezoneOption(zone) {
+  return { text: { type: 'plain_text', text: zone.replaceAll('_', ' ') }, value: zone };
+}
+
+/** A timezone found by typing a city. */
+function buildTimezoneInput({ label, value }) {
+  return {
+    type: 'input',
+    block_id: 'timezone_block',
+    label: { type: 'plain_text', text: label },
+    element: {
+      type: 'external_select',
+      action_id: 'timezone',
+      min_query_length: 2,
+      initial_option: timezoneOption(value || 'UTC'),
+      placeholder: { type: 'plain_text', text: 'Type a city, like London' },
+    },
+  };
+}
+
 function buildNote(text) {
   return { type: 'context', elements: [{ type: 'mrkdwn', text }] };
 }
@@ -318,13 +338,7 @@ export function buildReminderModal({ settings }) {
         value: settings.daily_update_reminder_time,
         fallback: '17:00',
       }),
-      buildPlainTextInput({
-        blockId: 'timezone_block',
-        actionId: 'timezone',
-        label: 'Timezone for this channel',
-        initialValue: settings.timezone,
-        placeholder: 'Europe/London',
-      }),
+      buildTimezoneInput({ label: 'Timezone for this channel', value: settings.timezone }),
     ],
   });
 }
@@ -443,13 +457,7 @@ export function buildGeneralModal({ settings }) {
         initialValue: settings.bot_display_name || 'Asteria',
         placeholder: 'Asteria',
       }),
-      buildPlainTextInput({
-        blockId: 'timezone_block',
-        actionId: 'timezone',
-        label: 'Default timezone',
-        initialValue: settings.timezone || 'UTC',
-        placeholder: 'Europe/London',
-      }),
+      buildTimezoneInput({ label: 'Default timezone', value: settings.timezone }),
       {
         type: 'input',
         block_id: 'personal_channel_block',
@@ -515,12 +523,12 @@ export function buildSyncModal({ settings }) {
       {
         type: 'input',
         block_id: 'sync_slack_list_id_block',
-        label: { type: 'plain_text', text: 'Slack List ID' },
+        label: { type: 'plain_text', text: 'Slack List link' },
         element: {
           type: 'plain_text_input',
           action_id: 'sync_slack_list_id',
           initial_value: settings.slack_list_id || '',
-          placeholder: { type: 'plain_text', text: 'List ID from the list URL, e.g. F0C37D72NNM' },
+          placeholder: { type: 'plain_text', text: 'Paste the link to the list, or its ID' },
         },
       },
       {
@@ -537,12 +545,14 @@ export function buildSyncModal({ settings }) {
       {
         type: 'input',
         block_id: 'sync_notification_channel_id_block',
-        label: { type: 'plain_text', text: 'Notification channel ID' },
+        optional: true,
+        label: { type: 'plain_text', text: 'Channel for Task Completed messages' },
         element: {
-          type: 'plain_text_input',
+          type: 'conversations_select',
           action_id: 'sync_notification_channel_id',
-          initial_value: settings.notification_channel_id || '',
-          placeholder: { type: 'plain_text', text: 'Channel that receives Task Completed messages' },
+          filter: { include: ['public', 'private'], exclude_bot_users: true },
+          ...(settings.notification_channel_id ? { initial_conversation: settings.notification_channel_id } : {}),
+          placeholder: { type: 'plain_text', text: 'Pick a channel' },
         },
       },
       {

@@ -31,7 +31,13 @@ afterEach(() => {
   createdPaths = [];
 });
 
-function createHandlerTestHarness({ store, aiService, botChannelIds = ['Crandom', 'Csecond'], publicUrl = '' }) {
+function createHandlerTestHarness({
+  store,
+  aiService,
+  botChannelIds = ['Crandom', 'Csecond'],
+  publicUrl = '',
+  backstage,
+}) {
   const handlers = {};
   const app = {
     action: (actionId, handler) => {
@@ -55,6 +61,7 @@ function createHandlerTestHarness({ store, aiService, botChannelIds = ['Crandom'
     store,
     aiService,
     botChannels,
+    backstage,
     // publicUrl is optional; the harness only needs it for the link assertions.
     environment: { publicUrl },
   });
@@ -283,13 +290,13 @@ describe('App Home daily messages', () => {
       thread_message_block: { thread_message_content: richText('Thread here') },
     });
     const bad = await submit('edit_reminder_submit', 'UMANAGER', 'Cmine', {
-      timezone_block: { timezone: { value: 'Mars/Base' } },
+      timezone_block: { timezone: { selected_option: { value: 'Mars/Base' } } },
     });
     assert.equal(bad.response_action, 'errors', 'a wrong timezone is pointed out in the form');
     await submit('edit_reminder_submit', 'UMANAGER', 'Cmine', {
       daily_update_reminder_enabled_block: { daily_update_reminder_enabled: ticked },
       daily_update_reminder_time_block: { daily_update_reminder_time: { selected_time: '18:15' } },
-      timezone_block: { timezone: { value: 'Europe/London' } },
+      timezone_block: { timezone: { selected_option: { value: 'Europe/London' } } },
     });
 
     const mine = store.getDailySettings('Cmine');
@@ -427,7 +434,7 @@ describe('App Home daily messages', () => {
     const { store, submit } = await setup();
     const values = {
       bot_name_block: { bot_display_name: { value: '  Stella  ' } },
-      timezone_block: { timezone: { value: 'Europe/London' } },
+      timezone_block: { timezone: { selected_option: { value: 'Europe/London' } } },
       personal_channel_block: { personal_channel_id: { selected_conversation: 'C456' } },
     };
     await submit('edit_general_submit', 'UMANAGER', '', values);
@@ -820,6 +827,50 @@ describe('App Home tabs and huddle channel controls', () => {
     assert(log.detail.includes('owners set to <@UOTHER> <@UTHIRD>'));
     assert(log.detail.includes('tracking off'));
     assert(log.detail.includes('paused'));
+    store.close();
+  });
+
+  it('asks only the managers who were just added about backstage', async () => {
+    const { store, client } = await createHarness();
+    store.upsertHuddleChannel({ channelId: 'Crandom', ownerIds: ['UOWNER', 'UOLD'] });
+    const ask = mock.fn(async () => true);
+    const handlers = createHandlerTestHarness({ store, backstage: { ask } });
+    const state = {
+      values: { huddle_channel_owners_block: { huddle_channel_owners_value: { selected_users: ['UOLD', 'UNEW'] } } },
+    };
+    await handlers['view:huddle_channel_config_submit']({
+      ack: mock.fn(),
+      body: { user: { id: 'UOWNER' }, view: { private_metadata: 'Crandom', state } },
+      client,
+    });
+    assert.deepEqual(
+      ask.mock.calls.map((call) => call.arguments[0]),
+      [{ userId: 'UNEW', managedChannelId: 'Crandom', addedBy: 'UOWNER' }],
+    );
+    store.close();
+  });
+
+  it('takes a list link, a picked channel and a city instead of ids', async () => {
+    const { store, handlers, client } = await createHarness();
+    const values = {
+      sync_slack_list_id_block: {
+        sync_slack_list_id: { value: 'https://example.slack.com/lists/T0ABC/F0C37D72NNM?record_id=Rec1' },
+      },
+      sync_notification_channel_id_block: { sync_notification_channel_id: { selected_conversation: 'C999' } },
+    };
+    await handlers['view:edit_sync_submit']({
+      ack: mock.fn(),
+      body: { user: { id: 'UOWNER' }, view: { state: { values } } },
+      client,
+    });
+    assert.equal(store.getSyncSettings().slack_list_id, 'F0C37D72NNM');
+    assert.equal(store.getSyncSettings().notification_channel_id, 'C999');
+
+    const ack = mock.fn();
+    await handlers['options:timezone']({ ack, payload: { value: 'new york' } });
+    assert.deepEqual(ack.mock.calls[0].arguments[0].options, [
+      { text: { type: 'plain_text', text: 'America/New York' }, value: 'America/New_York' },
+    ]);
     store.close();
   });
 
