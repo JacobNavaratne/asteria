@@ -21,8 +21,8 @@ import { parseOwnerIds } from '../permissions.js';
  */
 export async function describeHuddleChannels({ store, botChannels, userId = '', isAdminViewer = false }) {
   const viewerId = String(userId || '');
-  // An admin viewer (the fake admin role) gets the owner's view: every channel,
-  // and the list of channels that have no settings yet.
+  // A viewer with the manage_channels grant gets the owner's view: every
+  // channel, and the list of channels that have no settings yet.
   const isOwner =
     Boolean(isAdminViewer) || (Boolean(viewerId) && viewerId === store.getSettings().personal_channel_owner_id);
 
