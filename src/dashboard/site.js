@@ -1827,6 +1827,7 @@ async function initChannels(){
   const FLAG_HINTS = {
     enabled: 'Tracking on',
     auto_replies: 'Bot replies',
+    triggers_enabled: 'Trigger words',
     restrict_triggers: 'Managers only',
     condensed_review: 'Condensed review',
     paused: 'Paused for 12h',

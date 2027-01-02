@@ -12,6 +12,7 @@ import {
 import { parseMessageLink } from '../utils/messages.js';
 import { isValidTimeZone, searchTimeZones } from '../utils/time.js';
 import {
+  buildChannelTriggersModal,
   buildDailyQuestionModal,
   buildDailyUpdateModal,
   buildGeneralModal,
@@ -65,7 +66,7 @@ function getSelectValue(viewState, blockId, actionId) {
   return viewState?.[blockId]?.[actionId]?.selected_option?.value ?? '';
 }
 
-const HUDDLE_CHANNEL_OPS = ['configure', 'toggle_tracking', 'resume'];
+const HUDDLE_CHANNEL_OPS = ['configure', 'toggle_tracking', 'resume', 'triggers'];
 
 /**
  * Per-channel huddle controls suffix their action_id with the channel. The
@@ -407,6 +408,9 @@ export function createHomeHandlers({
     if (before.restrictTriggers !== after.restrictTriggers) {
       changes.push(`trigger access ${after.restrictTriggers ? 'owners only' : 'anyone'}`);
     }
+    if (before.triggersEnabled !== after.triggersEnabled) {
+      changes.push(`trigger words + responses ${after.triggersEnabled ? 'on' : 'off'}`);
+    }
     if (before.condensed !== after.condensed) {
       changes.push(`condensed reviews ${after.condensed ? 'on' : 'off'}`);
     }
@@ -437,6 +441,8 @@ export function createHomeHandlers({
       pausedUntil: Number(row?.paused_until) || 0,
       ownerIds: parseOwnerIdList(row?.owner_ids),
       name: row?.name || '',
+      // No row means nobody has ever switched it off, so it is on.
+      triggersEnabled: row ? Number(row.triggers_enabled ?? 1) === 1 : true,
     };
   }
 
@@ -491,6 +497,7 @@ export function createHomeHandlers({
     configure: handleOpenHuddleChannelConfig,
     toggle_tracking: handleToggleTracking,
     resume: handleResumeChannel,
+    triggers: handleOpenTriggersMenu,
   };
 
   async function handleHuddleChannelAction(op, payload) {
@@ -542,6 +549,8 @@ export function createHomeHandlers({
     const replies = values.huddle_channel_replies_block?.huddle_channel_replies_value?.selected_option?.value;
     const restrict = values.huddle_channel_restrict_block?.huddle_channel_restrict_value?.selected_option?.value;
     const condensed = values.huddle_channel_condensed_block?.huddle_channel_condensed_value?.selected_option?.value;
+    const triggerWords =
+      values.huddle_channel_trigger_words_block?.huddle_channel_trigger_words_value?.selected_option?.value;
     const pauseChoice = values.huddle_channel_pause_block?.huddle_channel_pause_value?.selected_option?.value ?? '0';
     const pauseMinutes = Number(pauseChoice);
     const before = currentChannelState(channelId);
@@ -552,6 +561,9 @@ export function createHomeHandlers({
       autoReplies: replies !== 'off',
       restrictTriggers: restrict === 'owners',
       ...(condensed ? { condensedReview: condensed === 'on' } : {}),
+      // Only written when the select was actually submitted, so a save from an
+      // older open tab cannot silently switch every trigger back on.
+      ...(triggerWords ? { triggersEnabled: triggerWords !== 'off' } : {}),
       ownerIds,
       pausedUntil:
         pauseChoice === HUDDLE_PAUSE_KEEP
@@ -565,6 +577,79 @@ export function createHomeHandlers({
     for (const userId of after.ownerIds.filter((id) => !before.ownerIds.includes(id))) {
       void backstage?.ask({ userId, managedChannelId: channelId, addedBy: body.user.id });
     }
+    await publishChannel(client, body.user.id, 'huddles', channelId, ':white_check_mark: Saved.');
+  }
+
+  /** The advanced menu: one tick box per trigger, for this channel only. */
+  async function handleOpenTriggersMenu({ ack, body, client }) {
+    await ack();
+    const channelId = body?.actions?.[0]?.value;
+    if (!channelId || !mayConfigureChannel(body.user.id, channelId)) {
+      return;
+    }
+    try {
+      await openModal(
+        client,
+        body.trigger_id,
+        buildChannelTriggersModal({
+          channelId,
+          triggers: store.listBotTriggers(),
+          overrides: store.listChannelTriggerOverrides(channelId),
+          triggersEnabled: currentChannelState(channelId).triggersEnabled,
+        }),
+      );
+    } catch (error) {
+      const reason = String(error?.data?.error || error?.message || error);
+      logger.error(`Failed to open the trigger menu for ${channelId}`, error);
+      await publishChannel(
+        client,
+        body.user.id,
+        'huddles',
+        channelId,
+        `:x: Couldn't open the trigger menu (${reason}).`,
+      );
+    }
+  }
+
+  async function handleChannelTriggersSubmit({ ack, body, client, view }) {
+    await ack();
+    const channelId = view?.private_metadata || body?.view?.private_metadata || '';
+    if (!channelId || !mayConfigureChannel(body.user.id, channelId)) {
+      return;
+    }
+    const values = body?.view?.state?.values || {};
+    const selected = (values.channel_triggers_block?.channel_triggers_value?.selected_options || []).map((option) =>
+      String(option.value),
+    );
+    const triggers = store.listBotTriggers();
+    const before = new Map(
+      store.listChannelTriggerOverrides(channelId).map((entry) => [entry.triggerId, entry.enabled]),
+    );
+    const overrides = triggers.map((trigger) => ({
+      triggerId: Number(trigger.id),
+      enabled: selected.includes(String(trigger.id)),
+    }));
+    store.setChannelTriggerOverrides(channelId, overrides);
+
+    // Only what actually changed, so the log reads as a decision, not a dump
+    // of every trigger in the workspace.
+    const wasEnabled = (trigger) =>
+      before.has(Number(trigger.id)) ? before.get(Number(trigger.id)) : !!trigger.enabled;
+    const turnedOff = triggers.filter((trigger) => wasEnabled(trigger) && !selected.includes(String(trigger.id)));
+    const turnedOn = triggers.filter((trigger) => !wasEnabled(trigger) && selected.includes(String(trigger.id)));
+    const parts = [];
+    if (turnedOff.length) {
+      parts.push(`off: ${turnedOff.map((trigger) => trigger.name || trigger.id).join(', ')}`);
+    }
+    if (turnedOn.length) {
+      parts.push(`on: ${turnedOn.map((trigger) => trigger.name || trigger.id).join(', ')}`);
+    }
+    store.recordTriggerLog({
+      userId: body.user.id,
+      action: 'huddle_channel_triggers',
+      detail: `${channelId}: ${parts.join('; ') || 'no changes'}`,
+      channelId,
+    });
     await publishChannel(client, body.user.id, 'huddles', channelId, ':white_check_mark: Saved.');
   }
 
@@ -1483,6 +1568,7 @@ export function createHomeHandlers({
     handleHuddleChannelAction(huddleChannelOpFromActionId(payload?.body?.actions?.[0]?.action_id), payload),
   );
   app.view('huddle_channel_config_submit', handleHuddleChannelConfigSubmit);
+  app.view('huddle_channel_triggers_submit', handleChannelTriggersSubmit);
   app.action('delete_message_submit', handleDeleteMessageSubmit);
   app.action('open_daily_update_modal', handleOpenDailyUpdateModal);
   app.action('open_thread_message_modal', handleOpenThreadMessageModal);

@@ -936,6 +936,7 @@ export function createDashboardServer({
         enabled: channel.enabled,
         auto_replies: channel.autoReplies,
         restrict_triggers: channel.restrictTriggers,
+        triggers_enabled: channel.triggersEnabled,
         condensed_review: channel.condensed,
         visibility: channel.visibility || 'unknown',
         paused: pausedUntil > now,
@@ -2727,7 +2728,14 @@ export function createDashboardServer({
       // other flag to its default, which is how a manager turned one switch on
       // and lost their own channel. Create the row only when it is missing.
       store.ensureHuddleChannel(channelId);
-      const allowed = ['enabled', 'auto_replies', 'restrict_triggers', 'condensed_review', 'bot_banned'];
+      const allowed = [
+        'enabled',
+        'auto_replies',
+        'restrict_triggers',
+        'triggers_enabled',
+        'condensed_review',
+        'bot_banned',
+      ];
       for (const field of allowed) {
         if (field in (body || {})) {
           store.setHuddleChannelFlag(channelId, field, body[field] ? 1 : 0);

@@ -576,6 +576,99 @@ describe('bot triggers and target choice in the tracker', () => {
     }
   });
 
+  it('stays quiet in a channel where a manager switched trigger words off', async () => {
+    const harness = await createHarness({
+      seedStore(store) {
+        store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
+        store.upsertHuddleChannel({
+          channelId: 'Cpub',
+          name: 'lounge',
+          ownerIds: ['UOWNER'],
+          isPrivate: false,
+          autoReplies: true,
+        });
+        store.setHuddleChannelFlag('Cpub', 'triggers_enabled', 0);
+        store.saveBotTrigger({
+          name: 'hello',
+          triggerWords: ['hello orbit'],
+          scope: 'anywhere',
+          responseChoices: ['nope'],
+          enabled: true,
+        });
+      },
+    });
+    try {
+      const client = {
+        auth: { test: mock.fn(async () => ({ user_id: 'UBOT' })) },
+        users: { info: mock.fn(async ({ user }) => ({ user: { id: user, profile: { display_name: user } } })) },
+        chat: { postMessage: mock.fn(async () => ({ ts: '9.9' })), postEphemeral: mock.fn(async () => ({})) },
+        conversations: {
+          open: mock.fn(async () => ({ channel: { id: 'D1' } })),
+          replies: mock.fn(async () => ({ messages: [] })),
+        },
+      };
+      const { handlers, tracker } = trackerHarness(harness.store, client);
+      await handlers.message({ message: { channel: 'Cpub', user: 'U1', text: 'hello orbit', ts: '100.1' } });
+      assert.equal(client.chat.postMessage.mock.callCount(), 0, 'the master switch silences the channel');
+      tracker.stop();
+    } finally {
+      await harness.stop();
+    }
+  });
+
+  it('honours the per-channel advanced menu one trigger at a time', async () => {
+    const harness = await createHarness({
+      seedStore(store) {
+        store.updateSettings({ personal_channel_owner_id: 'UOWNER' });
+        store.upsertHuddleChannel({
+          channelId: 'Cpub',
+          name: 'lounge',
+          ownerIds: ['UOWNER'],
+          isPrivate: false,
+          autoReplies: true,
+        });
+        const hello = store.saveBotTrigger({
+          name: 'hello',
+          triggerWords: ['hello orbit'],
+          scope: 'anywhere',
+          responseChoices: ['hi'],
+          enabled: true,
+        });
+        store.saveBotTrigger({
+          name: 'bye',
+          triggerWords: ['bye orbit'],
+          scope: 'anywhere',
+          responseChoices: ['bye'],
+          enabled: true,
+        });
+        // The manager unticked "hello" for this channel only.
+        store.setChannelTriggerOverrides('Cpub', [{ triggerId: hello.id, enabled: false }]);
+      },
+    });
+    try {
+      const client = {
+        auth: { test: mock.fn(async () => ({ user_id: 'UBOT' })) },
+        users: { info: mock.fn(async ({ user }) => ({ user: { id: user, profile: { display_name: user } } })) },
+        chat: { postMessage: mock.fn(async () => ({ ts: '9.9' })), postEphemeral: mock.fn(async () => ({})) },
+        conversations: {
+          open: mock.fn(async () => ({ channel: { id: 'D1' } })),
+          replies: mock.fn(async () => ({ messages: [] })),
+        },
+      };
+      const { handlers, tracker } = trackerHarness(harness.store, client);
+
+      await handlers.message({ message: { channel: 'Cpub', user: 'U1', text: 'hello orbit', ts: '100.1' } });
+      assert.equal(client.chat.postMessage.mock.callCount(), 0, 'the unticked trigger stays silent');
+
+      await handlers.message({ message: { channel: 'Cpub', user: 'U1', text: 'bye orbit', ts: '100.2' } });
+      assert.equal(client.chat.postMessage.mock.callCount(), 1, 'every other trigger still answers');
+      assert.equal(client.chat.postMessage.mock.calls.at(-1).arguments[0].text, 'bye');
+      tracker.stop();
+    } finally {
+      await harness.stop();
+    }
+  });
+
   it('picks and stores a target when a huddle starts, respecting disabled targets', async () => {
     const harness = await createHarness({
       seedStore(store) {

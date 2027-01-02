@@ -209,6 +209,7 @@ function buildChannelHuddleBlocks(channel, now) {
       [
         status,
         `Bot replies: *${onOff(channel.autoReplies)}*`,
+        `Trigger words + responses: *${onOff(channel.triggersEnabled ?? true)}*`,
         `Managers only: *${onOff(channel.restrictTriggers)}*`,
         `Condensed review: *${onOff(channel.condensed)}*`,
         `Managers: ${managers}`,
@@ -217,6 +218,7 @@ function buildChannelHuddleBlocks(channel, now) {
     buildActionRow(
       [
         button(`huddle_channel_configure_${value}`, 'Change settings', { value, primary: true }),
+        button(`huddle_channel_triggers_${value}`, 'Advanced triggers', { value }),
         ...(paused ? [button(`huddle_channel_resume_${value}`, 'Resume now', { value })] : []),
         button(`huddle_channel_toggle_tracking_${value}`, channel.enabled ? 'Turn tracking off' : 'Turn tracking on', {
           value,

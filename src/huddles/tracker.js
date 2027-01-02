@@ -106,6 +106,7 @@ const DEFAULT_CHANNEL_RULES = {
   restrictTriggers: false,
   condensed: false,
   ownerIds: [],
+  triggersEnabled: true,
 };
 
 function normalizeOwnerIds(value) {
@@ -382,6 +383,9 @@ export function createHuddleTracker({
       condensed: !!row.condensed_review,
       ownerIds: normalizeOwnerIds(parseJsonArray(row.owner_ids)),
       tracking: !banned && enabled && !paused,
+      // The manager's master switch for trigger words and their responses,
+      // independent of auto replies so one does not silently control the other.
+      triggersEnabled: !banned && !paused && Number(row.triggers_enabled ?? 1) === 1,
     };
   }
 
@@ -2563,19 +2567,26 @@ export function createHuddleTracker({
     if (!isDm && !(await isBotChannel(channelId))) {
       return false;
     }
-    const rules = isDm ? { autoReplies: true, banned: false } : channelRules(channelId);
-    if (rules.banned || !rules.autoReplies) {
+    const rules = isDm ? { autoReplies: true, banned: false, triggersEnabled: true } : channelRules(channelId);
+    if (rules.banned || !rules.autoReplies || !rules.triggersEnabled) {
       return false;
     }
     const triggers = store.listBotTriggers?.() || [];
     if (!triggers.length) {
       return false;
     }
+    // Per-channel overrides, so one trigger can be silenced in one channel
+    // without touching the others. DMs have no channel row to override.
+    const overrides = isDm
+      ? new Map()
+      : new Map(
+          (store.listChannelTriggerOverrides?.(channelId) || []).map((entry) => [entry.triggerId, entry.enabled]),
+        );
     const threadTs = message.thread_ts || '';
     const inHuddleThread = Boolean(threadTs && huddleChannelForThread(threadTs));
     const text = String(message.text || '');
     for (const trigger of triggers) {
-      if (!trigger.enabled) {
+      if (overrides.has(trigger.id) ? !overrides.get(trigger.id) : !trigger.enabled) {
         continue;
       }
       if (trigger.scope === 'dm' && !isDm) {
