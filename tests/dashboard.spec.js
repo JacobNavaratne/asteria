@@ -156,14 +156,15 @@ describe('dashboard server', () => {
       const landingHtml = await landing.text();
       assert.match(landingHtml, /asteria/);
       assert.match(landingHtml, /<em>scored<\/em> and remembered/, 'the public page explains the product');
-      assert.match(landingHtml, /--accent:#fabd2f/, 'the gruvbox yellow accent is used');
-      assert.match(landingHtml, /color-scheme:dark/, 'everything is dark');
+      assert.match(landingHtml, /--red: #ff4060/, 'the Spaces dark palette is used');
+      assert.match(landingHtml, /color-scheme: dark/, 'everything is dark');
       assert.match(landingHtml, /hugs\.gideon\.zip/, 'the design base is credited');
       assert.match(landingHtml, /trulle123\.se/, 'the logo designer is credited');
       assert.match(landingHtml, /Trulle123/);
       assert.match(landingHtml, /\/assets\/asteria-logo\.svg/, 'the new logo is used');
       assert.match(landingHtml, /Not affiliated with, endorsed by, or sponsored by Hack Club/);
-      assert.match(landingHtml, /\/assets\/hackclub\.css/);
+      assert.match(landingHtml, /Hack Club Spaces/, 'the Spaces UI is credited');
+      assert.match(landingHtml, /MIT License/, 'and its MIT licence is named');
       assert(!landingHtml.includes('hackclub-flag.svg'), 'no official Hack Club logo/flag');
 
       const logo = await fetch(`${harness.base}/assets/asteria-logo.svg`);
@@ -948,11 +949,11 @@ describe('the rebuilt site', () => {
 
   it('ships the gruvbox and Hack Club design tokens and no em dashes', () => {
     const html = renderLanding({}) + renderApp({ signedIn: true, role: 'owner', view: 'dashboard' });
-    assert.match(html, /--accent:#fabd2f/);
-    assert.match(html, /--bg-app:#1d2021/);
-    assert.match(html, /color-scheme:dark/);
+    assert.match(html, /--red: #ff4060/);
+    assert.match(html, /--white: #0f0f14/);
+    assert.match(html, /color-scheme: dark/);
     assert.match(html, /font-family:'Phantom Sans'/);
-    assert.match(html, /font-family:'Zarathustra'/);
+    assert.match(html, /Hack Club Spaces/);
     assert.doesNotMatch(html, /\u2014/, 'no em dashes');
   });
 
