@@ -790,6 +790,17 @@ export async function createStore(databasePath, options = {}) {
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
+    -- Per-channel on/off for one configured trigger. A row here overrides that
+    -- trigger's own "enabled" for this channel only, so a manager can silence
+    -- one trigger without turning off every other trigger in the channel.
+    -- A missing row means "whatever the trigger itself says".
+    CREATE TABLE IF NOT EXISTS channel_trigger_overrides (
+      channel_id TEXT NOT NULL,
+      trigger_id INTEGER NOT NULL,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      PRIMARY KEY (channel_id, trigger_id)
+    );
+
     CREATE TABLE IF NOT EXISTS huddle_channels (
       channel_id TEXT PRIMARY KEY,
       name TEXT NOT NULL DEFAULT '',
@@ -812,6 +823,10 @@ export async function createStore(databasePath, options = {}) {
       -- automatic seed. After that the seed never runs again, so removing the
       -- last manager stays removed.
       owners_seeded INTEGER NOT NULL DEFAULT 0,
+      -- The channel manager's master switch for the configurable trigger words
+      -- and their responses. Off means handleCustomTriggers stays silent here;
+      -- channel_trigger_overrides then only decides the details while it is on.
+      triggers_enabled INTEGER NOT NULL DEFAULT 1,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
@@ -1102,6 +1117,11 @@ export async function createStore(databasePath, options = {}) {
     bindAndRun(database, 'ALTER TABLE huddle_channels ADD COLUMN owners_seeded INTEGER NOT NULL DEFAULT 0');
     // A channel that already has managers has been set up; leave it be.
     bindAndRun(database, "UPDATE huddle_channels SET owners_seeded = 1 WHERE owner_ids NOT IN ('', '[]')");
+  }
+  // Default 1 keeps every existing channel exactly as loud as it is today; the
+  // manager switches it off from the channel settings.
+  if (!huddleChannelColumns.includes('triggers_enabled')) {
+    bindAndRun(database, 'ALTER TABLE huddle_channels ADD COLUMN triggers_enabled INTEGER NOT NULL DEFAULT 1');
   }
 
   // Indexes for the queries the timers run every 30 and 60 seconds, which were
@@ -4275,6 +4295,7 @@ export async function createStore(databasePath, options = {}) {
             is_private: -1,
             condensed_review: 0,
             bot_banned: 0,
+            triggers_enabled: 1,
           });
         } else if (row.channel_name && !configured.get(row.channel_id).name) {
           configured.get(row.channel_id).name = row.channel_name;
@@ -4352,10 +4373,11 @@ export async function createStore(databasePath, options = {}) {
       pausedUntil = 0,
       condensedReview,
       isPrivate,
+      triggersEnabled,
     }) {
-      // Only write the privacy and condensed columns when the caller actually
-      // knows them, so a partial update cannot reset a setting someone set in
-      // App Home by way of a stale copy of the row.
+      // Only write the privacy, condensed and trigger columns when the caller
+      // actually knows them, so a partial update cannot reset a setting someone
+      // set in App Home by way of a stale copy of the row.
       const sets = [
         'name = excluded.name',
         'enabled = excluded.enabled',
@@ -4376,16 +4398,19 @@ export async function createStore(databasePath, options = {}) {
       if (isPrivate !== undefined) {
         sets.push('is_private = excluded.is_private');
       }
+      if (triggersEnabled !== undefined) {
+        sets.push('triggers_enabled = excluded.triggers_enabled');
+      }
       bindAndRun(
         database,
         `
         INSERT INTO huddle_channels (
           channel_id, name, enabled, auto_replies, restrict_triggers, owner_ids, owners_seeded, paused_until,
-          condensed_review, is_private, updated_at
+          condensed_review, is_private, triggers_enabled, updated_at
         )
         VALUES (
           $channel_id, $name, $enabled, $auto_replies, $restrict_triggers, $owner_ids, $owners_seeded, $paused_until,
-          $condensed_review, $is_private, CURRENT_TIMESTAMP
+          $condensed_review, $is_private, $triggers_enabled, CURRENT_TIMESTAMP
         )
         ON CONFLICT(channel_id) DO UPDATE SET
           ${sets.join(',\n          ')},
@@ -4403,6 +4428,8 @@ export async function createStore(databasePath, options = {}) {
           $condensed_review: condensedReview ? 1 : 0,
           // -1 is "unknown" and is preserved on insert; see the schema comment.
           $is_private: isPrivate === undefined ? -1 : isPrivate ? 1 : 0,
+          // An insert with no opinion stays at the column default: triggers on.
+          $triggers_enabled: triggersEnabled === undefined ? 1 : triggersEnabled ? 1 : 0,
         },
       );
       persist();
@@ -4933,6 +4960,7 @@ export async function createStore(databasePath, options = {}) {
         'condensed_review',
         'paused_until',
         'bot_banned',
+        'triggers_enabled',
       ]);
       if (!allowed.has(field)) {
         return false;
@@ -5752,6 +5780,61 @@ export async function createStore(databasePath, options = {}) {
         $id: Number(id),
       });
       persist();
+    },
+
+    /**
+     * The per-trigger on/off rows one channel has stored.
+     *
+     * A trigger with no row here follows its own `enabled`, so a channel that
+     * has never opened the advanced menu behaves exactly as it did before.
+     */
+    listChannelTriggerOverrides(channelId) {
+      const id = String(channelId || '');
+      if (!id) {
+        return [];
+      }
+      return bindAndFetchAll(
+        database,
+        'SELECT trigger_id, enabled FROM channel_trigger_overrides WHERE channel_id = $channel_id ORDER BY trigger_id',
+        { $channel_id: id },
+      ).map((row) => ({
+        triggerId: Number(row.trigger_id),
+        enabled: Number(row.enabled) === 1,
+      }));
+    },
+
+    /**
+     * Replace a channel's overrides in one write.
+     *
+     * The advanced menu always saves the whole list (every trigger, on or off),
+     * so this clears the old rows first rather than merging: a trigger deleted
+     * from the admin panel must not leave an override behind forever.
+     */
+    setChannelTriggerOverrides(channelId, overrides) {
+      const id = String(channelId || '');
+      if (!id) {
+        return false;
+      }
+      bindAndRun(database, 'DELETE FROM channel_trigger_overrides WHERE channel_id = $channel_id', {
+        $channel_id: id,
+      });
+      const written = new Set();
+      for (const entry of Array.isArray(overrides) ? overrides : []) {
+        const triggerId = Number(entry?.triggerId ?? entry?.trigger_id);
+        if (!Number.isInteger(triggerId) || triggerId <= 0 || written.has(triggerId)) {
+          continue;
+        }
+        written.add(triggerId);
+        bindAndRun(
+          database,
+          `INSERT INTO channel_trigger_overrides (channel_id, trigger_id, enabled)
+           VALUES ($channel_id, $trigger_id, $enabled)
+           ON CONFLICT(channel_id, trigger_id) DO UPDATE SET enabled = excluded.enabled`,
+          { $channel_id: id, $trigger_id: triggerId, $enabled: entry?.enabled ? 1 : 0 },
+        );
+      }
+      persist();
+      return true;
     },
 
     setDashboardTheme(slackUserId, theme) {

@@ -966,7 +966,11 @@ describe('App Home tabs and huddle channel controls', () => {
     // [json-pointer:/view/blocks/N/element/initial_option]") and nothing opens, so every
     // pre-selected option has to be a real option object.
     const selects = modal.blocks.filter((block) => block.element?.type === 'static_select');
-    assert.equal(selects.length, 5, 'the modal has five selects');
+    assert.equal(selects.length, 6, 'the modal has six selects');
+    assert(
+      selects.some((select) => select.block_id === 'huddle_channel_trigger_words_block'),
+      'the master switch for trigger words is in the modal',
+    );
     for (const select of selects) {
       const { initial_option: initial, options } = select.element;
       assert(initial, `${select.block_id} has an initial option`);
@@ -986,6 +990,107 @@ describe('App Home tabs and huddle channel controls', () => {
       client,
     });
     assert.equal(client.views.open.mock.callCount(), modalsBefore, 'a stranger gets no modal');
+    store.close();
+  });
+
+  it('switches trigger words off and saves the advanced per-trigger menu', async () => {
+    const { store, handlers, client } = await createHarness({ botChannelIds: ['Cmine', 'Csecond'] });
+    store.upsertHuddleChannel({ channelId: 'Cmine', ownerIds: ['UOTHER'] });
+    store.saveBotTrigger({
+      name: 'hello',
+      triggerWords: ['hello there'],
+      scope: 'anywhere',
+      responseChoices: ['hi'],
+      enabled: true,
+    });
+    store.saveBotTrigger({
+      name: 'bye',
+      triggerWords: ['bye now'],
+      scope: 'anywhere',
+      responseChoices: ['bye'],
+      enabled: true,
+    });
+    const [hello, bye] = store.listBotTriggers();
+
+    // The master switch lives in the config modal.
+    await handlers['view:huddle_channel_config_submit']({
+      ack: mock.fn(),
+      body: {
+        user: { id: 'UOTHER' },
+        view: {
+          private_metadata: 'Cmine',
+          state: {
+            values: {
+              // Saving the form rewrites every field it owns, managers included,
+              // so the submit has to carry the owners back as they were.
+              huddle_channel_owners_block: {
+                huddle_channel_owners_value: { selected_users: ['UOTHER'] },
+              },
+              huddle_channel_trigger_words_block: {
+                huddle_channel_trigger_words_value: { selected_option: { value: 'off' } },
+              },
+            },
+          },
+        },
+      },
+      client,
+    });
+    assert.equal(store.getHuddleChannel('Cmine').triggers_enabled, 0, 'trigger words + responses off');
+    const configLog = store.listTriggerLog(50, ['Cmine']).find((entry) => entry.action === 'huddle_channel_config');
+    assert(configLog.detail.includes('trigger words + responses off'), configLog.detail);
+
+    // The advanced menu shows one tick box per trigger, all ticked by default.
+    await handlers.handleHuddleChannelAction('triggers', {
+      ack: mock.fn(),
+      body: { user: { id: 'UOTHER' }, actions: [{ value: 'Cmine' }], trigger_id: 'T9' },
+      client,
+    });
+    const modal = client.views.open.mock.calls.at(-1).arguments[0].view;
+    assert.equal(modal.callback_id, 'huddle_channel_triggers_submit');
+    assert.equal(modal.private_metadata, 'Cmine');
+    const checkboxes = modal.blocks.find((block) => block.element?.type === 'checkboxes');
+    assert.equal(checkboxes.element.options.length, 2, 'one box per configured trigger');
+    assert.equal(checkboxes.element.initial_options.length, 2, 'both ticked until a manager unticks one');
+
+    const modalsBefore = client.views.open.mock.callCount();
+    await handlers.handleHuddleChannelAction('triggers', {
+      ack: mock.fn(),
+      body: { user: { id: 'USTRANGER' }, actions: [{ value: 'Cmine' }], trigger_id: 'T10' },
+      client,
+    });
+    assert.equal(client.views.open.mock.callCount(), modalsBefore, 'a stranger gets no menu');
+
+    await handlers['view:huddle_channel_triggers_submit']({
+      ack: mock.fn(),
+      body: {
+        user: { id: 'UOTHER' },
+        view: {
+          private_metadata: 'Cmine',
+          state: {
+            values: {
+              channel_triggers_block: {
+                channel_triggers_value: { selected_options: [{ value: String(bye.id) }] },
+              },
+            },
+          },
+        },
+      },
+      client,
+    });
+    const overrides = store.listChannelTriggerOverrides('Cmine');
+    assert.deepEqual(
+      overrides,
+      [
+        { triggerId: hello.id, enabled: false },
+        { triggerId: bye.id, enabled: true },
+      ],
+      'the unticked trigger is switched off for this channel only',
+    );
+    assert.deepEqual(store.listChannelTriggerOverrides('Csecond'), [], 'another channel is untouched');
+
+    const triggerLog = store.listTriggerLog(50, ['Cmine']).find((entry) => entry.action === 'huddle_channel_triggers');
+    assert(triggerLog, 'the change is logged');
+    assert(triggerLog.detail.includes('off: hello'), triggerLog.detail);
     store.close();
   });
 });

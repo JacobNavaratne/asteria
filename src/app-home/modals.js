@@ -204,6 +204,26 @@ export function buildHuddleChannelModal({ channel, nowSeconds = Math.floor(Date.
           { value: 'off', label: 'Off — never reply to mentions', initial: !channel.autoReplies },
         ],
       }),
+      // The master switch for the configurable trigger words. Separate from
+      // "Reply when mentioned": one is the bot's banter, the other is it
+      // answering a ping, and a manager may want only one of them silenced.
+      buildStaticSelect({
+        blockId: 'huddle_channel_trigger_words_block',
+        actionId: 'huddle_channel_trigger_words_value',
+        label: 'Trigger words + responses',
+        options: [
+          {
+            value: 'on',
+            label: 'On - answer the configured trigger words',
+            initial: channel.triggersEnabled !== false,
+          },
+          {
+            value: 'off',
+            label: 'Off - never answer trigger words here',
+            initial: channel.triggersEnabled === false,
+          },
+        ],
+      }),
       buildStaticSelect({
         blockId: 'huddle_channel_restrict_block',
         actionId: 'huddle_channel_restrict_value',
@@ -231,6 +251,74 @@ export function buildHuddleChannelModal({ channel, nowSeconds = Math.floor(Date.
           initial: option.value === selectedPause,
         })),
       }),
+    ],
+  };
+}
+
+/** Slack cuts option text off; keep the whole label readable instead. */
+function clipOptionLabel(value, max = 75) {
+  const text = String(value || '').trim();
+  return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
+}
+
+/**
+ * The advanced menu: one tick box per configured trigger, so a manager can
+ * silence a single trigger in this channel without turning off every other
+ * trigger, and can turn one back on that is off everywhere else.
+ *
+ * Block and action ids deliberately avoid the `huddle_channel_<op>_` prefix:
+ * that pattern is registered as a button handler, and an input action id that
+ * matched it would open a modal when the box is ticked.
+ */
+export function buildChannelTriggersModal({ channelId, triggers = [], overrides = [], triggersEnabled = true }) {
+  const enabledById = new Map(overrides.map((entry) => [entry.triggerId, entry.enabled]));
+  const entries = triggers.map((trigger) => {
+    const words = Array.isArray(trigger.trigger_words) ? trigger.trigger_words : [];
+    const label = clipOptionLabel(
+      `${trigger.name || words[0] || 'trigger'}${words.length ? ` (${words.join(', ')})` : ''}`,
+    );
+    return {
+      option: { text: { type: 'plain_text', text: label }, value: String(trigger.id) },
+      enabled: enabledById.has(Number(trigger.id)) ? enabledById.get(Number(trigger.id)) : !!trigger.enabled,
+    };
+  });
+  const initialOptions = entries.filter((entry) => entry.enabled).map((entry) => entry.option);
+
+  return {
+    type: 'modal',
+    callback_id: 'huddle_channel_triggers_submit',
+    private_metadata: channelId,
+    title: { type: 'plain_text', text: 'Trigger words' },
+    submit: { type: 'plain_text', text: 'Save' },
+    close: { type: 'plain_text', text: 'Cancel' },
+    blocks: [
+      buildNote(
+        `Tick the trigger words that may answer in <#${channelId}>. ` +
+          `Master switch: *${triggersEnabled ? 'on' : 'off'}* in Change settings. Every change is logged.`,
+      ),
+      ...(entries.length > 0
+        ? [
+            {
+              type: 'input',
+              block_id: 'channel_triggers_block',
+              // Optional, because "none of them" is a valid answer and Slack
+              // would otherwise refuse to save an emptied box.
+              optional: true,
+              label: { type: 'plain_text', text: 'Triggers allowed in this channel' },
+              element: {
+                type: 'checkboxes',
+                action_id: 'channel_triggers_value',
+                options: entries.map((entry) => entry.option),
+                ...(initialOptions.length > 0 ? { initial_options: initialOptions } : {}),
+              },
+            },
+          ]
+        : [
+            {
+              type: 'section',
+              text: { type: 'mrkdwn', text: '_No triggers configured yet. Add one in the admin panel first._' },
+            },
+          ]),
     ],
   };
 }

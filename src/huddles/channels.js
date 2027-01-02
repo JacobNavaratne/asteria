@@ -59,6 +59,9 @@ export async function describeHuddleChannels({ store, botChannels, userId = '' }
         restrictTriggers: Number(row.restrict_triggers) === 1,
         condensed: Number(row.condensed_review) === 1,
         banned: Number(row.bot_banned) === 1,
+        // Channels with no settings row (the defaults filled in from a huddle)
+        // have never been switched off, so they read as on.
+        triggersEnabled: Number(row.triggers_enabled ?? 1) === 1,
         visibility: Number(row.is_private) === 0 ? 'public' : Number(row.is_private) === 1 ? 'private' : 'unknown',
         ownerIds: parseOwnerIds(row.owner_ids),
         pausedUntil,
