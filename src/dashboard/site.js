@@ -9,121 +9,91 @@ import {
   ICON_COPY,
   ORBIT_THEMES,
   SHELL_STYLES,
+  SPACES_CREDIT_LINE,
+  SPACES_DASHBOARD_STYLES,
+  SPACES_HEADER_STYLES,
+  SPACES_LANDING_STYLES,
   THEME_BOOT,
   TOKENS,
 } from './ui.js';
 import { wrappedYear } from './wrapped-data.js';
 
 /**
- * Asteria's public website and signed-in app, styled with the Hack Club design
- * system (design.hackclub.com) in Gruvbox Dark.
+ * Asteria's public website and signed-in app. The layout and visual language
+ * are adapted from Hack Club Spaces (MIT License, Copyright (c) 2026 Hack Club).
+ * See THIRD_PARTY_NOTICES.md for the full licence text.
  */
 
 const PUBLIC_STYLES = `
-.public-body{font-size:16px;line-height:1.5;font-weight:350;background:var(--bg-app);color:var(--text-default);overflow-x:hidden}
-.hc-brand{display:inline-flex;align-items:center;gap:8px;font-family:var(--font-heading);font-size:22px;line-height:1;color:var(--text-default)}
-.hc-brand-mark{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--accent-soft);color:var(--accent)}
-.public-wrap{width:min(1120px,100%);margin:0 auto;padding:clamp(20px,4vw,48px) clamp(16px,4vw,32px) 72px}
-.hc-hero{margin:0 0 8px}
-.hero-paper{padding:0;border-radius:24px;overflow:hidden}
-.hero-inner{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,.75fr);gap:clamp(20px,4vw,48px);align-items:center;padding:clamp(24px,4vw,48px) clamp(20px,4vw,48px)}
-.hero-copy hc-kicker,.section-intro hc-kicker{display:block}
-.hero-copy hc-heading{display:block;margin:10px 0 0}
-.hero-copy .hc-lead{max-width:44ch;margin:18px 0 0}
-.hero-actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:24px}
-.hero-badges{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
-.hero-art{position:relative;min-height:280px;display:grid;place-items:center}
-.hero-art hc-sticker{--hc-sticker-width:100%}
-.hero-art hc-sticker:first-child{position:absolute;left:4%;top:4%;width:clamp(150px,18vw,210px)}
-.hero-art hc-sticker:nth-child(2){position:absolute;right:2%;bottom:6%;width:clamp(112px,12vw,148px);padding:16px;border-radius:28px;background:var(--surface);border:1px solid var(--border-default);box-shadow:var(--shadow-card)}
-.hero-orbit{position:absolute;left:6%;bottom:10%;width:80px;height:80px;border-radius:50%;border:2px dashed var(--accent);opacity:.45}
-.landing-section{margin:clamp(34px,6vw,68px) 0 0}
-.section-intro{margin-bottom:18px}
-.section-intro hc-heading{display:block;margin-top:8px}
-.stats-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
-.stats-grid .stat-card{display:block;padding:0;--hc-card-padding:18px 20px}
-.stats-grid .stat-card .stat-k{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);font-weight:600}
-.stats-grid .stat-card .stat-v{margin-top:8px;font-family:var(--font-heading);font-size:38px;line-height:1;font-variant-numeric:tabular-nums;color:var(--text-default)}
-.hc-feature-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
-.hc-feature-grid hc-card{display:block;--hc-card-padding:22px}
-.hc-feature-grid .card-title{font-family:var(--font-heading);font-size:28px;line-height:1.02;font-weight:400;margin:10px 0 6px}
-.hc-feature-grid .card-text{margin:0;color:var(--text-muted);font-size:14.5px;line-height:1.55}
-.hc-feature-grid .feature-art{height:54px;width:auto;object-fit:contain;transform:rotate(-4deg)}
-.hc-feature-grid .feature-mark{display:grid;place-items:center;width:54px;border-radius:14px;background:var(--accent-soft);color:var(--accent);transform:none}
-.hc-feature-grid .feature-mark svg{width:30px;height:30px}
-.brand-mark{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--accent-soft);color:var(--accent);flex:none}
-.brand-mark svg{width:17px;height:17px}
-.hc-feature-grid .feature-tag{margin-top:14px}
-.hc-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(16px,3vw,30px);align-items:center}
-.hc-split hc-heading{display:block;margin-top:8px}
-.hc-split p{color:var(--text-muted);font-size:16px;line-height:1.55}
-.target-list{display:grid;gap:8px;margin:18px 0 0;padding:0;list-style:none}
-.target-list li{display:flex;align-items:center;gap:10px;font-size:15px;color:var(--text-default)}
-.target-list li::before{content:'';width:9px;height:9px;border-radius:50%;background:var(--accent);flex:none}
-.target-card{padding:0;--hc-card-padding:24px;display:block}
-.target-card .tc-big{font-family:var(--font-heading);font-size:42px;line-height:.95;margin:0 0 8px}
-.target-card .tc-sub{color:var(--text-muted);font-size:14px;margin:0 0 16px}
-.target-card .tc-row{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--border-default);font-size:14px}
-.target-card .tc-row b{font-family:var(--font-mono);font-size:13px;color:var(--accent)}
-.inline-callout{display:block;margin-bottom:16px}
-.cmd-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.cmd{background:var(--surface);border:1px solid var(--border-default);border-radius:16px;padding:18px 20px;box-shadow:var(--shadow-card)}
-.cmd-label{margin:0 0 10px;font-weight:600;font-size:14px}
-.codebox{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 8px 0 14px;border:1px solid var(--border-default);border-radius:999px;background:var(--bg-app);font-family:var(--font-mono);font-size:13px;color:var(--text-default)}
-.codebox .accent{color:var(--accent)}
-.copy-btn{display:grid;place-items:center;width:28px;height:28px;border:0;border-radius:50%;background:transparent;color:var(--muted);cursor:pointer}
-.copy-btn:hover{background:var(--bg-hover);color:var(--text-default)}
-.copy-btn.copied{color:var(--accent)}
-.copy-btn svg{width:15px;height:15px}
-.link-line{margin:14px 0 0;font-size:16px;color:var(--muted)}
-.link-line a.inline{color:var(--accent);font-weight:600;text-decoration:none}
-.link-line a.inline:hover{color:var(--accent-hover);text-decoration:underline;text-underline-offset:2px}
-.notice{margin:0 0 16px;padding:12px 16px;border:1px solid var(--border-default);border-radius:14px;background:var(--surface);color:var(--text-default);font-size:14px}
+.public-body{background:var(--snow);color:var(--black);font-family:var(--font-sans);font-size:var(--font-size-lg);line-height:1.5;overflow-x:hidden}
+.brand-banner{display:inline-flex;align-items:center;justify-content:center;border-radius:18px}
+.brand-banner img,.brand-logo img,.footer-brand-name img,.hero-logo img{object-fit:contain}
+.brand-banner img{width:96px;height:96px;border-radius:20px;box-shadow:0 10px 24px rgba(0,0,0,.32)}
+.hero-logo img{width:64px;height:64px;border-radius:16px}
+.footer-brand-name img{width:24px;height:24px;border-radius:6px}
+.kind-emoji{display:grid;place-items:center;font-size:38px;line-height:1}
+.notice{margin:0 auto 20px;padding:12px 16px;max-width:1200px;border:2px solid var(--orange);border-radius:10px;background:color-mix(in srgb,var(--orange) 12%,transparent);color:var(--black);font-size:var(--font-size-base)}
+.stats-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.stat-card{display:block;background:var(--ui-panel);border:2px solid var(--smoke);border-radius:var(--radius-xl);padding:18px 20px;text-align:left}
+.stat-k{font-size:var(--font-size-xs);letter-spacing:.08em;text-transform:uppercase;color:var(--ui-text-muted);font-weight:700}
+.stat-v{margin-top:8px;font-size:38px;line-height:1.05;font-weight:700;font-variant-numeric:tabular-nums;color:var(--black)}
+.landing .stats-grid{margin:0 0 56px}
+.landing .stats-grid .stat-card{background:var(--snow);border-color:var(--smoke)}
+.landing .stats-section{padding:0 32px 10px}
+.landing .stats-section-inner{max-width:1200px;margin:0 auto}
 .leaderboard-head{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-bottom:22px}
-.leaderboard-head .lede{margin:12px 0 0;color:var(--text-muted);font-size:16px;max-width:60ch}
-.board-card{display:block;padding:0;--hc-card-padding:6px 18px 10px}
+.leaderboard-head .lede{margin:12px 0 0;color:var(--ui-text-muted);font-size:var(--font-size-md);max-width:60ch}
+.section-intro{margin-bottom:18px}
+.section-intro h1,.section-intro h2,.leaderboard-head h1{margin:8px 0 0;font-weight:700;color:var(--black)}
+.leaderboard-head h1{font-size:var(--font-size-4xl)}
+.board-card{padding:6px 18px 10px}
 .lb{margin-top:0}
-.lb-row{display:grid;grid-template-columns:2.2rem 2.6rem minmax(0,1fr) auto;align-items:center;gap:12px;padding:13px 4px;border-bottom:1px solid var(--border-default);color:var(--text-default);text-decoration:none}
-a.lb-row:hover{background:var(--bg-hover);border-radius:12px;text-decoration:none}
+.lb-row{display:grid;grid-template-columns:2.2rem 2.6rem minmax(0,1fr) auto;align-items:center;gap:12px;padding:13px 4px;border-bottom:1px solid var(--ui-border-soft);color:var(--black);text-decoration:none}
+a.lb-row:hover{background:var(--ui-hover);border-radius:10px;text-decoration:none;color:var(--black)}
 .lb-row:last-child{border-bottom:0}
-.lb-rank{color:var(--text-muted);font-family:var(--font-mono);font-weight:600;font-size:13px}
-.lb-rank.top{color:var(--hc-yellow)}
-.lb-avatar-wrap{position:relative;width:2.6rem;height:2.6rem;display:grid;place-items:center;overflow:hidden;border-radius:50%;border:1px solid var(--border-default);background:var(--bg-sunken)}
-.lb-initial{color:var(--text-muted);font-size:13px;font-weight:600}
+.lb-rank{color:var(--ui-text-muted);font-family:var(--font-mono);font-weight:700;font-size:var(--font-size-sm)}
+.lb-rank.top{color:var(--yellow)}
+.lb-avatar-wrap{position:relative;width:2.6rem;height:2.6rem;display:grid;place-items:center;overflow:hidden;border-radius:50%;border:2px solid var(--smoke);background:var(--snow)}
+.lb-initial{color:var(--ui-text-muted);font-size:var(--font-size-sm);font-weight:700}
 .lb-avatar{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .lb-avatar.broken{display:none}
 .lb-person{display:flex;flex-direction:column;min-width:0}
-.lb-name{font-size:16px;font-weight:600;overflow-wrap:anywhere}
-.lb-total{display:flex;flex-direction:column;align-items:flex-end;font-weight:600;font-variant-numeric:tabular-nums}
-.lb-total-label{color:var(--text-muted);font-size:11px;font-weight:400}
-.lb-empty{padding:18px 4px;color:var(--muted);font-size:15px}
+.lb-name{font-size:var(--font-size-lg);font-weight:700;overflow-wrap:anywhere}
+.lb-total{display:flex;flex-direction:column;align-items:flex-end;font-weight:700;font-variant-numeric:tabular-nums}
+.lb-total-label{color:var(--ui-text-muted);font-size:var(--font-size-2xs);font-weight:400}
+.lb-empty{padding:18px 4px;color:var(--ui-text-muted);font-size:var(--font-size-base)}
 .pager{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;flex-wrap:wrap}
-.pager-info{font-size:13px;color:var(--text-muted)}
+.pager-info{font-size:var(--font-size-sm);color:var(--ui-text-muted)}
 .pager-btns{display:flex;gap:8px}
-.channel-rows{border-top:1px solid var(--border-default)}
-.channel-row{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 2px;border-bottom:1px solid var(--border-default);font-size:15px}
-.channel-row .cr-name{font-weight:600}
-.channel-row .cr-stat{color:var(--text-muted);font-size:13px;text-align:right}
+.channel-rows{border-top:1px solid var(--ui-border-soft)}
+.channel-row{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 2px;border-bottom:1px solid var(--ui-border-soft);font-size:var(--font-size-base)}
+.channel-row:last-child{border-bottom:0}
+.channel-row .cr-name{font-weight:700}
+.channel-row .cr-stat{color:var(--ui-text-muted);font-size:var(--font-size-sm);text-align:right}
 .channel-row .cr-private{font-style:italic}
 .profile-head{display:flex;align-items:center;gap:20px;flex-wrap:wrap;margin-bottom:22px}
-.profile-avatar{width:96px;height:96px;border-radius:24px;border:1px solid var(--border-default);object-fit:cover;background:var(--surface)}
-.profile-head hc-heading{display:block}
-.profile-sub{color:var(--muted);font-size:15px;margin-top:8px}
+.profile-avatar{width:96px;height:96px;border-radius:20px;border:2px solid var(--smoke);object-fit:cover;background:var(--ui-panel)}
+.profile-sub{color:var(--ui-text-muted);font-size:var(--font-size-base);margin-top:8px}
+.link-line{margin:14px 0 0;font-size:var(--font-size-base);color:var(--ui-text-muted)}
+.link-line a.inline{color:var(--ui-accent);font-weight:700;text-decoration:none}
+.link-line a.inline:hover{color:var(--red);text-decoration:underline}
+.codebox{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 8px 0 14px;border:2px solid var(--smoke);border-radius:10px;background:var(--ui-panel);font-family:var(--font-mono);font-size:var(--font-size-sm);color:var(--black)}
+.codebox .accent{color:var(--red)}
+.copy-btn{display:grid;place-items:center;width:28px;height:28px;border:0;border-radius:50%;background:transparent;color:var(--ui-text-muted);cursor:pointer}
+.copy-btn:hover{background:var(--ui-hover);color:var(--black)}
+.copy-btn.copied{color:var(--green)}
+.copy-btn svg{width:15px;height:15px}
+.cmd-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:16px}
+.cmd{background:var(--ui-panel);border:2px solid var(--smoke);border-radius:var(--radius-xl);padding:18px 20px}
+.cmd-label{margin:0 0 10px;font-weight:700;font-size:var(--font-size-sm)}
 @media (max-width:900px){
-  .hero-inner{grid-template-columns:1fr;padding:20px;gap:12px}
-  .hero-art{min-height:210px;order:-1}
-  .hero-art hc-sticker:first-child{left:4%;top:0;width:128px}
-  .hero-art hc-sticker:nth-child(2){right:8%;bottom:2%;width:92px;padding:10px;border-radius:20px}
-  .hero-orbit{display:none}
-  .hc-feature-grid{grid-template-columns:1fr}
-  .hc-split{grid-template-columns:1fr}
   .stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .cmd-grid{grid-template-columns:1fr}
 }
 @media (max-width:560px){
-  .public-wrap{padding:16px 14px 48px}
-  .stats-grid .stat-card{--hc-card-padding:14px}
-  .stats-grid .stat-card .stat-v{font-size:30px}
+  .stats-grid{grid-template-columns:1fr}
+  .stats-grid .stat-card{padding:14px}
+  .stats-grid .stat-v{font-size:30px}
   .lb-row{grid-template-columns:1.5rem 2.2rem minmax(0,1fr) auto;gap:9px}
   .lb-avatar-wrap{width:2.2rem;height:2.2rem}
   .profile-avatar{width:74px;height:74px}
@@ -136,35 +106,57 @@ function publicHeader(active, signedIn, features = {}) {
     ['home', 'Home', '/'],
   ]
     .filter(([id]) => id !== active && !(id === 'leaderboard' && features.publicLeaderboard === false))
-    .map(([, label, href]) => `<a href="${href}">${label}</a>`)
+    .map(
+      ([id, label, href]) =>
+        `<a class="nav-link" href="${href}"${id === active ? ' aria-current="page"' : ''}>${label}</a>`,
+    )
     .join('');
-  return `<hc-nav sticky="true">
-  <span slot="logo" class="hc-brand"><span class="hc-brand-mark">${ORBIT_MARK_SVG}</span><span>asteria</span></span>
-  ${links}
-  ${signedIn ? '<hc-button slot="cta" size="sm" href="/dashboard">Open dashboard</hc-button>' : '<hc-button slot="cta" size="sm" variant="red" href="/login">Sign in</hc-button>'}
-</hc-nav>`;
+  return `<header class="app-header">
+  <div class="app-header-inner">
+    <a class="brand" href="/"><span class="brand-logo">${ORBIT_MARK_SVG}</span><span class="brand-name">Asteria</span></a>
+    <div class="header-end">
+      <nav class="header-nav" aria-label="Main">${links}</nav>
+      ${signedIn ? '<a class="btn btn-primary btn-sm" href="/dashboard">Open dashboard</a>' : '<a class="btn btn-primary btn-sm" href="/login">Sign in</a>'}
+    </div>
+  </div>
+</header>`;
 }
 
 function publicFooter(signedIn, features = {}) {
-  return `<hc-footer>
-  <span slot="logo" class="hc-brand"><span class="hc-brand-mark">${ORBIT_MARK_SVG}</span><span>asteria</span></span>
-  <span slot="social"></span>
-  <p slot="legal">Asteria is an independent project and is not affiliated with, endorsed by, or sponsored by Hack Club.</p>
-  <span slot="end"></span>
-  <p slot="about"><strong>asteria</strong> tracks huddles in Slack, scores them, and remembers them.<br><em>Independent project. Not affiliated with, endorsed by, or sponsored by Hack Club.</em><br><em>Logo design by <a href="https://www.trulle123.se/" target="_blank" rel="noopener">Trulle123 (www.trulle123.se)</a>.</em></p>
-  <hc-footer-column heading="Asteria">
-    <a href="/">Home</a>
-    ${features.publicLeaderboard === false ? '' : '<a href="/leaderboard">Leaderboard</a>'}
-    <a href="/health">Status</a>
-    ${signedIn ? '<a href="/dashboard">Open dashboard</a>' : '<a href="/login">Sign in</a>'}
-  </hc-footer-column>
-  <hc-footer-column heading="Credits">
-    <a href="https://www.trulle123.se/" target="_blank" rel="noopener">Logo design: Trulle123 (www.trulle123.se)</a>
-    <a href="https://hugs.gideon.zip/" target="_blank" rel="noopener">Design seed: hugs.gideon.zip</a>
-    <a href="https://github.com/heygideon/hugs-bot" target="_blank" rel="noopener">heygideon/hugs-bot</a>
-    <a href="https://github.com/JacobNavaratne/asteria" target="_blank" rel="noopener">Source</a>
-  </hc-footer-column>
-</hc-footer>`;
+  return `<footer class="landing-footer">
+  <div class="footer-content">
+    <div class="footer-main">
+      <div class="footer-brand">
+        <p class="footer-brand-name"><img src="/assets/asteria-logo.svg" alt="" width="24" height="24">Asteria</p>
+        <p>Huddles in Slack, scored and remembered. Free and open source.</p>
+      </div>
+      <nav class="footer-columns" aria-label="Footer">
+        <div>
+          <h2 class="footer-heading">Asteria</h2>
+          <ul class="footer-links">
+            <li><a href="/">Home</a></li>
+            ${features.publicLeaderboard === false ? '' : '<li><a href="/leaderboard">Leaderboard</a></li>'}
+            <li><a href="/health">Status</a></li>
+            ${signedIn ? '<li><a href="/dashboard">Open dashboard</a></li>' : '<li><a href="/login">Sign in</a></li>'}
+          </ul>
+        </div>
+        <div>
+          <h2 class="footer-heading">Credits</h2>
+          <ul class="footer-links">
+            <li><a href="https://www.trulle123.se/" target="_blank" rel="noopener">Logo design: Trulle123</a></li>
+            <li><a href="https://hugs.gideon.zip/" target="_blank" rel="noopener">Design seed: hugs.gideon.zip</a></li>
+            <li><a href="https://github.com/hackclub/spaces" target="_blank" rel="noopener">Hack Club Spaces UI (MIT)</a></li>
+            <li><a href="https://github.com/JacobNavaratne/asteria" target="_blank" rel="noopener">Source</a></li>
+          </ul>
+        </div>
+      </nav>
+    </div>
+    <div class="footer-bottom">
+      <p>Not affiliated with, endorsed by, or sponsored by Hack Club. Asteria is an independent project.</p>
+      <p>${SPACES_CREDIT_LINE}</p>
+    </div>
+  </div>
+</footer>`;
 }
 
 const PUBLIC_SCRIPT = `
@@ -193,7 +185,7 @@ function renderStats(data){
     ['People', num.format(t.people || 0)],
     ['Public channels', num.format(t.channels || 0)],
   ].map(function (row) {
-    return '<hc-card variant="raised" class="stat-card"><div class="stat-k">' + row[0] + '</div><div class="stat-v">' + row[1] + '</div></hc-card>';
+    return '<div class="stat-card"><div class="stat-k">' + row[0] + '</div><div class="stat-v">' + row[1] + '</div></div>';
   }).join('');
 }
 function renderChannels(data){
@@ -294,22 +286,67 @@ function publicShell({ title, description, active, signedIn, features = {}, body
 <meta name="description" content="${escapeHtml(description)}">
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="/assets/asteria-logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/assets/hackclub.css">
-<script type="module" src="/assets/hackclub.js"></script>
 ${THEME_BOOT}
-<style>${FONT_FACES}${TOKENS}${BASE}${PUBLIC_STYLES}</style>
+<style>${FONT_FACES}${TOKENS}${BASE}${SPACES_HEADER_STYLES}${SPACES_LANDING_STYLES}${PUBLIC_STYLES}</style>
 </head>
 <body class="public-body">
-${publicHeader(active, signedIn, features)}
-<main id="main" class="public-wrap">${body}</main>
-${publicFooter(signedIn, features)}
+${body}
 ${scripts ? `<script>${scripts}</script>` : ''}
 </body>
 </html>`;
 }
 
+const LANDING_FEATURE_PATHS = [
+  [
+    'M16.73 4.527a1 1 0 0 1 .77.973v8h4a1 1 0 0 1 .894 1.447l-6 12A1 1 0 0 1 14.5 26.5v-8h-4a1 1 0 0 1-.894-1.447l6-12a1 1 0 0 1 1.124-.526zM12.118 16.5H15.5a1 1 0 0 1 1 1v4.764l3.382-6.764H16.5a1 1 0 0 1-1-1V9.736L12.118 16.5z',
+  ],
+  [
+    'M19.196 6.238C18.44 6.041 17.479 5.999 16 6c-1.479-.001-2.44.041-3.195.238-.606.15-.826.343-.976.551-.208.291-.451.872-.613 2.111-.119.895-.178 1.972-.202 3.315C12.316 12.052 13.951 12 16 12s3.684.052 4.986.215c-.024-1.343-.083-2.42-.201-3.315-.162-1.239-.406-1.82-.614-2.111-.15-.208-.37-.401-.976-.551zm3.797 6.403C22.894 4.897 21.803 4 16.001 4s-6.893.897-6.992 8.641c-2.604.885-3.008 2.911-3.008 7.359 0 7 1 8 10 8s10-1 10-8c0-4.448-.404-6.474-3.008-7.359zm-5.992 8.092a2 2 0 1 0-2 0V22a1 1 0 0 0 2 0v-1.267z',
+  ],
+  [
+    'M16 6C21.1 6 23.247 6.576 24.336 7.665C25.425 8.754 26 10.9 26 16C26 21.1 25.425 23.247 24.336 24.336C23.247 25.425 21.1 26 16 26C10.9 26 8.753 25.425 7.664 24.336C6.575 23.247 6 21.1 6 16C6 10.9 6.575 8.753 7.664 7.665C8.753 6.576 10.9 6 16 6ZM28 16C28 6 26 4 16 4C6 4 4 6 4 16C4 26 6 28 16 28C26 28 28 26 28 16Z',
+    'M13.313 23.948C13.318 24.831 13.328 27.397 13.328 27.647H18.742C18.742 27.532 18.743 27.122 18.745 26.573C18.749 25.464 18.755 23.791 18.755 22.845C18.755 21.858 18.406 21.212 18.014 20.885C20.447 20.624 23 19.729 23 15.664C23 14.509 22.577 13.565 21.877 12.825C21.99 12.557 22.365 11.481 21.769 10.025C21.769 10.025 20.854 9.74 18.769 11.109C17.896 10.874 16.962 10.757 16.035 10.753C15.106 10.757 14.172 10.874 13.301 11.109C11.215 9.74 10.298 10.025 10.298 10.025C9.704 11.481 10.078 12.557 10.191 12.825C9.493 13.565 9.067 14.509 9.067 15.664C9.067 19.719 11.616 20.627 14.041 20.894C13.729 21.158 13.447 21.625 13.348 22.308C12.726 22.579 11.144 23.046 10.17 21.429C10.17 21.429 9.593 20.413 8.497 20.338C8.497 20.338 7.431 20.325 8.422 20.981C8.422 20.981 9.138 21.307 9.635 22.529C9.635 22.529 10.276 24.587 13.313 23.948Z',
+  ],
+];
+
+function featureIconSvg(paths) {
+  return `<svg class="feature-icon" viewBox="0 0 32 32" fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" aria-hidden="true">${paths.map((d) => `<path d="${d}"></path>`).join('')}</svg>`;
+}
+
 export function renderLanding({ signedIn = false, notice = '', features = {} } = {}) {
   const noticeHtml = notice ? `<p class="notice" role="status">${escapeHtml(notice)}</p>` : '';
+  const kinds = [
+    ['🎧', 'Tracked huddles', 'Every tracked channel, live'],
+    ['🎯', 'Random targets', 'One challenge per huddle'],
+    ['🏆', 'Points and ranks', 'One point a minute plus bonuses'],
+    ['🎵', 'HuddleFM', 'Songs, artists and recaps'],
+    ['🎬', 'Wrapped', 'Your huddle year, as a story'],
+  ];
+  const featureCards = [
+    {
+      paths: LANDING_FEATURE_PATHS[0],
+      title: 'Live scoring',
+      description: 'Asteria tracks every huddle, scores proven time and awards points when it ends.',
+    },
+    {
+      paths: LANDING_FEATURE_PATHS[1],
+      title: 'No audio or scraping',
+      description: 'Only huddle metadata is kept. No audio is stored and no message text is kept.',
+    },
+    {
+      paths: LANDING_FEATURE_PATHS[2],
+      title: 'Open and public',
+      description:
+        'A public leaderboard covering every tracked channel. Private channels keep their names and hide their stats.',
+    },
+  ];
+  const primaryAction = signedIn
+    ? '<a class="btn btn-primary btn-hero" href="/dashboard">Open your dashboard</a>'
+    : '<a class="btn btn-primary btn-hero" href="/login">Sign in with Hack Club</a>';
+  const leaderboardAction =
+    features.publicLeaderboard === false
+      ? ''
+      : '<a class="btn btn-secondary btn-hero" href="/leaderboard">See the leaderboard</a>';
   return publicShell({
     title: 'asteria · huddles scored and remembered',
     description:
@@ -317,105 +354,104 @@ export function renderLanding({ signedIn = false, notice = '', features = {} } =
     active: 'home',
     signedIn,
     features,
-    body: `
+    body: `<div class="landing">
+  <a class="flag-banner brand-banner" href="/" aria-label="Asteria"><img src="/assets/asteria-logo.svg" alt="" width="96" height="96"></a>
   ${noticeHtml}
-  <section class="hc-hero">
-    <hc-grid-paper size="32" class="hero-paper">
-      <div class="hero-inner">
-        <div class="hero-copy">
-          <hc-kicker>Slack huddles, scored live</hc-kicker>
-          <hc-heading level="1" size="display">huddles, <hc-gradient-text variant="rainbow">scored</hc-gradient-text> &amp; remembered.</hc-heading>
-          <p class="hc-lead">Huddles in Slack, <em>scored</em> and remembered. Asteria tracks every huddle, draws a target, keeps the leaderboard and gives you a page for your huddle year.</p>
-          <div class="hero-actions">
-            ${signedIn ? '<hc-button size="lg" arrow href="/dashboard">Open your dashboard</hc-button>' : '<hc-button size="lg" arrow variant="red" href="/login">Sign in with Hack Club</hc-button>'}
-            ${features.publicLeaderboard === false ? '' : '<hc-button size="lg" variant="secondary" href="/leaderboard">See the leaderboard</hc-button>'}
-          </div>
-          <div class="hero-badges">
-            <hc-badge variant="green">No audio stored</hc-badge>
-            <hc-badge variant="blue">No message text kept</hc-badge>
-            <hc-badge variant="yellow">Public leaderboard</hc-badge>
+  <section class="hero">
+    <div class="hero-content">
+      <div class="hero-logo"><img src="/assets/asteria-logo.svg" alt="" width="64" height="64"></div>
+      <h1 class="hero-title">Asteria</h1>
+      <p class="hero-subtitle">Huddles in Slack. Scored and remembered.</p>
+      <p class="hero-description">Huddles in Slack, <em>scored</em> and remembered. Asteria tracks every huddle, draws a target, keeps the leaderboard and gives you a page for your huddle year. No audio and no scraping.</p>
+      <div class="hero-actions">
+        ${primaryAction}
+        ${leaderboardAction}
+      </div>
+    </div>
+    <div class="hero-visual">
+      <div class="browser-mockup">
+        <div class="browser-header">
+          <div class="browser-dots"><span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span></div>
+          <div class="browser-url">asteria.navaratne.uk</div>
+        </div>
+        <div class="browser-content">
+          <div class="code-preview">
+            <div class="code-line"><span class="keyword">const</span> <span class="variable">huddle</span> = <span class="keyword">await</span> <span class="function">asteria</span>.<span class="function">track</span>(<span class="string">"#lounge"</span>);</div>
+            <div class="code-line"><span class="keyword">const</span> <span class="variable">target</span> = <span class="keyword">await</span> <span class="variable">huddle</span>.<span class="function">drawTarget</span>();</div>
+            <div class="code-line"></div>
+            <div class="code-line"><span class="keyword">async function</span> <span class="function">finishHuddle</span>() {</div>
+            <div class="code-line">&nbsp;&nbsp;<span class="keyword">await</span> <span class="variable">huddle</span>.<span class="function">score</span>();</div>
+            <div class="code-line">&nbsp;&nbsp;<span class="keyword">return</span> <span class="string">"42m · 6 people · +15 bonus"</span>;</div>
+            <div class="code-line">}</div>
           </div>
         </div>
-        <div class="hero-art" aria-hidden="true">
-          <hc-sticker src="/assets/asteria-logo.svg" alt="" rotate="-7"></hc-sticker>
-          <hc-sticker src="/assets/asteria-logo.svg" alt="" rotate="9"></hc-sticker>
-          <span class="hero-orbit" aria-hidden="true"></span>
+      </div>
+    </div>
+  </section>
+
+  <section class="stats-section" aria-label="Public stats">
+    <div class="stats-section-inner">
+      <div class="stats-grid" id="public-stats">
+        <div class="stat-card"><div class="stat-k">Loading</div><div class="stat-v">...</div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="features">
+    <div class="features-container">
+      <h2 class="section-title">Everything you need to huddle</h2>
+      <p class="section-subtitle">Five ways Asteria keeps score, zero setup, right in Slack.</p>
+      <ul class="kinds">
+        ${kinds
+          .map(
+            ([icon, name, summary]) =>
+              `<li class="kind"><span class="kind-logo kind-emoji" aria-hidden="true">${icon}</span><h3 class="kind-name">${name}</h3><p class="kind-summary">${summary}</p></li>`,
+          )
+          .join('')}
+      </ul>
+      <div class="features-grid">
+        ${featureCards
+          .map(
+            (feature) =>
+              `<div class="feature-card">${featureIconSvg(feature.paths)}<h3 class="feature-title">${feature.title}</h3><p class="feature-description">${feature.description}</p></div>`,
+          )
+          .join('')}
+      </div>
+    </div>
+  </section>
+
+  <section class="code-section">
+    <div class="code-section-container">
+      <div class="code-section-content">
+        <h2 class="section-title">Try it in Slack</h2>
+        <p class="section-subtitle">Mention Asteria in a huddle thread for live stats, or DM it <strong>dashboard</strong> for a sign in link. No audio and no scraping.</p>
+        ${signedIn ? '<a class="btn btn-primary btn-hero" href="/dashboard">Open your dashboard</a>' : '<a class="btn btn-primary btn-hero" href="/login">Sign in with Hack Club</a>'}
+      </div>
+      <div class="code-section-visual">
+        <div class="code-block">
+          <div class="code-block-header"><span class="code-filename">asteria.js</span></div>
+          <div class="code-block-content">
+            <div class="code-line"><span class="keyword">async function</span> <span class="function">joinHuddle</span>() {</div>
+            <div class="code-line">&nbsp;&nbsp;<span class="keyword">const</span> <span class="variable">huddle</span> = <span class="keyword">await</span> <span class="function">asteria</span>.<span class="function">track</span>(<span class="string">"#lounge"</span>);</div>
+            <div class="code-line">&nbsp;&nbsp;<span class="keyword">const</span> <span class="variable">target</span> = <span class="keyword">await</span> <span class="variable">huddle</span>.<span class="function">drawTarget</span>();</div>
+            <div class="code-line">&nbsp;&nbsp;<span class="keyword">return</span> <span class="variable">target</span>;</div>
+            <div class="code-line">}</div>
+          </div>
         </div>
       </div>
-    </hc-grid-paper>
-  </section>
-
-  <section class="landing-section" aria-label="Public stats">
-    <div class="section-intro"><hc-kicker>Live from Slack</hc-kicker><hc-heading level="2" size="heading">The board right now</hc-heading></div>
-    <div class="stats-grid" id="public-stats">
-      <hc-card variant="raised" class="stat-card"><div class="stat-k">Loading</div><div class="stat-v">...</div></hc-card>
     </div>
   </section>
 
-  <section class="landing-section">
-    <div class="section-intro"><hc-kicker>How Asteria works</hc-kicker><hc-heading level="2" size="heading">Built for <hc-gradient-text>huddles</hc-gradient-text></hc-heading></div>
-    <div class="hc-feature-grid">
-      <hc-card variant="outline" interactive>
-        <img class="feature-art" src="/assets/asteria-logo.svg" alt="">
-        <h3 class="card-title">Tracks huddles</h3>
-        <p class="card-text">Scores proven time in every huddle, awards points when it ends, and gives every huddle its own page.</p>
-        <div class="feature-tag"><hc-badge variant="green">live</hc-badge></div>
-      </hc-card>
-      <hc-card variant="outline" interactive>
-        <span class="feature-art feature-mark">${ORBIT_MARK_SVG}</span>
-        <h3 class="card-title">Draws a target</h3>
-        <p class="card-text">A random target is picked when a huddle starts: longest message, longest stretch, fastest typer and more.</p>
-        <div class="feature-tag"><hc-badge variant="yellow">every huddle</hc-badge></div>
-      </hc-card>
-      <hc-card variant="outline" interactive>
-        <img class="feature-art" src="/assets/asteria-logo.svg" alt="">
-        <h3 class="card-title">Keeps the board</h3>
-        <p class="card-text">A public leaderboard covering every tracked channel. Private channels keep their names and hide their stats.</p>
-        <div class="feature-tag"><hc-badge variant="blue">public</hc-badge></div>
-      </hc-card>
+  <section class="cta-section">
+    <div class="cta-container">
+      <h2 class="cta-title">Ready to see your huddle year?</h2>
+      <p class="cta-subtitle">Sign in with Hack Club to see your points, huddles and Wrapped.</p>
+      ${signedIn ? '<a class="btn btn-primary btn-hero large" href="/dashboard">Open your dashboard</a>' : '<a class="btn btn-primary btn-hero large" href="/login">Sign in with Hack Club</a>'}
     </div>
   </section>
 
-  <section class="landing-section">
-    <div class="hc-split">
-      <div>
-        <hc-kicker>A little chaos, scored</hc-kicker>
-        <hc-heading level="2" size="heading">One random target per huddle</hc-heading>
-        <p>When a huddle starts, Asteria draws one target from the pool. Whoever hits it when the huddle ends takes the bonus points.</p>
-        <ul class="target-list">
-          <li>Longest message and shortest message</li>
-          <li>Longest time in the huddle, and longest time in one go</li>
-          <li>No messages sent in the thread</li>
-          <li>Most reactions and most reacted message</li>
-          <li>Fastest typer</li>
-        </ul>
-      </div>
-      <hc-card variant="raised" class="target-card">
-        <p class="tc-big">Target:<br><hc-gradient-text variant="brand">longest stretch</hc-gradient-text></p>
-        <p class="tc-sub">One unbroken stretch, no leaving and coming back.</p>
-        <div class="tc-row"><span>Huddle</span><b>#lounge · 42m</b></div>
-        <div class="tc-row"><span>Winner</span><b>+15 pts</b></div>
-        <div class="tc-row"><span>Next target</span><b>fastest typer</b></div>
-      </hc-card>
-    </div>
-  </section>
-
-  <section class="landing-section">
-    <hc-callout class="inline-callout" tone="tip" icon="badge-check" heading="Try it in Slack">DM Asteria <strong>dashboard</strong> for a sign in link, or mention it in a huddle thread for live stats.</hc-callout>
-    <div class="cmd-grid">
-      <div class="cmd">
-        <p class="cmd-label">see a huddle's stats</p>
-        <div class="codebox"><span><span class="accent">@Asteria</span> stats</span>
-          <button class="copy-btn" type="button" data-copy="@Asteria stats" aria-label="Copy @Asteria stats">${ICON_COPY}</button></div>
-      </div>
-      <div class="cmd">
-        <p class="cmd-label">get a dashboard sign in link</p>
-        <div class="codebox"><span>DM Asteria: <span class="accent">dashboard</span></span>
-          <button class="copy-btn" type="button" data-copy="dashboard" aria-label="Copy dashboard">${ICON_COPY}</button></div>
-      </div>
-    </div>
-    ${features.publicLeaderboard === false ? '' : `<p class="link-line">See who is leading on <a class="inline" href="/leaderboard">the leaderboard ${ICON_ARROW}</a></p>`}
-  </section>`,
+  ${publicFooter(signedIn, features)}
+</div>`,
     scripts: PUBLIC_SCRIPT,
   });
 }
@@ -430,37 +466,40 @@ export function renderPublicLeaderboard({ signedIn = false, notice = '', feature
     active: 'leaderboard',
     signedIn,
     features,
-    body: `
-  ${noticeHtml}
-  <div class="leaderboard-head">
-    <div>
-      <hc-kicker>Public board</hc-kicker>
-      <hc-heading level="1" size="title">leaderboard</hc-heading>
-      <p class="lede">One point a minute for proven time, plus bonuses for starting, ranking and completing the huddle target. Ten people per page.</p>
-    </div>
-    <hc-button variant="secondary" size="sm" href="/">Back home</hc-button>
-  </div>
-  <div class="stats-grid" id="public-stats">
-    <hc-card variant="raised" class="stat-card"><div class="stat-k">Loading</div><div class="stat-v">...</div></hc-card>
-  </div>
-  <section class="landing-section" aria-live="polite">
-    <div class="section-intro" style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap">
-      <div><hc-kicker>People</hc-kicker><hc-heading level="2" size="heading">The leaderboard</hc-heading></div>
-      <span class="pager-info" id="lb-page">Loading...</span>
-    </div>
-    <hc-card variant="raised" class="board-card"><div class="lb" id="public-leaderboard"><p class="lb-empty">Loading the board...</p></div></hc-card>
-    <div class="pager">
-      <div class="pager-info">Opted-out people, banned accounts and user bots are left off.</div>
-      <div class="pager-btns">
-        <hc-button class="btn ghost tiny" id="lb-prev" variant="secondary" size="sm">Previous</hc-button>
-        <hc-button class="btn ghost tiny" id="lb-next" variant="secondary" size="sm">Next</hc-button>
+    body: `<div class="landing">
+  ${publicHeader('leaderboard', signedIn, features)}
+  <main class="page page-narrow">
+    ${noticeHtml}
+    <div class="leaderboard-head">
+      <div>
+        <p class="kicker">Public board</p>
+        <h1>Leaderboard</h1>
+        <p class="lede">One point a minute for proven time, plus bonuses for starting, ranking and completing the huddle target. Ten people per page.</p>
       </div>
+      <a class="btn btn-secondary btn-sm" href="/">Back home</a>
     </div>
-  </section>
-  <section class="landing-section">
-    <div class="section-intro"><hc-kicker>Channels</hc-kicker><hc-heading level="2" size="heading">Where people huddle</hc-heading><p class="lede" style="color:var(--text-muted);margin-top:8px">Public channels show all stats. Private channel names are visible, but their stats stay hidden.</p></div>
-    <hc-card variant="raised" class="board-card"><div class="channel-rows" id="public-channels"></div></hc-card>
-  </section>`,
+    <div class="stats-grid" id="public-stats">
+      <div class="stat-card"><div class="stat-k">Loading</div><div class="stat-v">...</div></div>
+    </div>
+    <section class="section" aria-live="polite">
+      <div class="section-head"><div><p class="kicker">People</p><h2>The leaderboard</h2></div><span class="pager-info" id="lb-page">Loading...</span></div>
+      <div class="panel board-card"><div class="lb" id="public-leaderboard"><p class="lb-empty">Loading the board...</p></div></div>
+      <div class="pager">
+        <div class="pager-info">Opted-out people, banned accounts and user bots are left off.</div>
+        <div class="pager-btns">
+          <button class="btn btn-secondary btn-sm" id="lb-prev" type="button">Previous</button>
+          <button class="btn btn-secondary btn-sm" id="lb-next" type="button">Next</button>
+        </div>
+      </div>
+    </section>
+    <section class="section">
+      <div class="section-head"><div><p class="kicker">Channels</p><h2>Where people huddle</h2></div></div>
+      <p class="muted small" style="margin:-4px 0 12px">Public channels show all stats. Private channel names are visible, but their stats stay hidden.</p>
+      <div class="panel board-card"><div class="channel-rows" id="public-channels"></div></div>
+    </section>
+  </main>
+  ${publicFooter(signedIn, features)}
+</div>`,
     scripts: PUBLIC_SCRIPT,
   });
 }
@@ -470,7 +509,7 @@ export function renderPublicProfile({ profile = {}, stats = {}, channels = [], s
   const initial = (name.match(/[a-z0-9]/i) || ['?'])[0].toUpperCase();
   const avatar = profile.avatarUrl
     ? `<img class="profile-avatar" src="${escapeAttr(profile.avatarUrl)}" alt="" onerror="this.style.display='none'">`
-    : `<span class="profile-avatar" style="display:grid;place-items:center;font-family:var(--font-heading);font-size:34px">${escapeHtml(initial)}</span>`;
+    : `<span class="profile-avatar" style="display:grid;place-items:center;font-size:34px;font-weight:700">${escapeHtml(initial)}</span>`;
   const subParts = [profile.pronouns, profile.realName].filter(Boolean).map(escapeHtml);
   const rows = channels.length
     ? channels
@@ -486,26 +525,31 @@ export function renderPublicProfile({ profile = {}, stats = {}, channels = [], s
     active: 'leaderboard',
     signedIn,
     features,
-    body: `
-  <div class="profile-head">
-    ${avatar}
-    <div>
-      <hc-kicker>@${escapeHtml(profile.username)}</hc-kicker>
-      <hc-heading level="1" size="title">${escapeHtml(name)}</hc-heading>
-      ${subParts.length ? `<p class="profile-sub">${subParts.join(' · ')}</p>` : ''}
+    body: `<div class="landing">
+  ${publicHeader('leaderboard', signedIn, features)}
+  <main class="page page-narrow">
+    <div class="profile-head">
+      ${avatar}
+      <div>
+        <p class="kicker">@${escapeHtml(profile.username)}</p>
+        <h1 style="margin:6px 0 0;font-size:var(--font-size-4xl)">${escapeHtml(name)}</h1>
+        ${subParts.length ? `<p class="profile-sub">${subParts.join(' · ')}</p>` : ''}
+      </div>
     </div>
-  </div>
-  <div class="stats-grid">
-    <hc-card variant="raised" class="stat-card"><div class="stat-k">Points</div><div class="stat-v">${Number(stats.points || 0).toLocaleString()}</div></hc-card>
-    <hc-card variant="raised" class="stat-card"><div class="stat-k">Rank</div><div class="stat-v">${stats.rank ? '#' + Number(stats.rank) : '-'}</div></hc-card>
-    <hc-card variant="raised" class="stat-card"><div class="stat-k">Huddles</div><div class="stat-v">${Number(stats.huddles || 0).toLocaleString()}</div></hc-card>
-    <hc-card variant="raised" class="stat-card"><div class="stat-k">Hours in huddles</div><div class="stat-v">${(Math.round(((Number(stats.seconds) || 0) / 3600) * 10) / 10).toLocaleString()}</div></hc-card>
-  </div>
-  <section class="landing-section">
-    <div class="section-intro"><hc-kicker>Public channels</hc-kicker><hc-heading level="2" size="heading">Where they huddle</hc-heading></div>
-    <hc-card variant="raised" class="board-card"><div class="channel-rows">${rows}</div></hc-card>
-  </section>
-  <p class="link-line"><a class="inline" href="/leaderboard">Back to the leaderboard ${ICON_ARROW}</a></p>`,
+    <div class="stats-grid">
+      <div class="stat-card"><div class="stat-k">Points</div><div class="stat-v">${Number(stats.points || 0).toLocaleString()}</div></div>
+      <div class="stat-card"><div class="stat-k">Rank</div><div class="stat-v">${stats.rank ? '#' + Number(stats.rank) : '-'}</div></div>
+      <div class="stat-card"><div class="stat-k">Huddles</div><div class="stat-v">${Number(stats.huddles || 0).toLocaleString()}</div></div>
+      <div class="stat-card"><div class="stat-k">Hours in huddles</div><div class="stat-v">${(Math.round(((Number(stats.seconds) || 0) / 3600) * 10) / 10).toLocaleString()}</div></div>
+    </div>
+    <section class="section" style="margin-top:24px">
+      <div class="section-head"><h2>Where they huddle</h2></div>
+      <div class="panel board-card"><div class="channel-rows">${rows}</div></div>
+    </section>
+    <p class="link-line"><a class="inline" href="/leaderboard">Back to the leaderboard ${ICON_ARROW}</a></p>
+  </main>
+  ${publicFooter(signedIn, features)}
+</div>`,
   });
 }
 
@@ -584,57 +628,64 @@ const NAV_ICONS = {
   settings: '🎨',
 };
 
-function navItems(view, { role, features = {} }) {
+function sectionLinks({ role, features = {} }) {
   const admin = role === 'owner' || role === 'admin';
   const manager = admin || role === 'manager';
-  const groups = [
-    {
-      label: 'Home',
-      items: [
-        ['dashboard', 'Dashboard', true],
-        ['wrapped', 'Wrapped', features.wrapped !== false],
-        ['feedback', 'Feedback', features.feedback !== false],
-      ],
-    },
-    {
-      label: 'Channels',
-      items: [
-        ['channels', 'Channels', manager],
-        ['huddles', 'Huddles', manager],
-        ['daily', 'Daily update', manager],
-      ],
-    },
-    {
-      label: 'Admin',
-      items: [
-        ['admin', 'Admin', admin],
-        ['users', 'Users', admin],
-        ['messages', 'Messages', admin],
-        ['opencode', 'OpenCode', admin],
-      ],
-    },
-    {
-      label: 'You',
-      items: [['settings', 'Settings', true]],
-    },
+  const items = [
+    ['dashboard', 'Dashboard', '/dashboard', true, true],
+    ['wrapped', 'Wrapped', '/wrapped', features.wrapped !== false, true],
+    ['huddles', 'Huddles', '/huddles', manager, true],
+    ['channels', 'Channels', '/channels', manager, true],
+    ['daily', 'Daily update', '/daily', manager, false],
+    ['admin', 'Admin', '/admin', admin, true],
+    ['users', 'Users', '/users', admin, false],
+    ['messages', 'Messages', '/messages', admin, false],
+    ['opencode', 'OpenCode', '/opencode', admin, false],
+    ['feedback', 'Feedback', '/feedback', features.feedback !== false, false],
+    ['settings', 'Settings', '/settings', true, false],
   ];
-  return groups
-    .map((group) => {
-      const links = group.items
-        .filter(([, , allowed]) => allowed)
-        .map(
-          ([id, label]) =>
-            `<a class="nav-item${id === view ? ' on' : ''}" href="/${id}"${
-              id === view ? ' aria-current="page"' : ''
-            }><span class="nav-icon">${NAV_ICONS[id] || '•'}</span><span>${label}</span></a>`,
-        )
-        .join('');
-      if (!links) {
-        return '';
-      }
-      return `<details class="nav-group" open><summary>${group.label}</summary>${links}</details>`;
-    })
-    .join('');
+  return items
+    .filter(([, , , allowed]) => allowed)
+    .map(([id, label, href, , primary]) => ({ id, label, href, primary }));
+}
+
+function appHeader(view, { role, features, who, avatarHtml }) {
+  const links = sectionLinks({ role, features });
+  const primary = links.filter((link) => link.primary);
+  const secondary = links.filter((link) => !link.primary);
+  const navLink = (link, className = 'nav-link') =>
+    `<a class="${className}" href="${link.href}"${link.id === view ? ' aria-current="page"' : ''} data-page="${link.id}">${link.label}</a>`;
+  return `<header class="app-header">
+  <div class="app-header-inner">
+    <a class="brand" href="/dashboard"><span class="brand-logo">${ORBIT_MARK_SVG}</span><span class="brand-name">Asteria</span></a>
+    <div class="header-end">
+      <nav class="header-nav" aria-label="Main">
+        ${primary.map((link) => navLink(link)).join('\n        ')}
+      </nav>
+      <div class="nav-menu">
+        <button type="button" class="nav-toggle" id="nav-toggle" aria-label="Pages" aria-haspopup="menu" aria-expanded="false" aria-controls="nav-panel">
+          <svg class="menu-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg>
+        </button>
+        <div class="account-menu nav-panel hidden" id="nav-panel" role="menu" aria-label="Pages">
+          ${links.map((link) => `<a class="account-menu-item" role="menuitem" href="${link.href}"${link.id === view ? ' aria-current="page"' : ''}>${link.label}</a>`).join('\n          ')}
+        </div>
+      </div>
+      <span class="header-status"><span class="dot" id="state-dot"></span><span id="state-text">live</span></span>
+      <div class="account">
+        <button type="button" class="account-button" id="account-button" aria-label="Account menu for ${escapeAttr(who)}" aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu">
+          ${avatarHtml}
+        </button>
+        <div class="account-menu hidden" id="account-menu" role="menu" aria-label="Account">
+          <p class="account-menu-name">${escapeHtml(who)}</p>
+          <div class="account-menu-divider" role="separator"></div>
+          ${secondary.map((link) => navLink(link, 'account-menu-item')).join('\n          ')}
+          <div class="account-menu-divider" role="separator"></div>
+          <form method="post" action="/logout"><button type="submit" class="account-menu-item account-menu-danger" role="menuitem">Sign out</button></form>
+        </div>
+      </div>
+    </div>
+  </div>
+</header>`;
 }
 
 /** The signed-in application shell and pages. */
@@ -652,10 +703,10 @@ export function renderApp({
   const themeId = ORBIT_THEMES.some((entry) => entry.id === theme) ? theme : 'gruvbox';
   const themeAttr = ` data-theme="${escapeAttr(themeId)}"`;
   const who = userProfile?.displayName || userProfile?.realName || displayName || role || 'member';
-  const roleLabel = role || 'member';
+  const initial = (String(who).match(/[a-z0-9]/i) || ['?'])[0].toUpperCase();
   const avatarHtml = userProfile?.imageUrl
-    ? `<img class="avatar-dot" src="${escapeAttr(userProfile.imageUrl)}" alt="" style="object-fit:cover">`
-    : `<span class="avatar-dot">${ORBIT_MARK_SVG}</span>`;
+    ? `<img class="account-avatar account-photo" src="${escapeAttr(userProfile.imageUrl)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'">`
+    : `<span class="account-avatar" aria-hidden="true">${escapeHtml(initial)}</span>`;
   const joinModal = joinPrompt
     ? `<div class="modal-backdrop" id="join-prompt" data-channel-id="${escapeAttr(joinPrompt.id)}" data-channel-name="${escapeAttr(joinPrompt.name)}" role="dialog" aria-modal="true" aria-labelledby="join-title">
   <div class="modal-card join-modal">
@@ -663,7 +714,7 @@ export function renderApp({
     <h2 id="join-title">Join #${escapeHtml(joinPrompt.name)} in Slack</h2>
     <p class="modal-body">Huddle alerts and the daily chatter happen there. One click and Asteria adds you to the channel.</p>
     <div class="modal-actions">
-      <button class="btn" type="button" id="join-channel-btn">Join #${escapeHtml(joinPrompt.name)}</button>
+      <button class="btn btn-primary" type="button" id="join-channel-btn">Join #${escapeHtml(joinPrompt.name)}</button>
     </div>
     <p class="join-error hidden" id="join-error" role="status"></p>
     <a class="join-open hidden" id="join-open" href="https://slack.com/app_redirect?channel=${encodeURIComponent(joinPrompt.id)}" target="_blank" rel="noopener">Open #${escapeHtml(joinPrompt.name)} in Slack</a>
@@ -678,32 +729,16 @@ export function renderApp({
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(TITLES[view] || 'Asteria')} · Asteria</title>
 <meta name="robots" content="noindex,nofollow">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="dark">
 <link rel="icon" href="/assets/asteria-logo.svg" type="image/svg+xml">
 ${THEME_BOOT}
-<style>${FONT_FACES}${TOKENS}${BASE}${SHELL_STYLES}${APP_STYLES}</style>
+<style>${FONT_FACES}${TOKENS}${BASE}${SHELL_STYLES}${SPACES_DASHBOARD_STYLES}${APP_STYLES}</style>
 </head>
-<body class="admin-body">
-<div class="admin-shell">
-  <aside class="sidebar">
-    <a class="brand" href="/dashboard"><span class="brand-mark">${ORBIT_MARK_SVG}</span><span>Asteria</span></a>
-    <nav class="side-nav" aria-label="Sections">${navItems(view, { role, features })}</nav>
-    <div class="sidebar-foot">
-      <div class="user-chip">
-        ${avatarHtml}
-        <div>
-          <div class="user-name" id="who">${escapeHtml(who)}</div>
-          <div class="user-role"><span class="dot" id="state-dot"></span><span id="state-text">live</span><span class="user-role-name">${escapeHtml(roleLabel)}</span></div>
-        </div>
-      </div>
-      <form method="post" action="/logout"><button class="btn ghost tiny btn-block" type="submit">Sign out</button></form>
-      <div class="admin-credit">${CREDIT_LINKS}</div>
-    </div>
-  </aside>
-  <main class="admin-main">
-    <div id="content" class="content"><div class="page">${body}</div></div>
-  </main>
-</div>
+<body class="app-body">
+${appHeader(view, { role, features, who, avatarHtml })}
+<main id="main" class="app-main">
+  <div id="content" class="content"><div class="page">${body}</div></div>
+</main>
 ${joinModal}
 <script>${APP_SCRIPT}</script>
 </body>
@@ -712,14 +747,19 @@ ${joinModal}
 
 const APP_STYLES = `
 .btn-block{width:100%}
-.wrapped-callout{display:flex;align-items:center;gap:14px;margin:12px 0 0;padding:14px 16px;
-  border-radius:var(--radius-card);background:var(--bg-surface);box-shadow:var(--shadow-card);
-  border-left:3px solid var(--accent)}
+.app-main{min-height:calc(100vh - 73px)}
+.header-status{display:inline-flex;align-items:center;gap:6px;padding:0 8px;height:36px;font-size:12px;font-weight:700;color:var(--text-muted);white-space:nowrap}
+.account-menu form{margin:0}
+.actions-bar .filter-select{min-width:150px}
+#channels-grid{min-height:160px}
+.wrapped-callout{display:flex;align-items:center;gap:14px;margin:0 0 24px;padding:14px 18px;
+  border-radius:var(--radius-xl);background:var(--ui-panel);border:2px solid var(--smoke);color:var(--black)}
 .wrapped-callout:hover{text-decoration:none;color:var(--text-default)}
 .wrapped-callout .mark{width:34px;height:34px;flex:none;color:var(--accent)}
 .wrapped-callout h2{margin:0 0 2px;font-size:15px;letter-spacing:-.01em;font-weight:600}
 .wrapped-callout p{margin:0;font-size:12.5px;color:var(--text-muted)}
 .wrapped-callout .btn{margin-left:auto;flex:none}
+.wrapped-callout .mark img{width:100%;height:100%;border-radius:8px;object-fit:contain}
 .kv-list{display:grid;grid-template-columns:minmax(130px,.55fr) minmax(0,1fr);font-size:12.5px}
 .kv-list>div{padding:8px 0;border-top:1px solid var(--border-default)}
 .kv-list>div:nth-child(-n+2){border-top:0}
@@ -744,8 +784,8 @@ const APP_STYLES = `
 .theme-swatch.light{background:#ffffff;color:#e11d48;border-color:#e5e5e5}
 .theme-swatch.dark{background:#0a0a0a;color:#fb7185;border-color:#262626}
 .theme-swatch.system{background:linear-gradient(105deg,#ffffff 0 50%,#0a0a0a 50% 100%);color:#fb7185;border-color:#d4d4d4}
-.theme-swatch.catboy{background:linear-gradient(135deg,#0b1222,#17223a 55%,#3a1631);color:#7dd3fc;border-color:#334a73}
-.theme-swatch.gruvbox{background:linear-gradient(135deg,#1d2021,#282828 55%,#3c3836);color:#fabd2f;border-color:#504945}
+.theme-swatch.catboy{background:linear-gradient(135deg,#11111b,#1e1e2e 55%,#313244);color:#89b4fa;border-color:#45475a}
+.theme-swatch.gruvbox{background:linear-gradient(135deg,#0f0f14,#1a1a1f 55%,#2a2a2f);color:#ff4060;border-color:#3a3a42}
 .theme-meta{display:grid;gap:2px}
 .theme-name{font-size:13px;font-weight:650}
 .theme-desc{font-size:11.5px;color:var(--text-muted);line-height:1.35}
@@ -828,6 +868,7 @@ const APP_STYLES = `
 @media (max-width:560px){.channel-card .cc-flags{grid-template-columns:1fr}.channel-card .people-box>*{max-width:none}}
 @media (max-width:700px){.ud-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.ud-perms,.check-grid{grid-template-columns:1fr}}
 @media (max-width:900px){.theme-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:760px){.header-status{display:none}}
 @media (max-width:560px){
   .wrapped-callout{flex-wrap:wrap;padding:12px 14px}
   .wrapped-callout .btn{margin-left:0;width:100%;justify-content:center;min-height:44px}
@@ -851,21 +892,54 @@ const APP_STYLES = `
 const VIEWS = {
   dashboard: ({ role, features = {} } = {}) => {
     const manager = ['manager', 'admin', 'owner'].includes(role);
-    return `  <div class="page-head">
-    <div>
-      <p class="kicker">dashboard</p>
-      <h1>Overview</h1>
-      <div class="desc">What Asteria has seen, what it scored, and which channels it watches.</div>
+    return `  <h1 class="visually-hidden">Overview</h1>
+
+  <div class="actions-bar">
+    <input class="search-input" id="dash-search" type="search" aria-label="Search channels" placeholder="Search channels">
+    <select class="filter-select" id="dash-visibility" aria-label="Visibility">
+      <option value="all">All channels</option>
+      <option value="public">Public</option>
+      <option value="private">Private</option>
+    </select>
+    <select class="filter-select" id="dash-status" aria-label="Status">
+      <option value="all">Any status</option>
+      <option value="live">Live now</option>
+      <option value="tracking">Tracking</option>
+      <option value="paused">Paused</option>
+      <option value="off">Off</option>
+    </select>
+    <div class="toolbar-end">
+      <div class="view-switcher" role="group" aria-label="View">
+        <button type="button" class="view-tab active" id="dash-view-grid" title="Grid" aria-label="Grid" aria-pressed="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"></rect><rect x="13" y="4" width="7" height="7" rx="1.5"></rect><rect x="4" y="13" width="7" height="7" rx="1.5"></rect><rect x="13" y="13" width="7" height="7" rx="1.5"></rect></svg>
+        </button>
+        <button type="button" class="view-tab" id="dash-view-list" title="List" aria-label="List" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"></path></svg>
+        </button>
+      </div>
+      <button type="button" class="btn btn-icon" id="dash-refresh" title="Refresh" aria-label="Refresh channels">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"></path><path d="M21 3v5h-5"></path></svg>
+      </button>
+      <span class="space-limit" id="dash-channel-count"></span>
+      ${manager ? '<a class="btn btn-primary" href="/huddles"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>All huddles</a>' : '<a class="btn btn-primary" href="/wrapped">Open Wrapped</a>'}
     </div>
-    ${manager ? '<div class="actions"><a class="btn ghost" href="/huddles">All huddles</a></div>' : ''}
   </div>
 
-  <section class="kpis" aria-label="Summary">
-    <div class="kpi"><div class="k">Huddles live</div><div class="v" id="k-active"><span class="skel" style="width:30px"></span></div><div class="h">right now</div></div>
-    <div class="kpi"><div class="k">Ended, 24h</div><div class="v" id="k-24h"><span class="skel" style="width:30px"></span></div><div class="h">last day</div></div>
-    <div class="kpi"><div class="k">People</div><div class="v" id="k-people"><span class="skel" style="width:30px"></span></div><div class="h">in tracked huddles</div></div>
-    <div class="kpi"><div class="k">Points</div><div class="v" id="k-points"><span class="skel" style="width:46px"></span></div><div class="h">awarded</div></div>
-    <div class="kpi"><div class="k">Channels</div><div class="v" id="k-channels"><span class="skel" style="width:30px"></span></div><div class="h">bot is in</div></div>
+  <div class="spaces-grid" id="channels-grid" aria-live="polite">
+    <article class="space-card" aria-hidden="true"><div class="space-header"><div class="space-identity"><span class="space-logo space-logo-fallback">#</span><span class="skel" style="width:140px"></span></div></div><p class="space-meta"><span class="skel" style="width:180px"></span></p><div class="space-actions"><div class="primary-actions"><span class="btn skel" style="width:96px;min-height:40px;border:0"></span></div></div></article>
+    <article class="space-card" aria-hidden="true"><div class="space-header"><div class="space-identity"><span class="space-logo space-logo-fallback">#</span><span class="skel" style="width:140px"></span></div></div><p class="space-meta"><span class="skel" style="width:180px"></span></p><div class="space-actions"><div class="primary-actions"><span class="btn skel" style="width:96px;min-height:40px;border:0"></span></div></div></article>
+    <article class="space-card" aria-hidden="true"><div class="space-header"><div class="space-identity"><span class="space-logo space-logo-fallback">#</span><span class="skel" style="width:140px"></span></div></div><p class="space-meta"><span class="skel" style="width:180px"></span></p><div class="space-actions"><div class="primary-actions"><span class="btn skel" style="width:96px;min-height:40px;border:0"></span></div></div></article>
+  </div>
+
+  <section class="section" style="margin-top:24px" aria-label="Summary">
+    <div class="section-head"><h2>This week at a glance</h2><span class="tag" id="channels-tag">bot membership</span></div>
+    <div class="kpis" style="margin-bottom:0">
+      <div class="kpi"><div class="k">Huddles live</div><div class="v" id="k-active"><span class="skel" style="width:30px"></span></div><div class="h">right now</div></div>
+      <div class="kpi"><div class="k">Ended, 24h</div><div class="v" id="k-24h"><span class="skel" style="width:30px"></span></div><div class="h">last day</div></div>
+      <div class="kpi"><div class="k">People</div><div class="v" id="k-people"><span class="skel" style="width:30px"></span></div><div class="h">in tracked huddles</div></div>
+      <div class="kpi"><div class="k">Points</div><div class="v" id="k-points"><span class="skel" style="width:46px"></span></div><div class="h">awarded</div></div>
+      <div class="kpi"><div class="k">Channels</div><div class="v" id="k-channels"><span class="skel" style="width:30px"></span></div><div class="h">bot is in</div></div>
+    </div>
   </section>
 
   <a class="wrapped-callout${features.wrapped === false ? ' hidden' : ''}" href="/wrapped">
@@ -874,10 +948,10 @@ const VIEWS = {
       <h2>Your ${wrappedYear()} Wrapped is ready</h2>
       <p>Every huddle, hour and person, as a story. Sound on.</p>
     </div>
-    <span class="btn">Open Wrapped</span>
+    <span class="btn btn-primary">Open Wrapped</span>
   </a>
 
-  <div class="grid-2">
+  <div class="grid-2" style="margin-top:24px">
     <section class="section">
       <div class="section-head"><h2>Recent huddles</h2>${manager ? '<a class="linkish small" href="/huddles">View all</a>' : ''}</div>
       <div class="panel flush"><div class="table-wrap"><table>
@@ -910,14 +984,6 @@ const VIEWS = {
       <div class="panel"><h3>Most played songs</h3><ol class="lead" id="hfm-top-songs"><li><span class="skel" style="width:100%"></span></li></ol></div>
       <div class="panel"><h3>Session hosts</h3><ol class="lead" id="hfm-hosts"><li><span class="skel" style="width:100%"></span></li></ol></div>
     </div>
-  </section>
-
-  <section class="section">
-    <div class="section-head"><h2>Channels</h2><span class="tag" id="channels-tag">bot membership</span></div>
-    <div class="panel flush"><div class="table-wrap"><table>
-      <thead><tr><th>Channel</th><th>State</th><th class="num">Huddles</th><th class="num">People</th><th class="num">Managers</th><th></th></tr></thead>
-      <tbody id="channels-body"><tr><td colspan="6" class="empty-cell"><span class="skel" style="width:200px"></span></td></tr></tbody>
-    </table></div></div>
   </section>
 
   <footer class="foot">
@@ -1511,21 +1577,59 @@ function boardRows(rows, viewer){
   }).join('');
 }
 
-function channelRows(channels){
-  if (!channels || !channels.length) return '<tr><td colspan="6" class="empty-cell">No channels yet.</td></tr>';
-  return channels.map(function (c) {
-    const state = c.locked ? 'Private' : c.paused ? 'Paused' : c.enabled ? 'Tracking' : 'Off';
-    const dotClass = c.locked ? '' : c.paused ? 'warn' : c.enabled ? 'on' : '';
-    const stats = c.stats || {};
-    return '<tr>' +
-      '<td data-label="Channel"><button class="linkish" data-channel="' + esc(c.id) + '">' + esc(c.name) + '</button></td>' +
-      '<td data-label="State"><span class="tag"><span class="dot ' + dotClass + '"></span>' + state + '</span></td>' +
-      '<td data-label="Huddles" class="num">' + (c.locked ? '&mdash;' : num.format(stats.total || 0)) + '</td>' +
-      '<td data-label="People" class="num">' + (c.locked ? '&mdash;' : num.format(stats.members || 0)) + '</td>' +
-      '<td data-label="Managers" class="num">' + (c.locked ? '&mdash;' : num.format(c.managerCount || 0)) + '</td>' +
-      '<td data-label="" class="act"><a class="btn ghost tiny" href="/channels">Manage</a></td>' +
-    '</tr>';
-  }).join('');
+function channelStatus(c){
+  if (c.locked) return 'locked';
+  if (c.paused) return 'paused';
+  if (!c.enabled) return 'off';
+  return c.stats && Number(c.stats.active) > 0 ? 'live' : 'tracking';
+}
+
+function channelCard(c){
+  const state = channelStatus(c);
+  const labels = { live: 'Live now', tracking: 'Tracking', paused: 'Paused', off: 'Off', locked: 'Private' };
+  const dotClass = state === 'live' || state === 'tracking' ? 'status-running' : state === 'paused' || state === 'locked' ? 'status-locked' : 'status-stopped';
+  const stats = c.stats || {};
+  const name = c.name || 'Unknown channel';
+  const metaBits = [];
+  if (!c.locked) {
+    metaBits.push(num.format(stats.total || 0) + ' huddles');
+    metaBits.push(num.format(stats.members || 0) + ' people');
+    if (Number(stats.active) > 0) metaBits.push(num.format(stats.active) + ' live now');
+    else if (Number(stats.last24h) > 0) metaBits.push(num.format(stats.last24h) + ' in the last day');
+    else if (c.managed) metaBits.push('You manage this channel');
+  } else {
+    metaBits.push('Private channel');
+  }
+  const openHref = '/huddles?channel=' + encodeURIComponent(c.id);
+  const primaryLabel = state === 'live' || state === 'tracking' ? 'Open' : 'Manage';
+  const primaryHref = state === 'live' || state === 'tracking' ? openHref : '/channels';
+  const primaryClass = state === 'live' || state === 'tracking' ? 'btn btn-accent action-btn' : 'btn btn-success action-btn';
+  const openIcon = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"></path><path d="M20 4 10 14"></path><path d="M20 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5"></path></svg>';
+  const pencilIcon = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>';
+  const refreshIcon = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"></path><path d="M21 3v5h-5"></path></svg>';
+  return '<article class="space-card" data-channel-card="' + esc(c.id) + '" data-visibility="' + (c.isPrivate ? 'private' : 'public') + '" data-status="' + state + '">' +
+    '<div class="space-header">' +
+      '<div class="space-identity">' +
+        '<span class="space-logo space-logo-fallback" aria-hidden="true">#</span>' +
+        '<h2 class="space-name" title="#' + esc(name) + '"><a class="space-name-button" href="' + openHref + '">#' + esc(name) + '</a></h2>' +
+        '<a class="btn btn-icon btn-sm" href="/channels" title="Manage channel" aria-label="Manage #' + esc(name) + '">' + pencilIcon + '</a>' +
+      '</div>' +
+      '<div class="space-header-right">' +
+        '<span class="visually-hidden">' + labels[state] + '</span>' +
+        '<span class="status-dot ' + dotClass + '" title="' + labels[state] + '" aria-label="' + labels[state] + '"></span>' +
+      '</div>' +
+    '</div>' +
+    '<p class="space-meta">' + metaBits.map(function (bit) { return '<span>' + esc(bit) + '</span>'; }).join('<span aria-hidden="true">·</span>') + '</p>' +
+    '<div class="space-actions">' +
+      '<div class="primary-actions">' +
+        '<a class="' + primaryClass + '" href="' + primaryHref + '">' + openIcon + primaryLabel + '</a>' +
+        '<a class="btn btn-secondary action-btn" href="/channels">Manage</a>' +
+      '</div>' +
+      '<div class="tool-actions">' +
+        '<button type="button" class="btn btn-icon btn-sm" data-refresh-channel="' + esc(c.id) + '" title="Refresh channel" aria-label="Refresh #' + esc(name) + '">' + refreshIcon + '</button>' +
+      '</div>' +
+    '</div>' +
+  '</article>';
 }
 
 async function initFeedback(){
@@ -1604,6 +1708,10 @@ async function initDashboard(){
     if (colspan) el.innerHTML = '<tr><td colspan="' + colspan + '" class="empty-cell">' + esc(message) + '</td></tr>';
     else el.innerHTML = '<li class="empty-cell">' + esc(message) + '</li>';
   };
+
+  let channels = [];
+  let viewMode = 'grid';
+  try { viewMode = localStorage.getItem('asteria-view-mode') === 'list' ? 'list' : 'grid'; } catch (error) {}
 
   function loadOverview(){
     return api('/api/overview').then(function (data) {
@@ -1686,24 +1794,109 @@ async function initDashboard(){
     });
   }
 
+  function renderChannels(){
+    const grid = $('channels-grid');
+    if (!grid) return;
+    const q = ($('dash-search') && $('dash-search').value ? $('dash-search').value : '').trim().toLowerCase();
+    const visibility = $('dash-visibility') ? $('dash-visibility').value : 'all';
+    const status = $('dash-status') ? $('dash-status').value : 'all';
+    const filtered = channels.filter(function (c) {
+      const name = String(c.name || '').toLowerCase();
+      if (q && name.indexOf(q) === -1) return false;
+      if (visibility !== 'all' && (c.isPrivate ? 'private' : 'public') !== visibility) return false;
+      if (status !== 'all' && channelStatus(c) !== status) return false;
+      return true;
+    });
+    grid.classList.toggle('list-view', viewMode === 'list');
+    if (!channels.length) {
+      grid.classList.remove('list-view');
+      grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1"><p>No channels yet. Add Asteria to a Slack channel to get started.</p></div>';
+    } else if (!filtered.length) {
+      grid.classList.remove('list-view');
+      grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1"><p>No channels match your search.</p></div>';
+    } else {
+      grid.innerHTML = filtered.map(function (c) {
+        const card = channelCard(c);
+        if (viewMode !== 'list') return card;
+        return card.replace('class="space-card"', 'class="space-card list-mode"');
+      }).join('');
+    }
+    const count = $('dash-channel-count');
+    if (count) count.textContent = channels.length ? filtered.length + ' of ' + channels.length + ' channels' : 'No channels';
+    set('channels-tag', channels.length + ' channels');
+  }
+
+  function loadChannels(){
+    return api('/api/channels').then(function (data) {
+      channels = data.channels || [];
+      renderChannels();
+    }).catch(function () {
+      const grid = $('channels-grid');
+      if (grid) grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1"><p>Could not load channels.</p></div>';
+    });
+  }
+
+  function setViewMode(mode){
+    viewMode = mode === 'list' ? 'list' : 'grid';
+    try { localStorage.setItem('asteria-view-mode', viewMode); } catch (error) {}
+    const gridBtn = $('dash-view-grid');
+    const listBtn = $('dash-view-list');
+    if (gridBtn) { gridBtn.classList.toggle('active', viewMode === 'grid'); gridBtn.setAttribute('aria-pressed', String(viewMode === 'grid')); }
+    if (listBtn) { listBtn.classList.toggle('active', viewMode === 'list'); listBtn.setAttribute('aria-pressed', String(viewMode === 'list')); }
+    renderChannels();
+  }
+
+  function resetChannels(){
+    if ($('dash-search')) $('dash-search').value = '';
+    if ($('dash-visibility')) $('dash-visibility').value = 'all';
+    if ($('dash-status')) $('dash-status').value = 'all';
+    renderChannels();
+  }
+
+  if ($('dash-search')) $('dash-search').addEventListener('input', renderChannels);
+  if ($('dash-visibility')) $('dash-visibility').addEventListener('change', renderChannels);
+  if ($('dash-status')) $('dash-status').addEventListener('change', renderChannels);
+  if ($('dash-view-grid')) $('dash-view-grid').addEventListener('click', function () { setViewMode('grid'); });
+  if ($('dash-view-list')) $('dash-view-list').addEventListener('click', function () { setViewMode('list'); });
+  if ($('dash-refresh')) $('dash-refresh').addEventListener('click', function () {
+    const icon = $('dash-refresh').querySelector('svg');
+    if (icon) icon.classList.add('icon-spinning');
+    $('dash-refresh').disabled = true;
+    Promise.all([loadOverview(), loadBoard(), loadChannels(), loadRecent()]).finally(function () {
+      if (icon) icon.classList.remove('icon-spinning');
+      if ($('dash-refresh')) $('dash-refresh').disabled = false;
+    });
+  });
+  if ($('channels-grid')) $('channels-grid').addEventListener('click', function (event) {
+    const refresh = event.target.closest('[data-refresh-channel]');
+    if (!refresh) return;
+    refresh.disabled = true;
+    loadChannels().finally(function () { refresh.disabled = false; });
+  });
+  if ($('channels-grid')) $('channels-grid').addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape') return;
+    resetChannels();
+  });
+
+  function loadRecent(){
+    return api('/api/huddles?limit=8').then(function (data) {
+      $('recent-body').innerHTML = huddleRows(data.huddles);
+    }).catch(function () { fail('recent-body', 6, 'Could not load huddles.'); });
+  }
+
+  setViewMode(viewMode);
   loadOverview();
   loadBoard();
   loadHuddleFm();
-
-  api('/api/huddles?limit=8').then(function (data) {
-    $('recent-body').innerHTML = huddleRows(data.huddles);
-  }).catch(function () { fail('recent-body', 6, 'Could not load huddles.'); });
-
-  api('/api/channels').then(function (data) {
-    $('channels-body').innerHTML = channelRows(data.channels);
-    set('channels-tag', data.channels.length + ' channels');
-  }).catch(function () { fail('channels-body', 6, 'Could not load channels.'); });
+  loadChannels();
+  loadRecent();
 
   setInterval(loadOverview, 10000);
 }
 
 async function initHuddles(){
   let channelsReady = false;
+  const wantedChannel = new URLSearchParams(window.location.search).get('channel') || '';
   async function load(){
     const sort = $('f-sort').value;
     const channel = $('f-channel').value;
@@ -1717,6 +1910,10 @@ async function initHuddles(){
       $('f-channel').innerHTML = '<option value="">All channels</option>' + data.channels
         .slice().sort(function (a, b) { return a.name.localeCompare(b.name); })
         .map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>'; }).join('');
+      if (wantedChannel && Array.from($('f-channel').options).some(function (option) { return option.value === wantedChannel; })) {
+        $('f-channel').value = wantedChannel;
+        await load();
+      }
     }
   }
   $('f-sort').addEventListener('change', function () { load().catch(function () {}); });
@@ -2895,6 +3092,38 @@ async function initOpencode(){
   setInterval(refresh, 15000);
 }
 
+function initHeaderMenus(){
+  const accountBtn = $('account-button');
+  const accountMenu = $('account-menu');
+  const navBtn = $('nav-toggle');
+  const navPanel = $('nav-panel');
+  function close(menu, button){
+    if (!menu || menu.classList.contains('hidden')) return;
+    menu.classList.add('hidden');
+    if (button) button.setAttribute('aria-expanded', 'false');
+  }
+  function toggle(menu, button){
+    if (!menu || !button) return;
+    const open = menu.classList.contains('hidden');
+    close(accountMenu, accountBtn);
+    close(navPanel, navBtn);
+    menu.classList.toggle('hidden', !open);
+    button.setAttribute('aria-expanded', String(open));
+  }
+  if (accountBtn && accountMenu) accountBtn.addEventListener('click', function (event) { event.stopPropagation(); toggle(accountMenu, accountBtn); });
+  if (navBtn && navPanel) navBtn.addEventListener('click', function (event) { event.stopPropagation(); toggle(navPanel, navBtn); });
+  document.addEventListener('click', function (event) {
+    if (accountMenu && !accountMenu.classList.contains('hidden') && !accountMenu.contains(event.target)) close(accountMenu, accountBtn);
+    if (navPanel && !navPanel.classList.contains('hidden') && !navPanel.contains(event.target)) close(navPanel, navBtn);
+  });
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape') return;
+    close(accountMenu, accountBtn);
+    close(navPanel, navBtn);
+  });
+}
+
+initHeaderMenus();
 initJoinPrompt();
 if (view === 'dashboard') { initMyPoints().catch(function () {}); initDashboard(); }
 else if (view === 'huddles') initHuddles().catch(function () {});

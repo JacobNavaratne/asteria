@@ -277,10 +277,11 @@ Asteria uses the OpenAI-compatible Hack Club AI endpoint at `https://ai.hackclub
 
 Asteria is an independent project and is not affiliated with, endorsed by, or sponsored by Hack Club.
 
-The website uses the open-source [Hack Club theme](https://design.hackclub.com/) components and
-fonts in Gruvbox Dark. Early layout work took inspiration from
-[JacobNavaratne/xmas-notes](https://github.com/JacobNavaratne/xmas-notes), and the base site design
-seed came from [hugs.gideon.zip](https://hugs.gideon.zip/) by Gideon
+The website UI was adapted from [Hack Club Spaces](https://github.com/hackclub/spaces) by
+[Hack Club](https://hackclub.com), used under the MIT License. See
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the full licence text. Early layout work took
+inspiration from [JacobNavaratne/xmas-notes](https://github.com/JacobNavaratne/xmas-notes), and the
+original base site design seed came from [hugs.gideon.zip](https://hugs.gideon.zip/) by Gideon
 ([heygideon/hugs-bot](https://github.com/heygideon/hugs-bot)). The Asteria logo was designed by
 [Trulle123](https://www.trulle123.se/). The bundled fonts are under their
 respective open font licenses (see `assets/fonts/OFL-*.txt`).

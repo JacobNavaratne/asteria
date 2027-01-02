@@ -168,7 +168,7 @@ describe('public side', () => {
       const page = await fetch(`${harness.base}/leaderboard`);
       assert.equal(page.status, 200);
       const html = await page.text();
-      assert.match(html, /leaderboard<\/hc-heading>/);
+      assert.match(html, /<h1>Leaderboard<\/h1>/);
       assert.match(html, /\/api\/public/);
       assert.match(html, /hugs\.gideon\.zip/);
       assert.doesNotMatch(html, /U0[A-Z0-9]{7,}/, 'static page leaks no account ids');

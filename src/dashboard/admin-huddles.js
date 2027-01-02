@@ -1,7 +1,7 @@
 import { DateTime } from 'luxon';
 import { formatHuddleLength } from './huddle-page.js';
 import { ORBIT_FAVICON, ORBIT_MARK_SVG } from './theme.js';
-import { BASE, CREDIT_LINKS, escapeHtml, FONT_FACES, SHELL_STYLES, THEME_BOOT, TOKENS } from './ui.js';
+import { BASE, escapeHtml, FONT_FACES, SHELL_STYLES, THEME_BOOT, TOKENS } from './ui.js';
 
 const ADMIN_STYLES = `
 .breadcrumb{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text-muted);margin-bottom:8px}
@@ -202,8 +202,8 @@ const ADMIN_STYLES = `
 `;
 
 function shell({ active = 'huddles', title, body }) {
-  const link = (id, href, label, icon) =>
-    `<a class="nav-item${id === active ? ' on' : ''}" href="${href}"${id === active ? ' aria-current="page"' : ''}><span class="nav-icon">${icon}</span><span>${label}</span></a>`;
+  const link = (id, href, label) =>
+    `<a class="nav-link" href="${href}"${id === active ? ' aria-current="page"' : ''}><span>${label}</span></a>`;
   return `<!doctype html>
 <html lang="en" data-view="admin">
 <head>
@@ -211,27 +211,25 @@ function shell({ active = 'huddles', title, body }) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)} · Asteria Admin</title>
 <meta name="robots" content="noindex,nofollow">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="dark">
 <link rel="icon" href="/assets/asteria-logo.svg" type="image/svg+xml">
 ${THEME_BOOT}
 <style>${FONT_FACES}${TOKENS}${BASE}${SHELL_STYLES}${ADMIN_STYLES}</style>
 </head>
-<body class="admin-body">
-<div class="admin-shell">
-  <aside class="sidebar">
-    <a class="brand" href="/admin"><span class="brand-mark" style="display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--accent-soft);color:var(--accent)">${ORBIT_MARK_SVG}</span><span>Asteria Admin</span></a>
-    <div class="sidebar-label">Admin</div>
-    <nav class="side-nav" aria-label="Admin sections">
-      ${link('admin', '/admin', 'Admin', '⚙️')}
-      ${link('huddles', '/admin/huddles', 'Huddles', '🎧')}
-      ${link('dashboard', '/dashboard', 'App', '📊')}
-    </nav>
-    <div class="sidebar-foot">
-      <div class="admin-credit">${CREDIT_LINKS}</div>
+<body class="app-body">
+<header class="app-header">
+  <div class="app-header-inner">
+    <a class="brand" href="/admin"><span class="brand-logo">${ORBIT_MARK_SVG}</span><span class="brand-name">Asteria</span></a>
+    <div class="header-end">
+      <nav class="header-nav" aria-label="Admin sections">
+        ${link('dashboard', '/dashboard', 'Dashboard')}
+        ${link('admin', '/admin', 'Admin')}
+        ${link('huddles', '/admin/huddles', 'Huddles')}
+      </nav>
     </div>
-  </aside>
-  <main class="admin-main"><div class="content"><div class="page">${body}</div></div></main>
-</div>
+  </div>
+</header>
+<main id="main" class="app-main"><div class="page">${body}</div></main>
 </body>
 </html>`;
 }
